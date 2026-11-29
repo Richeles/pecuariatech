@@ -55,6 +55,39 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // MPVEC_RTV_BEARER_GUARD — sessão Bearer, sem depender de cookies.
+    const [
+      { data: admin, error: adminError },
+      { data: rtv, error: rtvError },
+    ] = await Promise.all([
+      supabase
+        .from("admin_users")
+        .select("role,ativo")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("rtv_colaboradores")
+        .select("id")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
+
+    if (adminError || rtvError) {
+      return NextResponse.json(
+        { error: "profile_authorization_unavailable" },
+        { status: 503 }
+      );
+    }
+
+    const isAdminMaster = admin?.role === "master" && admin?.ativo === true;
+
+    if (!isAdminMaster && rtv) {
+      return NextResponse.json(
+        { error: "rtv_operational_access_denied" },
+        { status: 403 }
+      );
+    }
+
     // ===============================
     // INPUT DO USUÁRIO
     // ===============================

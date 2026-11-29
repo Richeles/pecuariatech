@@ -1,4 +1,5 @@
-﻿// app/api/cfo/route.ts
+﻿import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+// app/api/cfo/route.ts
 // PecuariaTech – API CFO Inteligente Premium
 
 import { NextRequest, NextResponse } from "next/server";
@@ -27,8 +28,33 @@ function respond(data: any, message?: string, status = 200) {
 
 export async function GET(req: NextRequest) {
   try {
+
+    // MPVEC_RTV_OPERATIONAL_GUARD: GET
+    const operationalAccess = await requireNonRtvOperationalAccess();
+    if ("reason" in operationalAccess) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const { searchParams } = new URL(req.url);
-    const user_id = searchParams.get("user_id");
+    const requestedUserId = searchParams.get("user_id");
+    const user_id = operationalAccess.actor === "admin_master"
+      ? requestedUserId
+      : operationalAccess.userId;
+
+    if (
+      operationalAccess.actor !== "admin_master" &&
+      requestedUserId &&
+      requestedUserId !== operationalAccess.userId
+    ) {
+      return respond(null, "user_scope_forbidden", 403);
+    }
+
+    if (!user_id) return respond(null, "user_id_required", 400);
     const supabase = getSupabase();
 
     // Buscar resumo financeiro consolidado (usando a view)
@@ -55,8 +81,34 @@ export async function GET(req: NextRequest) {
 // Opcional: endpoint para análise detalhada (receita/despesa mensal)
 export async function POST(req: NextRequest) {
   try {
+
+    // MPVEC_RTV_OPERATIONAL_GUARD: POST
+    const operationalAccess = await requireNonRtvOperationalAccess();
+    if ("reason" in operationalAccess) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const body = await req.json();
-    const { user_id, periodo } = body;
+    const requestedUserId =
+      typeof body?.user_id === "string" ? body.user_id : null;
+    const periodo = body?.periodo;
+    const user_id = operationalAccess.actor === "admin_master"
+      ? requestedUserId
+      : operationalAccess.userId;
+
+    if (
+      operationalAccess.actor !== "admin_master" &&
+      requestedUserId &&
+      requestedUserId !== operationalAccess.userId
+    ) {
+      return respond(null, "user_scope_forbidden", 403);
+    }
+
     if (!user_id) {
       return respond(null, "user_id e obrigatorio", 400);
     }

@@ -1,115 +1,336 @@
 // app/api/webhook/mercadopago/route.ts
-// Versão segura: preços do banco, sem upsert (usa select/insert)
+// PECUARIATECH — WEBHOOK OFICIAL MERCADO PAGO
+// ESR + EQUAÇÃO Y + REGRA Z
+// Ativação transacional via RPC Supabase.
+// Preserva o destino oficial: /api/webhook/mercadopago.
 
 import { NextRequest, NextResponse } from "next/server";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import MercadoPagoConfig, { Payment } from "mercadopago";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+type Periodo = "mensal" | "trimestral" | "anual";
 
-const mp = new MercadoPagoConfig({ accessToken: process.env.MERCADOPAGO_ACCESS_TOKEN! });
-const paymentClient = new Payment(mp);
+type ReferenciaPagamento = {
+  user_id: string;
+  plano: string;
+  periodo: Periodo;
+};
 
-async function getPrecosFromDatabase(plano: string) {
-  const { data } = await supabase
-    .from("planos_precos")
-    .select("preco_mensal, preco_trimestral, preco_anual")
-    .eq("plano_codigo", plano)
-    .maybeSingle();
-  if (!data) return null;
-  return { mensal: data.preco_mensal, trimestral: data.preco_trimestral, anual: data.preco_anual };
+type Precos = {
+  preco_mensal: number | null;
+  preco_trimestral: number | null;
+  preco_anual: number | null;
+};
+
+type Promocao = {
+  id: string;
+  desconto: number;
+  ativo: boolean;
+  planos: string[];
+  periodos: string[];
+  data_inicio: string;
+  data_fim: string;
+};
+
+type ResultadoPersistencia = {
+  ok: boolean;
+  idempotente: boolean;
+  assinatura_atualizada: boolean;
+  renovacao_acumulada?: boolean;
+  data_inicio?: string;
+  data_fim?: string;
+  plano?: string;
+  payment_id?: string;
+};
+
+const PERIODOS_VALIDOS: Periodo[] = ["mensal", "trimestral", "anual"];
+
+function validarAssinaturaWebhookMercadoPago(
+  req: NextRequest,
+  secret: string,
+  dataId: string,
+  requestId: string
+): boolean {
+  const xSignature = req.headers.get("x-signature");
+
+  if (!xSignature) return false;
+
+  let timestamp = "";
+  const assinaturas: string[] = [];
+
+  for (const parte of xSignature.split(",")) {
+    const [chave, ...valores] = parte.trim().split("=");
+
+    if (!chave || valores.length === 0) continue;
+
+    const valor = valores.join("=").trim();
+
+    if (chave === "ts") timestamp = valor;
+    if (chave === "v1") assinaturas.push(valor);
+  }
+
+  if (!/^\d+$/.test(timestamp) || assinaturas.length === 0) {
+    return false;
+  }
+
+  const manifest =
+    `id:${dataId.toLowerCase()};request-id:${requestId};ts:${timestamp};`;
+
+  const esperado = createHmac("sha256", secret)
+    .update(manifest)
+    .digest();
+
+  return assinaturas.some((assinatura) => {
+    if (!/^[a-f0-9]{64}$/i.test(assinatura)) return false;
+
+    const recebido = Buffer.from(assinatura, "hex");
+
+    return (
+      recebido.length === esperado.length &&
+      timingSafeEqual(recebido, esperado)
+    );
+  });
 }
 
-async function getPromocaoById(id: string) {
+// ============================================================
+// REFERÊNCIA EXTERNA — formato emitido pelo checkout:
+// user_id|plano|periodo
+// ============================================================
+
+function parseExternalReference(
+  referencia: string | null
+): ReferenciaPagamento | null {
+  if (!referencia) return null;
+
+  const partes = referencia.split("|");
+  if (partes.length !== 3) return null;
+
+  const [user_id, plano, periodo] = partes;
+
+  if (
+    !user_id ||
+    !plano ||
+    !PERIODOS_VALIDOS.includes(periodo as Periodo)
+  ) {
+    return null;
+  }
+
+  return {
+    user_id,
+    plano,
+    periodo: periodo as Periodo,
+  };
+}
+
+// ============================================================
+// PREÇOS — fonte única: planos_precos
+// ============================================================
+
+async function getPrecosFromDatabase(
+  supabase: any,
+  plano: string
+): Promise<Precos | null> {
+  const { data, error } = await supabase
+    .from("planos_precos")
+    .select("preco_mensal,preco_trimestral,preco_anual")
+    .eq("plano_codigo", plano)
+    .eq("ativo", true)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`plan_price_query:${error.code ?? "unknown"}`);
+  }
+
+  return data as Precos | null;
+}
+
+// ============================================================
+// PROMOÇÕES COMERCIAIS
+// ============================================================
+
+async function getPromocaoById(
+  supabase: any,
+  id: string
+): Promise<Promocao | null> {
   const { data, error } = await supabase
     .from("promocoes_comerciais")
-    .select("id,desconto,planos,periodos,data_inicio,data_fim")
+    .select("id,ativo,desconto,planos,periodos,data_inicio,data_fim")
     .eq("id", id)
     .maybeSingle();
 
   if (error) {
-    throw new Error(`promotion_lookup_failed:${error.code}`);
+    throw new Error(`promotion_lookup:${error.code ?? "unknown"}`);
   }
 
-  return data;
-}
-function parseExternalReference(ref: string | null) {
-  if (!ref) return null;
-  const [user_id, plano, periodo] = ref.split("|");
-  if (!user_id || !plano || !periodo) return null;
-  return { user_id, plano, periodo };
+  return data as Promocao | null;
 }
 
-function isValidValue(esperado: number, recebido: number) {
-  return Math.abs(recebido - esperado) < 0.1;
+// ============================================================
+// VALIDAÇÃO DE VALOR — tolerância máxima de 1 centavo
+// ============================================================
+
+function isValidValue(esperado: number, recebido: number): boolean {
+  const esperadoCentavos = Math.round(esperado * 100);
+  const recebidoCentavos = Math.round(recebido * 100);
+
+  return (
+    esperadoCentavos > 0 &&
+    Math.abs(esperadoCentavos - recebidoCentavos) <= 1
+  );
 }
 
-function calcularRenovacao(periodo: string) {
-  const renovacao = new Date();
-  if (periodo === "mensal") renovacao.setMonth(renovacao.getMonth() + 1);
-  if (periodo === "trimestral") renovacao.setMonth(renovacao.getMonth() + 3);
-  if (periodo === "anual") renovacao.setFullYear(renovacao.getFullYear() + 1);
-  return renovacao.toISOString();
-}
+// ============================================================
+// POST — WEBHOOK OFICIAL
+// ============================================================
 
 export async function POST(req: NextRequest) {
   const ambiente = process.env.VERCEL_ENV ?? "development";
-  const isProducao = ambiente === "production";
 
-  const MP_TOKEN = isProducao
-    ? process.env.MERCADOPAGO_ACCESS_TOKEN
-    : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
+  const accessToken =
+    ambiente === "production"
+      ? process.env.MERCADOPAGO_ACCESS_TOKEN
+      : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
 
-  console.log("[ESR_MP_OUTPUT]", {
-    ambiente,
-    origem_credencial: isProducao
-      ? "MERCADOPAGO_ACCESS_TOKEN"
-      : "MERCADOPAGO_ACCESS_TOKEN_TESTE",
-    token_configurado: Boolean(MP_TOKEN),
-  });
-
-  if (!MP_TOKEN) {
+  if (!accessToken) {
+    console.error("[MP_WEBHOOK] Credencial do Mercado Pago ausente.");
     return NextResponse.json(
-      {
-        ok: false,
-        error: "mercadopago_access_token_nao_resolvido",
-      },
+      { ok: false, error: "mercadopago_access_token_nao_resolvido" },
       { status: 500 }
     );
   }
 
-  const mp = new MercadoPagoConfig({
-    accessToken: MP_TOKEN,
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    console.error("[MP_WEBHOOK] Configuração Supabase incompleta.");
+    return NextResponse.json(
+      { ok: false, error: "supabase_configuration_missing" },
+      { status: 500 }
+    );
+  }
+
+  const supabase = createClient(supabaseUrl, serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+      detectSessionInUrl: false,
+    },
   });
 
-  const paymentClient = new Payment(mp);
+  const paymentClient = new Payment(
+    new MercadoPagoConfig({ accessToken })
+  );
+
   const startTime = Date.now();
+
   try {
     const body = await req.json();
     const paymentId = body?.data?.id;
     const eventType = body?.type;
-    console.log("🔥 WEBHOOK CHAMADO", { paymentId, eventType });
-    if (!paymentId || eventType !== "payment") return NextResponse.json({ ok: true, ignored: true });
 
-    const payment = await paymentClient.get({ id: paymentId });
-    if (!payment) return NextResponse.json({ ok: false, error: "payment_not_found" }, { status: 404 });
+    console.log("[MP_WEBHOOK] Notificação recebida.", {
+      paymentId,
+      eventType,
+      ambiente,
+    });
 
-    const status = payment.status;
-    const externalRef = payment.external_reference;
+    if (!paymentId || eventType !== "payment") {
+      return NextResponse.json({ ok: true, ignored: true });
+    }
+
+    const webhookSecret = process.env.MERCADOPAGO_WEBHOOK_SECRET;
+
+    if (!webhookSecret) {
+      console.error("[MP_WEBHOOK] Assinatura secreta não configurada.");
+      return NextResponse.json(
+        { ok: false, error: "webhook_secret_missing" },
+        { status: 500 }
+      );
+    }
+
+    const dataIdQuery = req.nextUrl.searchParams.get("data.id");
+    const requestId = req.headers.get("x-request-id");
+
+    if (
+      !dataIdQuery ||
+      dataIdQuery !== String(paymentId) ||
+      !requestId ||
+      !validarAssinaturaWebhookMercadoPago(
+        req,
+        webhookSecret,
+        dataIdQuery,
+        requestId
+      )
+    ) {
+      console.warn("[MP_WEBHOOK] Assinatura inválida ou ausente.");
+      return NextResponse.json(
+        { ok: false, error: "invalid_webhook_signature" },
+        { status: 401 }
+      );
+    }
+
+    // Nunca confiar no payload recebido como confirmação de pagamento.
+    // O status é consultado diretamente na API oficial do Mercado Pago.
+    const payment = await paymentClient.get({ id: String(paymentId) });
+
+    if (!payment) {
+      return NextResponse.json(
+        { ok: false, error: "payment_not_found" },
+        { status: 404 }
+      );
+    }
+
+    // Pendentes, recusados e cancelados não geram log de aprovação.
+    // Uma futura notificação approved continuará podendo ser processada.
+    if (payment.status !== "approved") {
+      return NextResponse.json({
+        ok: true,
+        ignored: true,
+        payment_status: payment.status,
+      });
+    }
+
+    // --------------------------------------------------------
+    // IDENTIDADE, PLANO E PERÍODO
+    // --------------------------------------------------------
+
+    const externalReference = payment.external_reference ?? null;
+    const referencia = parseExternalReference(externalReference);
+
+    if (!referencia) {
+      return NextResponse.json(
+        { ok: false, error: "invalid_external_reference" },
+        { status: 400 }
+      );
+    }
+
+    const { user_id, plano, periodo } = referencia;
+
+    // --------------------------------------------------------
+    // MOEDA E VALOR
+    // --------------------------------------------------------
+
     const valorPago = Number(payment.transaction_amount);
-    const moeda = payment.currency_id ?? "BRL";
+    const moeda = payment.currency_id ?? "";
 
-    const parsed = parseExternalReference(externalRef);
-    if (!parsed) return NextResponse.json({ ok: false, error: "invalid_external_reference" }, { status: 400 });
-    const { user_id, plano, periodo } = parsed;
+    if (
+      moeda !== "BRL" ||
+      !Number.isFinite(valorPago) ||
+      valorPago <= 0
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "invalid_payment_currency_or_amount" },
+        { status: 400 }
+      );
+    }
 
-    const precos = await getPrecosFromDatabase(plano);
+    const precos = await getPrecosFromDatabase(supabase, plano);
+
     if (!precos) {
       return NextResponse.json(
         { ok: false, error: "plan_not_found" },
@@ -117,45 +338,64 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const precoEsperado = precos[periodo as keyof typeof precos];
+    const camposPreco: Record<Periodo, keyof Precos> = {
+      mensal: "preco_mensal",
+      trimestral: "preco_trimestral",
+      anual: "preco_anual",
+    };
 
-    if (!precoEsperado || !Number.isFinite(Number(precoEsperado))) {
+    const precoEsperado = Number(precos[camposPreco[periodo]]);
+
+    if (!Number.isFinite(precoEsperado) || precoEsperado <= 0) {
       return NextResponse.json(
-        { ok: false, error: "invalid_period" },
+        { ok: false, error: "invalid_period_or_price" },
         { status: 400 }
       );
     }
 
-    const precoBaseCentavos = Math.round(Number(precoEsperado) * 100);
+    // --------------------------------------------------------
+    // CONFERÊNCIA CRUZADA DA METADATA
+    // --------------------------------------------------------
+
+    const metadata = (payment.metadata ?? {}) as Record<string, unknown>;
+
+    if (
+      (metadata.user_id && String(metadata.user_id) !== user_id) ||
+      (metadata.plano && String(metadata.plano) !== plano) ||
+      (metadata.periodo && String(metadata.periodo) !== periodo)
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "payment_metadata_mismatch" },
+        { status: 400 }
+      );
+    }
+
+    const precoBaseCentavos = Math.round(precoEsperado * 100);
     const valorPagoCentavos = Math.round(valorPago * 100);
-    const metadata = payment.metadata ?? {};
+
+    // --------------------------------------------------------
+    // PROMOÇÕES — valida novamente no servidor
+    // --------------------------------------------------------
+
     const promocaoId =
       typeof metadata.promocao_id === "string"
         ? metadata.promocao_id
         : null;
 
-    if (precoBaseCentavos <= 0 || !Number.isFinite(valorPagoCentavos)) {
-      return NextResponse.json(
-        { ok: false, error: "invalid_payment_amount" },
-        { status: 400 }
-      );
-    }
-
     if (promocaoId) {
       const desconto = Number(metadata.desconto_percentual);
       const baseInformada = Number(metadata.preco_base_centavos);
       const finalInformado = Number(metadata.preco_final_centavos);
-      const aplicadaEm = metadata.promocao_aplicada_em;
 
-      const instanteAplicacao =
-        typeof aplicadaEm === "string"
-          ? new Date(aplicadaEm).getTime()
+      const aplicadaEm =
+        typeof metadata.promocao_aplicada_em === "string"
+          ? new Date(metadata.promocao_aplicada_em).getTime()
           : NaN;
 
       if (
         !Number.isInteger(desconto) ||
-        ![5, 10, 15, 20].includes(desconto) ||
-        !Number.isFinite(instanteAplicacao) ||
+        (desconto < 0 || desconto > 75) ||
+        !Number.isFinite(aplicadaEm) ||
         baseInformada !== precoBaseCentavos
       ) {
         return NextResponse.json(
@@ -164,10 +404,11 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const campanha = await getPromocaoById(promocaoId);
+      const campanha = await getPromocaoById(supabase, promocaoId);
 
       if (
         !campanha ||
+        campanha.ativo !== true ||
         Number(campanha.desconto) !== desconto ||
         !Array.isArray(campanha.planos) ||
         !Array.isArray(campanha.periodos) ||
@@ -188,8 +429,8 @@ export async function POST(req: NextRequest) {
       if (
         !Number.isFinite(inicioCampanha) ||
         !Number.isFinite(fimCampanha) ||
-        instanteAplicacao < inicioCampanha ||
-        instanteAplicacao > fimCampanha
+        aplicadaEm < inicioCampanha ||
+        aplicadaEm > fimCampanha
       ) {
         return NextResponse.json(
           { ok: false, error: "promotion_outside_validity" },
@@ -199,7 +440,7 @@ export async function POST(req: NextRequest) {
 
       if (
         payment.date_created &&
-        instanteAplicacao > new Date(payment.date_created).getTime()
+        aplicadaEm > new Date(payment.date_created).getTime()
       ) {
         return NextResponse.json(
           { ok: false, error: "promotion_timestamp_after_payment" },
@@ -207,73 +448,146 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const precoCalculadoCentavos = Math.round(
+      const precoPromocionalCentavos = Math.round(
         precoBaseCentavos * (100 - desconto) / 100
       );
 
       if (
-        finalInformado !== precoCalculadoCentavos ||
-        valorPagoCentavos !== precoCalculadoCentavos
+        finalInformado !== precoPromocionalCentavos ||
+        valorPagoCentavos !== precoPromocionalCentavos
       ) {
         return NextResponse.json(
           {
             ok: false,
             error: "promotional_value_mismatch",
-            esperado_centavos: precoCalculadoCentavos,
+            esperado_centavos: precoPromocionalCentavos,
             recebido_centavos: valorPagoCentavos,
           },
           { status: 400 }
         );
       }
-    } else {
-      // Compatibilidade com pagamentos antigos sem promoção.
-      if (!isValidValue(precoEsperado, valorPago)) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "valor_mismatch",
-            esperado: precoEsperado,
-            recebido: valorPago,
-          },
-          { status: 400 }
-        );
-      }
-    }
-
-    if (moeda !== "BRL") {
+    } else if (!isValidValue(precoEsperado, valorPago)) {
       return NextResponse.json(
-        { ok: false, error: "currency_mismatch", moeda },
+        {
+          ok: false,
+          error: "valor_mismatch",
+          esperado: precoEsperado,
+          recebido: valorPago,
+        },
         { status: 400 }
       );
     }
 
-    // Idempotência: verifica se log já existe
-    const { data: existingLog } = await supabase.from("financeiro_logs").select("id").eq("payment_id", paymentId).maybeSingle();
-    if (existingLog) return NextResponse.json({ ok: true, idempotent: true });
+    // --------------------------------------------------------
+    // DATA DE APROVAÇÃO DO MERCADO PAGO
+    // O Supabase converte para America/Cuiaba e calcula vencimento.
+    // --------------------------------------------------------
 
-    // Insere log financeiro
-    await supabase.from("financeiro_logs").insert({
-      payment_id: paymentId, user_id, plano, periodo, valor: valorPago, moeda,
-      origem: "mercadopago", evento: status, external_reference: externalRef, criado_em: new Date().toISOString(),
-    });
+    const dataAprovacao = new Date(
+      String(
+        payment.date_approved ??
+        payment.date_created ??
+        ""
+      )
+    );
 
-    if (status === "approved") {
-      const renovacao_em = calcularRenovacao(periodo);
-      const assinaturaData = { status: "ativa", plano, nivel: plano, valor: valorPago, metodo_pagamento: "mercadopago", renovacao_em, expires_at: renovacao_em, updated_at: new Date().toISOString() };
-      const { data: existingAssinatura } = await supabase.from("assinaturas").select("id").eq("user_id", user_id).maybeSingle();
-      if (existingAssinatura) {
-        await supabase.from("assinaturas").update(assinaturaData).eq("id", existingAssinatura.id);
-      } else {
-        await supabase.from("assinaturas").insert({ user_id, ...assinaturaData, criado_em: new Date().toISOString() });
-      }
+    if (!Number.isFinite(dataAprovacao.getTime())) {
+      throw new Error("invalid_payment_approval_date");
     }
 
-    // =====================================================
-    // ESR ? OBSERVA??O P?S-PERSIST?NCIA
-    // N?o participa da autoriza??o, pre?o ou ativa??o.
-    // Falha do ESR n?o invalida o pagamento j? processado.
-    // =====================================================
-    if (status === "approved") {
+    // --------------------------------------------------------
+    // TRANSAÇÃO ATÔMICA — SUPABASE RPC
+    // Atualiza assinatura + grava log + marca validado na mesma transação.
+    // Renovação acumula o período depois do vencimento atual.
+    // Repetição do mesmo payment_id não acumula novamente.
+    // --------------------------------------------------------
+
+    const { data: resultado, error: rpcError } = await supabase.rpc(
+      "processar_pagamento_mercadopago",
+      {
+        p_payment_id: String(paymentId),
+        p_user_id: user_id,
+        p_plano: plano,
+        p_periodo: periodo,
+        p_valor: valorPago,
+        p_moeda: moeda,
+        p_external_reference: externalReference,
+        p_data_aprovacao: dataAprovacao.toISOString(),
+      }
+    );
+
+    if (rpcError) {
+      console.error("[MP_WEBHOOK] RPC transacional falhou.", {
+        code: rpcError.code,
+        message: rpcError.message,
+      });
+
+      throw new Error(`subscription_transaction_failed:${rpcError.code ?? "unknown"}`);
+    }
+
+    const persistencia = resultado as ResultadoPersistencia | null;
+
+    if (!persistencia?.ok) {
+      throw new Error("subscription_transaction_invalid_result");
+    }
+    // --------------------------------------------------------
+    // RTV — COMISSÃO E NOTIFICAÇÃO DO PAGAMENTO APROVADO
+    // Executa também em replay idempotente para recuperar eventual falha
+    // anterior sem duplicar comissão (payment_id/chave_evento são únicos).
+    // --------------------------------------------------------
+
+    const { data: assinaturaRtv, error: assinaturaRtvError } = await supabase
+      .from("assinaturas")
+      .select("id")
+      .eq("user_id", user_id)
+      .maybeSingle();
+
+    if (assinaturaRtvError || !assinaturaRtv?.id) {
+      console.error("[RTV_WEBHOOK] Não foi possível resolver a assinatura.", assinaturaRtvError?.code);
+      throw new Error("rtv_subscription_lookup_failed");
+    }
+
+    const { data: rtvResultado, error: rtvRpcError } = await supabase.rpc(
+      "rtv_processar_pagamento_confirmado",
+      {
+        p_assinatura_id: assinaturaRtv.id,
+        p_payment_id: String(paymentId),
+        p_valor_pago: valorPago,
+        p_pago_em: dataAprovacao.toISOString(),
+      }
+    );
+
+    if (rtvRpcError) {
+      console.error("[RTV_WEBHOOK] RPC de comissão/notificação falhou.", {
+        code: rtvRpcError.code,
+        message: rtvRpcError.message,
+      });
+      // HTTP 500 permite retry do Mercado Pago; a RPC da assinatura é idempotente.
+      throw new Error(`rtv_payment_processing_failed:${rtvRpcError.code ?? "unknown"}`);
+    }
+
+    if (!rtvResultado?.processed) {
+      throw new Error("rtv_payment_processing_invalid_result");
+    }
+
+    console.log("[RTV_WEBHOOK] Resultado comercial processado.", {
+      paymentId: String(paymentId),
+      attributed: rtvResultado.attributed === true,
+      commission_created: rtvResultado.commission_created === true,
+      duplicate: rtvResultado.duplicate === true,
+      commission_rate: rtvResultado.commission_rate ?? null,
+    });
+
+    // --------------------------------------------------------
+    // ESR — observação pós-persistência.
+    // A falha do runtime não desfaz pagamento aprovado.
+    // Não envia evento duplicado em replay idempotente.
+    // --------------------------------------------------------
+
+    if (
+      !persistencia.idempotente &&
+      persistencia.assinatura_atualizada
+    ) {
       try {
         const pythonBaseUrl =
           process.env.PYTHON_API_URL ||
@@ -299,12 +613,15 @@ export async function POST(req: NextRequest) {
                 payload: {
                   source: "mercadopago",
                   payment_id: String(paymentId),
-                  status,
+                  status: "approved",
                   plano,
                   periodo,
                   valor: valorPago,
                   moeda,
-                  external_reference: externalRef,
+                  data_inicio: persistencia.data_inicio,
+                  data_fim: persistencia.data_fim,
+                  renovacao_acumulada: persistencia.renovacao_acumulada,
+                  external_reference: externalReference,
                 },
               }),
               cache: "no-store",
@@ -313,32 +630,59 @@ export async function POST(req: NextRequest) {
           );
 
           if (!esrResponse.ok) {
-            console.warn(
-              "[ESR] Observa??o rejeitada pelo Runtime:",
-              esrResponse.status
-            );
+            console.warn("[ESR] Runtime respondeu:", esrResponse.status);
           }
         } else {
-          console.warn(
-            "[ESR] Configura??o ausente; pagamento preservado."
-          );
+          console.warn("[ESR] Configuração ausente; pagamento preservado.");
         }
       } catch (esrError) {
-        console.warn(
-          "[ESR] Falha observacional ? pagamento preservado:",
-          esrError
-        );
+        console.warn("[ESR] Falha observacional; pagamento preservado:", esrError);
       }
     }
 
-    console.log(`✅ Webhook processado em ${Date.now() - startTime}ms`);
-    return NextResponse.json({ ok: true });
-  } catch (error: any) {
-    console.error("Webhook error:", error);
-    return NextResponse.json({ ok: false, error: "webhook_failure" }, { status: 500 });
+    console.log("[MP_WEBHOOK] Pagamento processado.", {
+      paymentId: String(paymentId),
+      user_id,
+      plano,
+      periodo,
+      idempotente: persistencia.idempotente,
+      assinatura_atualizada: persistencia.assinatura_atualizada,
+      renovacao_acumulada: persistencia.renovacao_acumulada,
+      data_inicio: persistencia.data_inicio,
+      data_fim: persistencia.data_fim,
+      duracao_ms: Date.now() - startTime,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      status: "approved",
+      payment_id: String(paymentId),
+      plano,
+      idempotente: persistencia.idempotente,
+      assinatura_atualizada: persistencia.assinatura_atualizada,
+      renovacao_acumulada: persistencia.renovacao_acumulada,
+      data_inicio: persistencia.data_inicio,
+      data_fim: persistencia.data_fim,
+    });
+  } catch (error: unknown) {
+    console.error("[MP_WEBHOOK] Falha no processamento:", error);
+
+    // 500 sinaliza falha e permite que o provedor tente novamente.
+    return NextResponse.json(
+      { ok: false, error: "webhook_processing_failed" },
+      { status: 500 }
+    );
   }
 }
 
+// ============================================================
+// GET — VERIFICAÇÃO OPERACIONAL
+// ============================================================
+
 export async function GET() {
-  return NextResponse.json({ ok: true, endpoint: "mercadopago_webhook", status: "alive" });
+  return NextResponse.json({
+    ok: true,
+    endpoint: "mercadopago_webhook",
+    status: "alive",
+  });
 }

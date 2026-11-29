@@ -1,3 +1,4 @@
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 // CAMINHO: app/api/pecuariatech/cfo/interpretar/route.ts
 // Next.js 16 + TypeScript strict
 // PecuariaTech CFO AI — Interpretação Financeira
@@ -57,12 +58,27 @@ function gerarRecomendacao(decisao: DecisaoCFO) {
 
 export async function GET(request: Request) {
   try {
+
+    // MPVEC_RTV_OPERATIONAL_GUARD: GET
+    const operationalAccess = await requireNonRtvOperationalAccess();
+    if ("reason" in operationalAccess) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     // ===============================
     // 1️⃣ FETCH INTERNO — PADRÃO CORRETO
     // ===============================
     const res = await fetch(
       new URL("/api/cfo/decisoes/latest", request.url),
-      { cache: "no-store" }
+      {
+        cache: "no-store",
+        headers: { cookie: request.headers.get("cookie") ?? "" },
+      }
     );
 
     if (!res.ok) {
@@ -71,11 +87,12 @@ export async function GET(request: Request) {
 
     const json = await res.json();
 
-    if (!json?.decisoes || json.decisoes.length === 0) {
+    const ultima: DecisaoCFO | undefined =
+      json?.decisao ?? json?.decisoes?.[0];
+
+    if (!ultima) {
       throw new Error("Nenhuma decisão CFO encontrada");
     }
-
-    const ultima: DecisaoCFO = json.decisoes[0];
 
     // ===============================
     // 2️⃣ GERAR INTERPRETAÇÃO

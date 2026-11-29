@@ -1,3 +1,4 @@
+import RtvAdminEntry from "@/app/dashboard/admin/rtv/RtvAdminEntry";
 // app/dashboard/admin/page.tsx
 // PecuariaTech — Master Admin Runtime
 // Equação Y + Regra Z
@@ -243,6 +244,7 @@ export default async function AdminPage() {
           "
         />
 
+        <a href="/dashboard/admin/promocoes" className="block rounded-3xl transition hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4f9b68]" aria-label="Abrir gestao de promocoes">
         <Card
           title="Cupons & Promoções"
           desc="
@@ -252,6 +254,7 @@ export default async function AdminPage() {
             e expansão.
           "
         />
+        </a>
 
         <Card
           title="Auditoria Operacional"
@@ -264,6 +267,8 @@ export default async function AdminPage() {
         />
 
       </section>
+
+      <RtvAdminEntry />
 
       {/* =====================================================
           FUTURE

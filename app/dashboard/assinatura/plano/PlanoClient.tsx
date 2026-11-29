@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
@@ -5,140 +6,699 @@ import { createClient } from "@/app/lib/supabase-browser";
 
 const supabase = createClient();
 
-const PLANOS = [
-  { id: "basico", nome: "Básico", preco: 189.97, descricao: "Dashboard simples e intuitivo, controle básico de rebanho, controle essencial de pastagem, relatório mensal automático." },
-  { id: "profissional", nome: "Profissional", preco: 389.97, descricao: "Relatórios avançados, exportação Excel, indicadores financeiros, alertas inteligentes." },
-  { id: "ultra", nome: "Ultra", preco: 589.97, descricao: "IA operacional, análises avançadas, alertas estratégicos, motor analítico." },
-  { id: "empresarial", nome: "Empresarial", preco: 789.97, descricao: "Gestão de equipes, governança operacional, relatórios personalizados, multioperações." },
-  { id: "dominus", nome: "Dominus 360°", preco: 989.97, descricao: "CFO Autônomo, IA preditiva, relatórios financeiros, suporte prioritário." },
+type Periodo = "mensal" | "trimestral" | "anual";
+
+type PlanoId =
+  | "basico"
+  | "profissional"
+  | "ultra"
+  | "empresarial"
+  | "dominus";
+
+type PrecoPlano = {
+  plano_codigo: string;
+  preco_mensal: number | string | null;
+  preco_trimestral: number | string | null;
+  preco_anual: number | string | null;
+};
+
+type Plano = {
+  id: PlanoId;
+  codigoPreco: string;
+  codigoCheckout: string;
+  nome: string;
+  descricao: string;
+};
+
+type Precos = Record<
+  string,
+  Partial<Record<Periodo, number>>
+>;
+
+type StatusAssinatura = {
+  ativo?: boolean;
+  plano?: string;
+  origem?: string | null;
+  dias_restantes?: number;
+  assinatura_paga_ativa?: boolean;
+  is_admin?: boolean;
+};
+
+const PLANOS: Plano[] = [
+  {
+    id: "basico",
+    codigoPreco: "basico",
+    codigoCheckout: "basico",
+    nome: "Básico",
+    descricao:
+      "Dashboard simples e intuitivo, controle básico de rebanho, controle essencial de pastagem e relatório mensal automático.",
+  },
+  {
+    id: "profissional",
+    codigoPreco: "profissional",
+    codigoCheckout: "profissional",
+    nome: "Profissional",
+    descricao:
+      "Relatórios avançados, exportação Excel, indicadores financeiros e alertas inteligentes.",
+  },
+  {
+    id: "ultra",
+    codigoPreco: "ultra",
+    codigoCheckout: "ultra",
+    nome: "Ultra",
+    descricao:
+      "IA operacional, análises avançadas, alertas estratégicos e motor analítico.",
+  },
+  {
+    id: "empresarial",
+    codigoPreco: "empresarial",
+    codigoCheckout: "empresarial",
+    nome: "Empresarial",
+    descricao:
+      "Gestão de equipes, governança operacional, relatórios personalizados e multioperações.",
+  },
+  {
+    id: "dominus",
+    codigoPreco: "premium_dominus",
+    codigoCheckout: "premium_dominus",
+    nome: "Dominus 360°",
+    descricao:
+      "CFO Autônomo, IA preditiva, relatórios financeiros e suporte prioritário.",
+  },
 ];
+
+const PERIODOS: {
+  id: Periodo;
+  nome: string;
+  descricao: string;
+}[] = [
+  {
+    id: "mensal",
+    nome: "Mensal",
+    descricao: "Pagamento mensal",
+  },
+  {
+    id: "trimestral",
+    nome: "Trimestral",
+    descricao: "Pagamento a cada 3 meses",
+  },
+  {
+    id: "anual",
+    nome: "Anual",
+    descricao: "Pagamento anual",
+  },
+];
+
+const ORDEM_PLANOS = PLANOS.map((p) => p.id);
+
+function normalizarPlano(valor?: string | null): PlanoId | "master" | null {
+  const plano = String(valor ?? "")
+    .trim()
+    .toLowerCase();
+
+  if (plano === "premium_dominus") return "dominus";
+  if (plano === "master") return "master";
+
+  if (ORDEM_PLANOS.includes(plano as PlanoId)) {
+    return plano as PlanoId;
+  }
+
+  return null;
+}
+
+function formatarMoeda(valor: number): string {
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  }).format(valor);
+}
+
+function extrairPreco(valor: unknown): number | null {
+  const numero = Number(valor);
+
+  if (!Number.isFinite(numero) || numero <= 0) {
+    return null;
+  }
+
+  return numero;
+}
 
 export default function PlanoClient() {
   const [loading, setLoading] = useState<string | null>(null);
-  const [user, setUser] = useState<any>(null);
-  const [planoAtual, setPlanoAtual] = useState<string | null>(null);
+
+  const [user, setUser] = useState<{ id: string } | null>(null);
+
+  const [planoAtual, setPlanoAtual] = useState<
+    PlanoId | "master" | null
+  >(null);
+
+  const [periodo, setPeriodo] = useState<Periodo>("mensal");
+
+  const [precos, setPrecos] = useState<Precos>({});
+
+  const [precosCarregando, setPrecosCarregando] = useState(true);
+
+  const [precosErro, setPrecosErro] = useState("");
+
+  const [statusPronto, setStatusPronto] = useState(false);
+
+  const [statusErro, setStatusErro] = useState("");
+
+  const [assinaturaPagaAtiva, setAssinaturaPagaAtiva] =
+    useState(false);
+
+  const [origemAcesso, setOrigemAcesso] = useState<string | null>(null);
+
+  const [adminMaster, setAdminMaster] = useState(false);
+
+  const [mensagem, setMensagem] = useState("");
+
+  // =====================================================
+  // AUTENTICAÇÃO
+  // X -> Z
+  // =====================================================
 
   useEffect(() => {
-    async function loadUser() {
-      const { data } = await supabase.auth.getUser();
-      if (data?.user) setUser(data.user);
+    let ativo = true;
+
+    async function carregarUsuario() {
+      try {
+        const { data, error } = await supabase.auth.getUser();
+
+        if (error) throw error;
+
+        if (ativo) {
+          setUser(data.user ? { id: data.user.id } : null);
+        }
+      } catch (error) {
+        console.error("[PLANOS][AUTH]", error);
+
+        if (ativo) {
+          setUser(null);
+        }
+      }
     }
-    loadUser();
+
+    void carregarUsuario();
+
+    return () => {
+      ativo = false;
+    };
   }, []);
 
+  // =====================================================
+  // PREÇOS OFICIAIS
+  // Y -> planos_precos
+  // =====================================================
+
   useEffect(() => {
-    async function loadPlano() {
-      if (!user?.id) return;
-      const res = await fetch(`/api/assinaturas/status?ts=${Date.now()}`, { credentials: "include" });
-      const data = await res.json();
-      if (data?.plano) setPlanoAtual(data.plano);
+    let ativo = true;
+
+    async function carregarPrecos() {
+      try {
+        setPrecosCarregando(true);
+        setPrecosErro("");
+
+        const { data, error } = await supabase
+          .from("planos_precos")
+          .select(
+            "plano_codigo, preco_mensal, preco_trimestral, preco_anual"
+          )
+          .eq("ativo", true);
+
+        if (error) {
+          throw error;
+        }
+
+        const mapa: Precos = {};
+
+        for (const registro of (data ?? []) as PrecoPlano[]) {
+          const codigo = registro.plano_codigo;
+
+          mapa[codigo] = {
+            mensal: extrairPreco(registro.preco_mensal) ?? undefined,
+            trimestral:
+              extrairPreco(registro.preco_trimestral) ?? undefined,
+            anual: extrairPreco(registro.preco_anual) ?? undefined,
+          };
+        }
+
+        if (ativo) {
+          setPrecos(mapa);
+        }
+      } catch (error) {
+        console.error("[PLANOS][PREÇOS]", error);
+
+        if (ativo) {
+          setPrecosErro(
+            "Não foi possível consultar os preços oficiais. Tente novamente."
+          );
+        }
+      } finally {
+        if (ativo) {
+          setPrecosCarregando(false);
+        }
+      }
     }
-    if (user?.id) loadPlano();
+
+    void carregarPrecos();
+
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  // =====================================================
+  // STATUS DA ASSINATURA
+  // Z -> Y
+  // =====================================================
+
+  useEffect(() => {
+    if (!user?.id) return;
+
+    let ativo = true;
+
+    async function carregarPlanoAtual() {
+      try {
+        setStatusPronto(false);
+        setStatusErro("");
+
+        const res = await fetch(
+          `/api/assinaturas/status?ts=${Date.now()}`,
+          {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store",
+          }
+        );
+
+        if (!res.ok) {
+          throw new Error("Falha ao consultar a assinatura.");
+        }
+
+        const data: StatusAssinatura = await res.json();
+
+        if (!ativo) return;
+
+        const plano = normalizarPlano(data.plano);
+
+        setPlanoAtual(plano);
+
+        setAssinaturaPagaAtiva(
+          data.assinatura_paga_ativa === true
+        );
+
+        setOrigemAcesso(data.origem ?? null);
+
+        setAdminMaster(
+          data.is_admin === true || plano === "master"
+        );
+
+        setStatusPronto(true);
+      } catch (error) {
+        console.error("[PLANOS][STATUS]", error);
+
+        if (ativo) {
+          setStatusErro(
+            "Não foi possível confirmar seu plano atual. Nenhuma cobrança será iniciada."
+          );
+          setStatusPronto(false);
+        }
+      }
+    }
+
+    void carregarPlanoAtual();
+
+    return () => {
+      ativo = false;
+    };
   }, [user]);
 
-  const handleAssinar = async (plano: string) => {
+  // =====================================================
+  // CONSULTA DO PREÇO SELECIONADO
+  // =====================================================
+
+  function obterPreco(plano: Plano): number | null {
+    const tabela = precos[plano.codigoPreco];
+
+    if (!tabela) return null;
+
+    return tabela[periodo] ?? null;
+  }
+
+  const planoAtualInfo = PLANOS.find(
+    (p) => p.id === planoAtual
+  );
+
+  const indiceAtual = planoAtual
+    ? ORDEM_PLANOS.indexOf(planoAtual as PlanoId)
+    : -1;
+
+  const planoRecomendado =
+    !adminMaster
+      ? indiceAtual === -1
+        ? "basico"
+        : ORDEM_PLANOS[indiceAtual + 1] ?? null
+      : null;
+
+  // =====================================================
+  // CHECKOUT CANÔNICO
+  // X -> API -> MERCADO PAGO
+  // =====================================================
+
+  async function handleAssinar(plano: Plano) {
     if (!user) {
-      alert("Faça login para assinar um plano");
+      window.alert("Faça login para contratar um plano.");
       window.location.href = "/pt/login";
       return;
     }
 
-    setLoading(plano);
+    if (!statusPronto || statusErro) {
+      setMensagem(
+        "Não foi possível confirmar sua assinatura atual. Tente novamente."
+      );
+      return;
+    }
+
+    if (adminMaster) {
+      setMensagem(
+        "Sua conta possui acesso administrativo Master. Não é necessário contratar outro plano."
+      );
+      return;
+    }
+
+    if (planoAtual === plano.id) {
+      setMensagem("Este já é o seu plano atual.");
+      return;
+    }
+
+    // Não cobrar novamente enquanto houver assinatura paga ativa
+    // e o crédito proporcional ainda não estiver integrado.
+    if (assinaturaPagaAtiva) {
+      setMensagem(
+        "Sua assinatura paga ainda possui período ativo. A migração com crédito proporcional será disponibilizada após a integração segura do histórico financeiro. Nenhuma cobrança foi iniciada."
+      );
+      return;
+    }
+
+    const preco = obterPreco(plano);
+
+    if (preco === null) {
+      setMensagem(
+        "O preço deste plano e período não está disponível. Nenhuma cobrança foi iniciada."
+      );
+      return;
+    }
+
+    setLoading(plano.id);
+    setMensagem("");
 
     try {
-      const res = await fetch("/api/checkout", {
+      const res = await fetch("/api/checkout/preference", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        // O servidor identifica o usuário pela sessão SSR.
+        // O cliente não envia user_id, email ou preço.
         body: JSON.stringify({
-          plano,
-          user_id: user.id,
-          email: user.email,
-          nome: user.user_metadata?.nome || user.email?.split("@")[0],
-          plano_atual: planoAtual,
+          plano: plano.codigoCheckout,
+          periodo,
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
 
-      if (data.init_point) {
-        window.location.href = data.init_point;
-      } else {
-        alert("Erro ao iniciar checkout: " + (data.error || "Tente novamente"));
-        setLoading(null);
+      if (
+        !res.ok ||
+        data?.ok !== true ||
+        typeof data?.init_point !== "string" ||
+        !data.init_point
+      ) {
+        const detalhe =
+          data?.message ||
+          data?.error ||
+          data?.detalhe ||
+          "Não foi possível criar o checkout.";
+
+        throw new Error(detalhe);
       }
+
+      window.location.assign(data.init_point);
     } catch (error) {
-      console.error("Erro ao assinar:", error);
-      alert("Erro ao processar assinatura. Tente novamente.");
+      console.error("[PLANOS][CHECKOUT]", error);
+
+      setMensagem(
+        error instanceof Error
+          ? error.message
+          : "Erro ao iniciar pagamento. Tente novamente."
+      );
+
       setLoading(null);
     }
-  };
+  }
 
-  const planoAtualInfo = PLANOS.find(p => p.id === planoAtual);
+  // =====================================================
+  // INTERFACE
+  // =====================================================
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0F2A1A] via-[#1A3F2A] to-[#0F2A1A] p-4 md:p-8">
       <div className="max-w-7xl mx-auto">
+
+        {/* CABEÇALHO */}
+
         <div className="text-center mb-10">
-          <h1 className="text-3xl md:text-5xl font-black text-white mb-4">Escolha o Plano Ideal</h1>
+          <h1 className="text-3xl md:text-5xl font-black text-white mb-4">
+            Escolha o Plano Ideal
+          </h1>
+
           <p className="text-[#A7F3D0]/60 max-w-2xl mx-auto">
-            Migre de plano com um clique. Cobramos apenas a diferença proporcional.
+            Evolua sua propriedade com os recursos da PecuariaTech.
+            Escolha o plano e o período de contratação.
           </p>
-          {planoAtual && (
+
+          {planoAtualInfo && (
             <p className="mt-3 text-sm text-[#34D399]">
-              Plano atual: <span className="font-bold uppercase">{planoAtual}</span>
-              {planoAtualInfo && ` – R$ ${planoAtualInfo.preco.toFixed(2)}/mês`}
+              Plano atual:{" "}
+              <span className="font-bold uppercase">
+                {planoAtualInfo.nome}
+              </span>
+
+              {obterPreco(planoAtualInfo) !== null && (
+                <span>
+                  {" – "}
+                  {formatarMoeda(obterPreco(planoAtualInfo)!)}
+                  {" / "}
+                  {periodo}
+                </span>
+              )}
             </p>
+          )}
+
+          {adminMaster && (
+            <div className="mt-5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-emerald-300">
+              Sua conta possui acesso administrativo Admin Master.
+            </div>
+          )}
+
+          {origemAcesso === "concessao_gratuita" && (
+            <div className="mt-5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-200">
+              Seu plano atual foi concedido gratuitamente.
+              A contratação de outro plano utilizará o preço integral
+              selecionado. A gratuidade não gera crédito financeiro.
+            </div>
+          )}
+
+          {assinaturaPagaAtiva && (
+            <div className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-200">
+              Sua assinatura paga possui período ativo.
+              A mudança de plano com aproveitamento proporcional
+              ainda não está disponível. Suas cobranças estão
+              protegidas contra uma segunda contratação nesta tela.
+            </div>
+          )}
+
+          {mensagem && (
+            <div
+              role="alert"
+              className="mt-5 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-sm text-red-200"
+            >
+              {mensagem}
+            </div>
           )}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
-          {PLANOS.map((p) => {
-            const isActive = planoAtual === p.id;
-            const isUpgrade = planoAtual && PLANOS.findIndex(x => x.id === p.id) > PLANOS.findIndex(x => x.id === planoAtual);
-            const diff = isUpgrade ? p.preco - (planoAtualInfo?.preco || 0) : 0;
+        {/* SELEÇÃO DO PERÍODO */}
 
-            return (
-              <div key={p.id} className={`rounded-2xl border p-6 shadow-xl transition-all duration-200 hover:scale-[1.02] ${isActive ? "border-[#34D399] bg-[#1A3F2A]/80 ring-2 ring-[#34D399]/50" : "border-[#34D399]/20 bg-[#1A3F2A]/60 hover:border-[#34D399]/40"}`}>
-                <h2 className="text-2xl font-bold text-white">{p.nome}</h2>
-                <p className="text-[#A7F3D0]/60 text-sm mt-2 h-16">{p.descricao}</p>
+        <div className="max-w-3xl mx-auto mb-10">
+          <h2 className="text-center text-white font-bold mb-4">
+            Escolha o período de contratação
+          </h2>
 
-                <div className="my-4">
-                  {isUpgrade && diff > 0 ? (
-                    <>
-                      <span className="text-3xl font-bold text-white">R$ {diff.toFixed(2)}</span>
-                      <span className="text-[#A7F3D0]/40 text-sm ml-1">(diferença)</span>
-                      <p className="text-xs text-[#A7F3D0]/40 mt-1">Valor total: R$ {p.preco.toFixed(2)}/mês</p>
-                    </>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {PERIODOS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setPeriodo(item.id);
+                  setMensagem("");
+                }}
+                disabled={loading !== null}
+                aria-pressed={periodo === item.id}
+                className={`rounded-xl border p-4 text-center transition ${
+                  periodo === item.id
+                    ? "border-[#34D399] bg-[#34D399]/15 ring-2 ring-[#34D399]/30"
+                    : "border-[#34D399]/20 bg-[#1A3F2A]/50 hover:border-[#34D399]/50"
+                }`}
+              >
+                <span
+                  className={`block font-bold ${
+                    periodo === item.id
+                      ? "text-[#34D399]"
+                      : "text-white"
+                  }`}
+                >
+                  {item.nome}
+                </span>
+
+                <span className="block text-xs text-[#A7F3D0]/50 mt-1">
+                  {item.descricao}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* PLANOS */}
+
+        {precosErro && (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-center text-red-200"
+          >
+            {precosErro}
+          </div>
+        )}
+
+        {precosCarregando ? (
+          <div className="text-center text-[#A7F3D0]/70 py-12">
+            Consultando preços oficiais...
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
+            {PLANOS.map((p) => {
+              const isActive = planoAtual === p.id;
+
+              const isRecommended =
+                planoRecomendado === p.id;
+
+              const preco = obterPreco(p);
+
+              const indisponivel = preco === null;
+
+              const bloqueado =
+                loading !== null ||
+                !user ||
+                !statusPronto ||
+                !!statusErro ||
+                adminMaster ||
+                assinaturaPagaAtiva ||
+                indisponivel;
+
+              return (
+                <div
+                  key={p.id}
+                  className={`relative rounded-2xl border p-6 shadow-xl transition-all duration-200 hover:scale-[1.02] ${
+                    isActive
+                      ? "border-[#34D399] bg-[#1A3F2A]/80 ring-2 ring-[#34D399]/50"
+                      : isRecommended
+                        ? "border-amber-400/70 bg-[#1A3F2A]/80"
+                        : "border-[#34D399]/20 bg-[#1A3F2A]/60 hover:border-[#34D399]/40"
+                  }`}
+                >
+                  {isRecommended && (
+                    <span className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-[#0F2A1A]">
+                      Recomendado
+                    </span>
+                  )}
+
+                  <h2 className="text-2xl font-bold text-white">
+                    {p.nome}
+                  </h2>
+
+                  <p className="text-[#A7F3D0]/60 text-sm mt-2 min-h-24">
+                    {p.descricao}
+                  </p>
+
+                  <div className="my-4">
+                    {preco !== null ? (
+                      <>
+                        <span className="text-3xl font-bold text-white">
+                          {formatarMoeda(preco)}
+                        </span>
+
+                        <span className="text-[#A7F3D0]/50 text-xs ml-1">
+                          / {periodo}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-sm text-amber-300">
+                        Preço indisponível
+                      </span>
+                    )}
+                  </div>
+
+                  {isActive ? (
+                    <button
+                      disabled
+                      className="w-full py-3 rounded-xl bg-[#34D399]/20 text-[#34D399] font-bold cursor-default border border-[#34D399]/30"
+                    >
+                      ✓ Plano Atual
+                    </button>
                   ) : (
-                    <>
-                      <span className="text-3xl font-bold text-white">R$ {p.preco.toFixed(2)}</span>
-                      <span className="text-[#A7F3D0]/40 text-sm ml-1">/ mês</span>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => void handleAssinar(p)}
+                      disabled={bloqueado}
+                      className={`w-full py-3 rounded-xl font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                        isRecommended
+                          ? "bg-[#FBBF24] text-[#0F2A1A] hover:bg-[#F59E0B]"
+                          : "bg-[#34D399] text-[#0F2A1A] hover:bg-[#10B981]"
+                      }`}
+                    >
+                      {loading === p.id
+                        ? "⏳ Processando..."
+                        : isRecommended
+                          ? "⬆ Evoluir para este plano"
+                          : "Escolher este plano"}
+                    </button>
                   )}
                 </div>
+              );
+            })}
+          </div>
+        )}
 
-                {isActive ? (
-                  <button disabled className="w-full py-3 rounded-xl bg-[#34D399]/20 text-[#34D399] font-bold cursor-default border border-[#34D399]/30">
-                    ✓ Plano Atual
-                  </button>
-                ) : isUpgrade ? (
-                  <button onClick={() => handleAssinar(p.id)} disabled={loading === p.id} className="w-full py-3 rounded-xl bg-[#FBBF24] text-[#0F2A1A] font-bold hover:bg-[#F59E0B] transition disabled:opacity-50">
-                    {loading === p.id ? "⏳ Processando..." : `⬆ Migrar por R$ ${diff.toFixed(2)}`}
-                  </button>
-                ) : (
-                  <button onClick={() => handleAssinar(p.id)} disabled={loading === p.id} className="w-full py-3 rounded-xl bg-[#34D399] text-[#0F2A1A] font-bold hover:bg-[#10B981] transition disabled:opacity-50">
-                    {loading === p.id ? "⏳ Processando..." : "Assinar"}
-                  </button>
-                )}
-              </div>
-            );
-          })}
+        {/* RODAPÉ */}
+
+        <div className="mt-12 text-center text-xs text-[#A7F3D0]/40 space-y-2">
+          <p>
+            Os preços são consultados na tabela oficial de planos da PecuariaTech.
+          </p>
+
+          <p>
+            O valor exibido corresponde ao período selecionado.
+          </p>
+
+          <p>
+            A contratação somente é efetivada após confirmação do pagamento
+            pelo Mercado Pago e processamento do webhook.
+          </p>
         </div>
 
-        <div className="mt-12 text-center text-xs text-[#A7F3D0]/30">
-          <p>Os planos são renovados automaticamente a cada mês.</p>
-          <p>É possível cancelar ou alterar o plano a qualquer momento.</p>
-        </div>
       </div>
     </div>
   );

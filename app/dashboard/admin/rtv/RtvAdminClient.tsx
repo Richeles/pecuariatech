@@ -1,0 +1,341 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+
+type Colaborador = {
+  id: string;
+  user_id: string;
+  nome: string;
+  email: string;
+  ativo: boolean;
+  criado_em: string;
+};
+
+type Usuario = { id: string; email: string; created_at: string };
+type CarteiraItem = {
+  id: string;
+  rtv_id: string;
+  produtor_user_id: string;
+  produtor_email: string;
+  status: "ativa" | "encerrada";
+  data_atribuicao: string;
+  data_encerramento: string | null;
+  rtv_colaboradores?: { nome?: string; email?: string } | null;
+};
+type Venda = {
+  id: string;
+  rtv_id: string;
+  produtor_user_id: string;
+  assinatura_id: string;
+  atribuido_em: string;
+  rtv_colaboradores?: { nome?: string; email?: string } | null;
+};
+
+type SubscriptionOption = {
+  id: string;
+  user_id: string;
+  rtv_id: string;
+  plano: string;
+  produtor_email: string;
+  data_inicio: string | null;
+};
+
+type ApiData = {
+  colaboradores: Colaborador[];
+  usuarios_disponiveis: Usuario[];
+  produtores_disponiveis: Usuario[];
+  assinaturas_disponiveis: SubscriptionOption[];
+};
+
+const inputClass = "min-h-11 w-full rounded-xl border border-[#cbd9ce] bg-white px-3 py-2 text-sm text-[#173222] outline-none focus:border-[#398052] focus:ring-2 focus:ring-[#398052]/15";
+const buttonClass = "min-h-11 rounded-xl bg-[#173222] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#28553b] disabled:cursor-not-allowed disabled:opacity-50";
+
+function formatDate(value: string | null) {
+  if (!value) return "—";
+  return new Date(value).toLocaleDateString("pt-BR");
+}
+
+async function readError(response: Response) {
+  const body = await response.json().catch(() => ({}));
+  const messages: Record<string, string> = {
+    email_already_registered_use_existing_user: "Este e-mail já possui conta. Use a opção de vincular usuário existente.",
+    rtv_already_registered: "Este usuário já está cadastrado como RTV.",
+    producer_already_assigned_close_current_first: "O produtor já possui RTV. Encerre a atribuição atual antes de transferir.",
+    subscription_not_active: "A assinatura informada não está ativa.",
+    producer_not_in_rtv_active_portfolio: "A assinatura pertence a um produtor fora da carteira ativa deste RTV.",
+    subscription_already_attributed: "Esta assinatura já possui atribuição comercial.",
+    rtv_schema_not_ready: "A estrutura RTV ainda não foi instalada no Supabase de produção.",
+    invite_sent_but_rtv_link_failed: "O convite já foi enviado, mas o vínculo RTV não foi concluído. Use 'Vincular usuário existente' para finalizar sem reenviar o convite.",
+  };
+  return messages[body.error] ?? body.error ?? `Falha HTTP ${response.status}`;
+}
+
+export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
+  const isEs = lang === "es";
+  const [data, setData] = useState<ApiData>({ colaboradores: [], usuarios_disponiveis: [], produtores_disponiveis: [], assinaturas_disponiveis: [] });
+  const [carteira, setCarteira] = useState<CarteiraItem[]>([]);
+  const [vendas, setVendas] = useState<Venda[]>([]);
+  const [nomeConvite, setNomeConvite] = useState("");
+  const [nomeExistente, setNomeExistente] = useState("");
+  const [email, setEmail] = useState("");
+  const [usuarioExistente, setUsuarioExistente] = useState("");
+  const [rtvSelecionado, setRtvSelecionado] = useState("");
+  const [produtorSelecionado, setProdutorSelecionado] = useState("");
+  const [assinaturaSelecionada, setAssinaturaSelecionada] = useState("");
+  const [busy, setBusy] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    const [rtvResponse, carteiraResponse, vendasResponse] = await Promise.all([
+      fetch("/api/admin/rtv", { cache: "no-store" }),
+      fetch("/api/admin/rtv/carteira", { cache: "no-store" }),
+      fetch("/api/admin/rtv/vendas", { cache: "no-store" }),
+    ]);
+
+    if (!rtvResponse.ok) throw new Error(await readError(rtvResponse));
+    if (!carteiraResponse.ok) throw new Error(await readError(carteiraResponse));
+    if (!vendasResponse.ok) throw new Error(await readError(vendasResponse));
+
+    const [rtvData, carteiraData, vendasData] = await Promise.all([
+      rtvResponse.json(), carteiraResponse.json(), vendasResponse.json(),
+    ]);
+    setData(rtvData);
+    setCarteira(carteiraData.carteira ?? []);
+    setVendas(vendasData.vendas ?? []);
+    const activeRtvIds = new Set((rtvData.colaboradores ?? []).filter((item: Colaborador) => item.ativo).map((item: Colaborador) => item.id));
+    const availableProducers: Usuario[] = rtvData.produtores_disponiveis ?? [];
+    const firstActiveRtvId = rtvData.colaboradores?.find((item: Colaborador) => item.ativo)?.id || "";
+    setRtvSelecionado((current) => activeRtvIds.has(current) ? current : firstActiveRtvId);
+    setProdutorSelecionado((current) => availableProducers.some((item) => item.id === current) ? current : (availableProducers[0]?.id || ""));
+  }, []);
+
+  useEffect(() => {
+    void load().catch((err) => setError(err instanceof Error ? err.message : "Falha ao carregar RTV."));
+  }, [load]);
+
+  useEffect(() => {
+    const available = data.assinaturas_disponiveis.filter((item) => item.rtv_id === rtvSelecionado);
+    setAssinaturaSelecionada((current) => available.some((item) => item.id === current) ? current : (available[0]?.id || ""));
+  }, [rtvSelecionado, data.assinaturas_disponiveis]);
+
+  async function submitJson(url: string, method: string, payload: Record<string, unknown>) {
+    const response = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    return response.json();
+  }
+
+  async function registerInvite(event: FormEvent) {
+    event.preventDefault();
+    setBusy("invite"); setError(""); setMessage("");
+    try {
+      const result = await submitJson("/api/admin/rtv", "POST", { nome: nomeConvite, email });
+      setNomeConvite(""); setEmail("");
+      setMessage(result.invite_sent ? "Convite enviado e colaborador cadastrado." : "Colaborador cadastrado.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível cadastrar."); }
+    finally { setBusy(""); }
+  }
+
+  async function linkExisting(event: FormEvent) {
+    event.preventDefault();
+    setBusy("existing"); setError(""); setMessage("");
+    try {
+      if (!usuarioExistente) throw new Error("Selecione um usuário.");
+      await submitJson("/api/admin/rtv", "POST", { nome: nomeExistente, user_id: usuarioExistente });
+      setNomeExistente(""); setUsuarioExistente("");
+      setMessage("Usuário existente vinculado como RTV.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível vincular."); }
+    finally { setBusy(""); }
+  }
+
+  async function toggleRtv(item: Colaborador) {
+    setBusy(item.id); setError(""); setMessage("");
+    try {
+      await submitJson("/api/admin/rtv", "PATCH", { rtv_id: item.id, ativo: !item.ativo });
+      setMessage(item.ativo ? "Acesso RTV desativado." : "Acesso RTV ativado.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Falha ao atualizar RTV."); }
+    finally { setBusy(""); }
+  }
+
+  async function assignProducer(event: FormEvent) {
+    event.preventDefault();
+    setBusy("assign"); setError(""); setMessage("");
+    try {
+      await submitJson("/api/admin/rtv/carteira", "POST", {
+        rtv_id: rtvSelecionado,
+        produtor_user_id: produtorSelecionado,
+      });
+      setMessage("Produtor atribuído à carteira RTV.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Falha ao atribuir produtor."); }
+    finally { setBusy(""); }
+  }
+
+  async function closeAssignment(item: CarteiraItem) {
+    setBusy(item.id); setError(""); setMessage("");
+    try {
+      await submitJson("/api/admin/rtv/carteira", "PATCH", {
+        assignment_id: item.id,
+        motivo_encerramento: "Encerramento administrativo de carteira",
+      });
+      setMessage("Atribuição encerrada. O histórico foi preservado.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Falha ao encerrar atribuição."); }
+    finally { setBusy(""); }
+  }
+
+  async function assignSale(event: FormEvent) {
+    event.preventDefault();
+    setBusy("sale"); setError(""); setMessage("");
+    try {
+      await submitJson("/api/admin/rtv/vendas", "POST", { rtv_id: rtvSelecionado, assinatura_id: assinaturaSelecionada });
+      setAssinaturaSelecionada("");
+      setMessage("Assinatura ativa vinculada ao RTV. Nenhum dado financeiro foi duplicado.");
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Falha ao atribuir venda."); }
+    finally { setBusy(""); }
+  }
+
+  const ativos = data.colaboradores.filter((item) => item.ativo);
+  const carteiraAtiva = carteira.filter((item) => item.status === "ativa");
+
+  return (
+    <div className="space-y-8">
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Metric label={isEs ? "RTV activos" : "RTVs ativos"} value={String(ativos.length)} />
+        <Metric label={isEs ? "Productores asignados" : "Produtores atribuídos"} value={String(carteiraAtiva.length)} />
+        <Metric label={isEs ? "Ventas atribuidas" : "Vendas atribuídas"} value={String(vendas.length)} />
+      </div>
+
+      {message && <p role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{message}</p>}
+      {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+
+      <section className="grid gap-6 xl:grid-cols-2">
+        <form onSubmit={registerInvite} className="space-y-4 rounded-2xl border border-[#dbe7de] bg-white p-6">
+          <div>
+            <h2 className="text-lg font-black text-[#173222]">Convidar novo colaborador</h2>
+            <p className="mt-1 text-sm text-[#557564]">Envia um convite pelo Supabase Auth e cria o vínculo RTV ativo.</p>
+          </div>
+          <input className={inputClass} value={nomeConvite} onChange={(e) => setNomeConvite(e.target.value)} placeholder="Nome completo" minLength={2} maxLength={120} required />
+          <input className={inputClass} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail do colaborador" type="email" required />
+          <button className={buttonClass} disabled={!!busy}>{busy === "invite" ? "Enviando convite..." : "Convidar e cadastrar RTV"}</button>
+        </form>
+
+        <form onSubmit={linkExisting} className="space-y-4 rounded-2xl border border-[#dbe7de] bg-white p-6">
+          <div>
+            <h2 className="text-lg font-black text-[#173222]">Vincular usuário existente</h2>
+            <p className="mt-1 text-sm text-[#557564]">Use quando o colaborador já possui uma conta PecuariaTech.</p>
+          </div>
+          <input className={inputClass} value={nomeExistente} onChange={(e) => setNomeExistente(e.target.value)} placeholder="Nome operacional do colaborador" minLength={2} maxLength={120} required />
+          <select className={inputClass} value={usuarioExistente} onChange={(e) => setUsuarioExistente(e.target.value)} required>
+            <option value="">Selecione a conta existente</option>
+            {data.usuarios_disponiveis.map((user) => <option key={user.id} value={user.id}>{user.email || user.id}</option>)}
+          </select>
+          <button className={buttonClass} disabled={!!busy || !data.usuarios_disponiveis.length}>{busy === "existing" ? "Vinculando..." : "Vincular como RTV"}</button>
+        </form>
+      </section>
+
+      <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+        <h2 className="text-lg font-black text-[#173222]">Colaboradores RTV</h2>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[620px] text-left text-sm">
+            <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]"><tr><th className="py-3 pr-3">Nome</th><th className="py-3 pr-3">E-mail</th><th className="py-3 pr-3">Situação</th><th className="py-3">Ação</th></tr></thead>
+            <tbody>
+              {data.colaboradores.map((item) => (
+                <tr key={item.id} className="border-b border-[#edf2ee]">
+                  <td className="py-3 pr-3 font-semibold text-[#173222]">{item.nome}</td>
+                  <td className="py-3 pr-3 text-[#557564]">{item.email}</td>
+                  <td className="py-3 pr-3"><span className={item.ativo ? "rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-800" : "rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-600"}>{item.ativo ? "Ativo" : "Inativo"}</span></td>
+                  <td className="py-3"><button type="button" className="text-sm font-bold text-[#28553b] underline" disabled={!!busy} onClick={() => void toggleRtv(item)}>{busy === item.id ? "Salvando..." : item.ativo ? "Desativar" : "Ativar"}</button></td>
+                </tr>
+              ))}
+              {!data.colaboradores.length && <tr><td colSpan={4} className="py-6 text-center text-[#557564]">Nenhum colaborador RTV cadastrado.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-2">
+        <form onSubmit={assignProducer} className="space-y-4 rounded-2xl border border-[#dbe7de] bg-white p-6">
+          <h2 className="text-lg font-black text-[#173222]">Atribuir produtor à carteira</h2>
+          <select className={inputClass} value={rtvSelecionado} onChange={(e) => setRtvSelecionado(e.target.value)} required>
+            <option value="">Selecione o RTV</option>
+            {ativos.map((item) => <option key={item.id} value={item.id}>{item.nome} — {item.email}</option>)}
+          </select>
+          <select className={inputClass} value={produtorSelecionado} onChange={(e) => setProdutorSelecionado(e.target.value)} required>
+            <option value="">Selecione o usuário/produtor</option>
+            {data.produtores_disponiveis.map((user) => <option key={user.id} value={user.id}>{user.email || user.id}</option>)}
+          </select>
+          <button className={buttonClass} disabled={!!busy || !ativos.length || !data.produtores_disponiveis.length}>{busy === "assign" ? "Atribuindo..." : "Atribuir produtor"}</button>
+        </form>
+
+        <form onSubmit={assignSale} className="space-y-4 rounded-2xl border border-[#dbe7de] bg-white p-6">
+          <h2 className="text-lg font-black text-[#173222]">Vincular assinatura confirmada</h2>
+          <p className="text-sm text-[#557564]">Atribui ao RTV somente uma assinatura com status ativo e cujo produtor esteja na carteira ativa dele.</p>
+          <select
+            className={inputClass}
+            value={rtvSelecionado}
+            onChange={(e) => {
+              const nextRtvId = e.target.value;
+              setRtvSelecionado(nextRtvId);
+            }}
+            required
+          >
+            <option value="">Selecione o RTV</option>
+            {ativos.map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}
+          </select>
+          <select className={inputClass} value={assinaturaSelecionada} onChange={(e) => setAssinaturaSelecionada(e.target.value)} required>
+            <option value="">Selecione uma assinatura ativa da carteira</option>
+            {data.assinaturas_disponiveis.filter((item) => item.rtv_id === rtvSelecionado).map((item) => (
+              <option key={item.id} value={item.id}>{item.produtor_email || item.user_id} — {item.plano} — {item.id.slice(0, 8)}</option>
+            ))}
+          </select>
+          <button className={buttonClass} disabled={!!busy || !ativos.length || !assinaturaSelecionada}>{busy === "sale" ? "Vinculando..." : "Atribuir venda ao RTV"}</button>
+        </form>
+      </section>
+
+      <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+        <h2 className="text-lg font-black text-[#173222]">Histórico de carteira</h2>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[720px] text-left text-sm">
+            <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]"><tr><th className="py-3 pr-3">RTV</th><th className="py-3 pr-3">Produtor</th><th className="py-3 pr-3">Atribuição</th><th className="py-3 pr-3">Situação</th><th className="py-3">Ação</th></tr></thead>
+            <tbody>
+              {carteira.map((item) => (
+                <tr key={item.id} className="border-b border-[#edf2ee]">
+                  <td className="py-3 pr-3">{item.rtv_colaboradores?.nome ?? item.rtv_id}</td>
+                  <td className="py-3 pr-3">{item.produtor_email || item.produtor_user_id}</td>
+                  <td className="py-3 pr-3">{formatDate(item.data_atribuicao)}</td>
+                  <td className="py-3 pr-3">{item.status === "ativa" ? "Ativa" : "Encerrada"}</td>
+                  <td className="py-3">{item.status === "ativa" ? <button className="font-bold text-red-700 underline" disabled={!!busy} onClick={() => void closeAssignment(item)}>Encerrar</button> : "—"}</td>
+                </tr>
+              ))}
+              {!carteira.length && <tr><td colSpan={5} className="py-6 text-center text-[#557564]">Nenhuma atribuição registrada.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+        <h2 className="text-lg font-black text-[#173222]">Vendas atribuídas</h2>
+        <p className="mt-1 text-sm text-[#557564]">A lista mostra somente os identificadores comerciais. Valores e pagamentos permanecem exclusivamente em assinaturas e Mercado Pago.</p>
+        <div className="mt-4 space-y-2">
+          {vendas.map((item) => <div key={item.id} className="flex flex-col justify-between gap-1 rounded-xl border border-[#edf2ee] p-3 text-sm sm:flex-row"><span className="font-semibold text-[#173222]">{item.rtv_colaboradores?.nome ?? item.rtv_id}</span><span className="text-[#557564]">Assinatura {item.assinatura_id} · {formatDate(item.atribuido_em)}</span></div>)}
+          {!vendas.length && <p className="py-4 text-center text-sm text-[#557564]">Nenhuma venda atribuída.</p>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return <div className="rounded-2xl border border-[#dbe7de] bg-white p-5"><p className="text-xs font-bold uppercase tracking-wide text-[#557564]">{label}</p><p className="mt-2 text-3xl font-black text-[#173222]">{value}</p></div>;
+}

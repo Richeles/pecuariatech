@@ -1,15 +1,14 @@
-// proxy.ts (raiz do projeto)
+import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 
 /* =========================================================
    PECUARIATECH PROXY
    NEXT.JS 16 RUNTIME
-   ULTRA PREMIUM BIOLOGICAL RUNTIME
    EQUAÇÃO Y + EQUAÇÃO Z + TRIÂNGULO 360
+   SSR SESSION REFRESH — SUPABASE
 ========================================================= */
 
 export async function proxy(request: NextRequest) {
-  // 🔥 Ignorar requisições OPTIONS (preflight CORS)
   if (request.method === "OPTIONS") {
     return NextResponse.next();
   }
@@ -18,43 +17,64 @@ export async function proxy(request: NextRequest) {
 
   console.log("🛰️ PROXY:", pathname);
 
-  // Ignorar Next / assets
-  if (pathname.startsWith("/_next") || pathname.startsWith("/favicon.ico") || pathname.includes(".")) {
+  // Preservar exclusões de assets e arquivos estáticos.
+  if (
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/favicon.ico") ||
+    pathname.includes(".")
+  ) {
     return NextResponse.next();
   }
 
-  // Ignorar APIs
+  // Preservar autenticação própria das rotas API.
   if (pathname.startsWith("/api")) {
     return NextResponse.next();
   }
 
-  // Root público
+  // Página inicial pública.
   if (pathname === "/") {
     console.log("🏠 PUBLIC HOME");
     return NextResponse.next();
   }
 
-  // Redirecionar login legado
+  // Redirecionamentos legados.
   if (pathname === "/login") {
-    return NextResponse.redirect(new URL("/pt/login", request.url));
+    return NextResponse.redirect(
+      new URL("/pt/login", request.url)
+    );
   }
 
-  // Redirecionar dashboard legado
   if (pathname === "/dashboard") {
-    return NextResponse.redirect(new URL("/pt/dashboard", request.url));
+    return NextResponse.redirect(
+      new URL("/pt/dashboard", request.url)
+    );
   }
 
-  // Locales
+  // Idiomas existentes.
   const locales = ["pt", "es"];
-  const pathnameWithoutLocale = pathname.replace(/^\/(pt|es)/, "") || "/";
-  const locale = locales.find((l) => pathname.startsWith(`/${l}`)) || "pt";
+
+  const pathnameWithoutLocale =
+    pathname.replace(/^\/(pt|es)/, "") || "/";
+
+  const locale =
+    locales.find((l) => pathname.startsWith(`/${l}`)) || "pt";
 
   console.log("🌎 LOCALE:", locale);
 
-  // Rotas públicas
-  const publicRoutes = ["/", "/login", "/planos", "/checkout", "/cadastro", "/reset-password"];
+  // Preservar rotas públicas existentes.
+  const publicRoutes = [
+    "/",
+    "/login",
+    "/planos",
+    "/checkout",
+    "/cadastro",
+    "/reset-password",
+  ];
+
   const isPublic = publicRoutes.some(
-    (route) => pathnameWithoutLocale === route || pathnameWithoutLocale.startsWith(`${route}/`)
+    (route) =>
+      pathnameWithoutLocale === route ||
+      pathnameWithoutLocale.startsWith(`${route}/`)
   );
 
   if (isPublic) {
@@ -62,28 +82,115 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // ============================================================
-  // REGRA Z – AUTENTICAÇÃO (SEM PLANO)
-  // ============================================================
+  // EQUAÇÃO Z — verificar presença do cookie.
   const cookies = request.cookies.getAll();
+
   const hasSupabaseCookie = cookies.some(
-    (cookie) => cookie.name.includes("sb-") || cookie.name.includes("supabase")
+    (cookie) =>
+      cookie.name.includes("sb-") ||
+      cookie.name.includes("supabase")
   );
 
   console.log("🍪 SSR COOKIE:", hasSupabaseCookie);
 
   if (!hasSupabaseCookie) {
     console.log("🚨 NO AUTH COOKIE");
-    return NextResponse.redirect(new URL(`/${locale}/login`, request.url));
+
+    return NextResponse.redirect(
+      new URL(`/${locale}/login`, request.url)
+    );
   }
 
+  // Resposta que receberá a renovação da sessão.
+  let supabaseResponse = NextResponse.next({
+    request,
+  });
+
+  const supabase = createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+
+        // Contrato compatível com @supabase/ssr 0.8.0.
+        setAll(cookiesToSet) {
+          // Atualizar cookies para os componentes desta requisição.
+          cookiesToSet.forEach(({ name, value }) => {
+            request.cookies.set(name, value);
+          });
+
+          // Reconstruir a resposta com a requisição atualizada.
+          supabaseResponse = NextResponse.next({
+            request,
+          });
+
+          // Persistir cookies renovados no navegador.
+          cookiesToSet.forEach(({ name, value, options }) => {
+            supabaseResponse.cookies.set(name, value, options);
+          });
+
+          // Preservar proteção contra cache na versão 0.8.0.
+          supabaseResponse.headers.set(
+            "Cache-Control",
+            "private, no-cache, no-store, must-revalidate, max-age=0"
+          );
+
+          supabaseResponse.headers.set("Expires", "0");
+          supabaseResponse.headers.set("Pragma", "no-cache");
+        },
+      },
+    }
+  );
+
+  // Validar JWT e permitir renovação da sessão.
+  const {
+    data: { claims },
+    error: authError,
+  } = await supabase.auth.getClaims();
+
+  if (authError || !claims) {
+    console.warn(
+      "[AUTH SSR] Sessão inválida ou expirada:",
+      authError?.message ?? "Claims ausentes"
+    );
+
+    const loginResponse = NextResponse.redirect(
+      new URL(`/${locale}/login`, request.url)
+    );
+
+    // Transferir cookies renovados ou removidos para o redirect.
+    supabaseResponse.cookies.getAll().forEach((cookie) => {
+      loginResponse.cookies.set(cookie);
+    });
+
+    // Preservar cabeçalhos de cache do Supabase.
+    for (const header of [
+      "cache-control",
+      "expires",
+      "pragma",
+    ]) {
+      const value = supabaseResponse.headers.get(header);
+
+      if (value) {
+        loginResponse.headers.set(header, value);
+      }
+    }
+
+    return loginResponse;
+  }
+
+  // Identidade validada.
   console.log("🧠 DASHBOARD SSR: AUTHORIZED");
   console.log("🟢 EQUAÇÃO Y: ATIVA");
   console.log("🟢 EQUAÇÃO Z: ATIVA");
   console.log("🟢 TRIÂNGULO 360: ATIVO");
   console.log("🟢 BIOLOGICAL RUNTIME: ONLINE");
 
-  return NextResponse.next();
+  // Retornar a resposta que contém os cookies atualizados.
+  return supabaseResponse;
 }
 
 export const config = {

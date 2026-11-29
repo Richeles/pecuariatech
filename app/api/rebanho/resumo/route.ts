@@ -1,3 +1,4 @@
+import { requireNonRtvOperationalAccess } from "../../_lib/requireNonRtvOperationalAccess";
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
@@ -34,6 +35,14 @@ export async function GET() {
       return NextResponse.json(
         { error: "Usuário não autenticado" },
         { status: 401 }
+      );
+    }
+
+    const operationalAccess = await requireNonRtvOperationalAccess();
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { error: operationalAccess.reason },
+        { status: operationalAccess.status }
       );
     }
 

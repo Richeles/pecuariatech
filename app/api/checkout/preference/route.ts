@@ -249,7 +249,7 @@ async function getActivePromotionFromDatabase(
   if (
     !campanha.id ||
     !Number.isInteger(desconto) ||
-    ![5, 10, 15, 20].includes(desconto) ||
+    (desconto < 0 || desconto > 75) ||
     !Array.isArray(campanha.planos) ||
     !Array.isArray(campanha.periodos) ||
     !campanha.planos.includes(plano) ||

@@ -1,3 +1,4 @@
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 // CFO — Decisão mais recente
 // Fonte Y
 
@@ -9,17 +10,40 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+
+    // MPVEC_RTV_OPERATIONAL_GUARD: GET
+    const operationalAccess = await requireNonRtvOperationalAccess();
+    if ("reason" in operationalAccess) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const supabase = createClient(
       process.env.SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     );
 
-    const { data } = await supabase
+    const baseQuery = supabase
       .from("cfo_decisoes")
-      .select("*")
+      .select("*");
+
+    const scopedQuery = operationalAccess.actor === "admin_master"
+      ? baseQuery
+      : baseQuery.eq("user_id", operationalAccess.userId);
+
+    const { data, error } = await scopedQuery
       .order("created_at", { ascending: false })
       .limit(1)
-      .single();
+      .maybeSingle();
+
+    if (error) {
+      console.error("[CFO_LATEST]", error.code);
+      return NextResponse.json({ erro: "Erro interno" }, { status: 500 });
+    }
 
     return NextResponse.json({ decisao: data });
   } catch (err) {

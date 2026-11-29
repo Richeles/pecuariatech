@@ -188,7 +188,7 @@ type PromocaoAtiva = {
   data_fim: string;
 };
 
-export default function PlanosClient() {
+export default function PlanosClient({ readOnly = false }: { readOnly?: boolean } = {}) {
 
   const router =
     useRouter();
@@ -500,7 +500,7 @@ export default function PlanosClient() {
               if (
                 !campanha.id ||
                 !Number.isInteger(desconto) ||
-                ![5, 10, 15, 20].includes(desconto) ||
+                (desconto < 0 || desconto > 75) ||
                 !Array.isArray(campanha.planos) ||
                 !Array.isArray(campanha.periodos) ||
                 !campanha.planos.includes(planoPromocaoId) ||
@@ -522,16 +522,28 @@ export default function PlanosClient() {
               );
             }) ?? null;
 
-          const precoPromocional =
+          const precoBaseCentavos = Math.round(preco * 100);
+
+          const precoFinalCentavos =
             promocaoAplicavel
-              ? preco * (1 - promocaoAplicavel.desconto / 100)
-              : preco;
+              ? Math.round(
+                  (precoBaseCentavos *
+                    (100 - promocaoAplicavel.desconto)) /
+                    100
+                )
+              : precoBaseCentavos;
 
-          const inteiro =
-            precoPromocional.toFixed(2).split(".")[0];
+          const precoPromocional =
+            precoFinalCentavos / 100;
 
-          const decimal =
-            precoPromocional.toFixed(2).split(".")[1];
+          const precoBaseExibicao =
+            precoBaseCentavos / 100;
+
+          const valorFormatado =
+            (precoFinalCentavos / 100).toFixed(2).split(".");
+
+          const inteiro = valorFormatado[0];
+          const decimal = valorFormatado[1];
 
           return (
 
@@ -613,25 +625,52 @@ export default function PlanosClient() {
               <div className="mt-8">
 
                 {promocaoAplicavel && (
-                  <div className="mb-2 flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-emerald-100/45 line-through">
-                      {preco.toLocaleString(
-                        lang === "es" ? "es-ES" : "pt-BR",
-                        { style: "currency", currency: "BRL" }
-                      )}
-                    </span>
+                  <div className="mb-5 overflow-hidden rounded-2xl border border-emerald-400/35 bg-gradient-to-br from-emerald-500/20 via-emerald-500/10 to-[#0b2118] shadow-[0_12px_35px_rgba(16,185,129,0.12)]">
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-400 text-lg font-black text-[#062017] shadow-[0_0_20px_rgba(52,211,153,0.25)]">
+                          %
+                        </span>
 
-                    <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-300">
-                      {promocaoAplicavel.desconto}% OFF
-                    </span>
+                        <div>
+                          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-emerald-200/80">
+                            {lang === "es" ? "PROMOCIÓN ACTIVA" : "PROMOÇÃO ATIVA"}
+                          </p>
 
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                      {lang === "es" ? "EN PROMOCIÓN" : "EM PROMOÇÃO"}
-                    </span>
+                          <p className="text-sm font-extrabold text-white">
+                            {lang === "es" ? "Oferta especial" : "Oferta especial liberada"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-black text-[#062017] shadow-[0_4px_18px_rgba(52,211,153,0.25)]">
+                        {promocaoAplicavel.desconto}% OFF
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-emerald-300/15 bg-black/10 px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100/60">
+                          {lang === "es" ? "Antes" : "De"}
+                        </span>
+
+                        <span className="text-sm font-bold text-emerald-100/50 line-through">
+                          {precoBaseExibicao.toLocaleString(
+                            lang === "es" ? "es-ES" : "pt-BR",
+                            { style: "currency", currency: "BRL" }
+                          )}
+                        </span>
+                      </div>
+
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/80">
+                        {lang === "es"
+                          ? "Descuento aplicado al período"
+                          : "Desconto aplicado ao período"}
+                      </span>
+                    </div>
                   </div>
                 )}
-
-                <div className="flex items-end">
+<div className="flex items-end">
 
                   <span
                     className="
@@ -751,11 +790,11 @@ export default function PlanosClient() {
               {/* BUTTON */}
 
               <button
-                onClick={() =>
-                  assinar(
-                    plano.id
-                  )
-                }
+                disabled={readOnly}
+                aria-disabled={readOnly}
+                onClick={() => {
+                  if (!readOnly) assinar(plano.id);
+                }}
                 className={`
                   mt-8
                   rounded-[22px]
@@ -771,7 +810,7 @@ export default function PlanosClient() {
                   }
                 `}
               >
-                {t.assinar}
+                {readOnly ? (lang === "es" ? "Solo consulta" : "Somente consulta") : t.assinar}
               </button>
 
             </div>

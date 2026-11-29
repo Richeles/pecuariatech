@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+﻿import { NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
@@ -61,6 +62,17 @@ export async function GET(req: Request) {
       );
     }
 
+    const authorization = await requireNonRtvOperationalAccess();
+
+    if (authorization.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: authorization.reason },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const sb = supabaseServerReadOnly();
 
     /* ============================

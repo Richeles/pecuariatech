@@ -1,3 +1,4 @@
+﻿import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 // app/api/financeiro/planilha/route.ts
 // PecuariaTech — Planilha Financeira Progressiva
 //
@@ -266,7 +267,19 @@ export async function GET() {
 
   try {
 
-    /* ==========================================
+        const rtvAuthorization = await requireNonRtvOperationalAccess();
+
+    if (rtvAuthorization.allowed === false) {
+      return Response.json(
+        { ok: false, error: rtvAuthorization.reason },
+        {
+          status: rtvAuthorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+/* ==========================================
        SSR CLIENT
     ========================================== */
 

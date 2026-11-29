@@ -1,6 +1,7 @@
 ﻿import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
 async function getAuthenticatedClient() {
   const cookieStore = await cookies();
@@ -40,6 +41,17 @@ async function getAuthenticatedClient() {
 // =====================================================
 export async function GET() {
   try {
+    const authorization = await requireNonRtvOperationalAccess();
+
+    if (authorization.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: authorization.reason },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const { supabase, user } = await getAuthenticatedClient();
 
     if (!user) {
@@ -131,6 +143,17 @@ export async function GET() {
 // =====================================================
 export async function POST(req: NextRequest) {
   try {
+    const authorization = await requireNonRtvOperationalAccess();
+
+    if (authorization.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: authorization.reason },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const { supabase, user } = await getAuthenticatedClient();
 
     if (!user) {
@@ -236,3 +259,4 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+

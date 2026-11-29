@@ -1,41 +1,50 @@
-import { cookies } from "next/headers";
-import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
+import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const cookieStore = await cookies();
+    const authorization = await requireAdminMaster();
 
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          get: (name) => cookieStore.get(name)?.value,
+    if (!authorization.authorized) {
+      return NextResponse.json(
+        {
+          is_admin: false,
+          reason:
+            authorization.status === 401
+              ? "no_session"
+              : authorization.status === 403
+                ? "not_admin"
+                : "admin_lookup_failed",
         },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+    return NextResponse.json(
+      {
+        is_admin: true,
+        role: "master",
+      },
+      {
+        status: 200,
+        headers: { "Cache-Control": "private, no-store" },
       }
     );
+  } catch (error) {
+    console.error("[ADMIN_ME] Falha na autorização:", error);
 
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json({ is_admin: false });
-    }
-
-    const { data } = await supabase
-      .from("admin_users")
-      .select("role, active")
-      .eq("user_id", user.id)
-      .eq("active", true)
-      .maybeSingle();
-
-    if (!data) {
-      return NextResponse.json({ is_admin: false });
-    }
-
-    return NextResponse.json({ is_admin: true });
-
-  } catch {
-    return NextResponse.json({ is_admin: false });
+    return NextResponse.json(
+      { is_admin: false, reason: "internal_error" },
+      {
+        status: 500,
+        headers: { "Cache-Control": "private, no-store" },
+      }
+    );
   }
 }

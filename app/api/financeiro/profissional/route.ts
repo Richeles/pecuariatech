@@ -1,3 +1,4 @@
+﻿import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 // app/api/financeiro/profissional/route.ts
 // PecuariaTech — Financeiro Profissional
 //
@@ -22,6 +23,7 @@ import {
 import {
   createSSRClient,
 } from "@/app/lib/supabase/server";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 export const runtime =
   "nodejs";
@@ -34,20 +36,11 @@ export const dynamic =
 ===================================================== */
 
 type FinanceiroRow = {
-
-  id?: string;
-
-  user_id?: string;
-
-  data?: string;
-
-  categoria?: string;
-
-  descricao?: string;
-
-  valor?: number;
-
-  tipo?: string;
+  user_id: string;
+  categoria: string;
+  tipo: string;
+  qt: number;
+  total: number | string;
 };
 
 type ResponseOK = {
@@ -86,11 +79,23 @@ function json(
    GET
 ===================================================== */
 
-export async function GET() {
+export async function GET(request: Request) {
 
   try {
 
-    /* ==========================================
+        const rtvAuthorization = await requireNonRtvOperationalAccess();
+
+    if (rtvAuthorization.allowed === false) {
+      return Response.json(
+        { ok: false, error: rtvAuthorization.reason },
+        {
+          status: rtvAuthorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+/* ==========================================
        SSR CLIENT
     ========================================== */
 
@@ -141,6 +146,14 @@ export async function GET() {
        QUERY
     ========================================== */
 
+    const acessoPlano = await requireBenefitSSR("financeiro_profissional", request);
+
+    if (!acessoPlano.allowed) {
+      return json(
+        { ok: false, reason: acessoPlano.reason },
+        acessoPlano.httpStatus
+      );
+    }
     const {
 
       data,
@@ -161,12 +174,7 @@ export async function GET() {
           user.id
         )
 
-        .order(
-          "data",
-          {
-            ascending: false,
-          }
-        );
+        .order("categoria", { ascending: true }).order("tipo", { ascending: true });
 
     /* ==========================================
        DB ERROR

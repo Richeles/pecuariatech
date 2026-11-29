@@ -1,3 +1,4 @@
+import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -7,6 +8,18 @@ import { createClient } from "@supabase/supabase-js";
 // =====================================================
 export async function POST(req: NextRequest) {
   try {
+    const admin = await requireAdminMaster();
+    if (admin.authorized === false) {
+      return NextResponse.json(
+        { error: "admin_master_required" },
+        {
+          status: admin.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+
     const { id, peso } = await req.json();
 
     if (!id || peso === undefined) {

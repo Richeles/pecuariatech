@@ -1,10 +1,23 @@
+﻿import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 export async function GET() {
   try {
-    const cookieStore = await cookies();
+        const rtvAuthorization = await requireNonRtvOperationalAccess();
+
+    if (rtvAuthorization.allowed === false) {
+      return Response.json(
+        { ok: false, error: rtvAuthorization.reason },
+        {
+          status: rtvAuthorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+const cookieStore = await cookies();
 
     // ✅ SSR COOKIE-FIRST CORRETO (FIX OFICIAL)
     const supabase = createServerClient(

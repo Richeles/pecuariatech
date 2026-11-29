@@ -1,3 +1,4 @@
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 // app/api/inteligencia/financeiro/route.ts
 import { NextResponse } from "next/server";
 import { inteligenciaFinanceiro } from "@/app/lib/inteligencia/engine";
@@ -6,6 +7,18 @@ export const runtime = "nodejs";
 
 export async function GET() {
   try {
+
+    // MPVEC_RTV_OPERATIONAL_GUARD: GET
+    const operationalAccess = await requireNonRtvOperationalAccess();
+    if ("reason" in operationalAccess) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const data = await inteligenciaFinanceiro();
 
     // Blindagem: se o engine retornar algo inválido, força modo seguro

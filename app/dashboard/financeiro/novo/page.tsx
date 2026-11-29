@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -11,7 +11,6 @@ export default function NovoFinanceiro() {
   const [erro, setErro] = useState<string | null>(null);
 
   const [form, setForm] = useState({
-    user_id: "96a1a441-c0f6-43b2-9cb7-4fadc17fd261",
     descricao: "",
     tipo: "entrada",
     valor: "",
@@ -33,8 +32,11 @@ export default function NovoFinanceiro() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ...form,
+          descricao: form.descricao,
+          tipo: form.tipo,
           valor: parseFloat(form.valor),
+          data_lancamento: form.data_lancamento,
+          categoria: form.categoria,
         }),
       });
       const data = await response.json();

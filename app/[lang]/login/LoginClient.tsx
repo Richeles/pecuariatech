@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 
@@ -230,6 +230,37 @@ export default function LoginClient() {
          USUÁRIO COM ASSINATURA ATIVA
       ========================================= */
 
+// ESR_RTV_ROLE_CHECK
+      // Colaborador RTV ativo não depende de assinatura de produtor.
+      let rtvAuthorized = false;
+
+      try {
+        const rtvResponse = await fetch("/api/rtv/me", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+
+        const rtvPayload = await rtvResponse.json().catch(() => null);
+
+        rtvAuthorized =
+          rtvResponse.ok && rtvPayload?.is_rtv === true;
+      } catch (rtvError) {
+        console.warn(
+          "[LOGIN][RTV] Não foi possível validar o vínculo.",
+          rtvError
+        );
+      }
+
+      if (rtvAuthorized) {
+        window.location.href =
+          locale === "es"
+            ? "/es/dashboard/rtv"
+            : "/pt/dashboard/rtv";
+
+        return;
+      }
       if (status?.ativo) {
         router.push(
           locale === "es"

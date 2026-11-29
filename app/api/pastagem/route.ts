@@ -3,6 +3,7 @@
 // Inclui tipo de pastagem, nutrientes, manejo e silagem
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -29,11 +30,29 @@ function respond(data: any, message?: string, status = 200) {
 // GET – Listar piquetes com dados nutricionais
 export async function GET(req: NextRequest) {
   try {
+        const authorization = await requireNonRtvOperationalAccess();
+
+    if (authorization.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: authorization.reason },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const { searchParams } = new URL(req.url);
-    const user_id = searchParams.get("user_id");
+    const requestedUserId = searchParams.get("user_id");
     const supabase = getSupabase();
     let query = supabase.from("vw_pastagem").select("*");
-    if (user_id) query = query.eq("user_id", user_id);
+
+    if (authorization.actor === "admin_master") {
+      if (requestedUserId) {
+        query = query.eq("user_id", requestedUserId);
+      }
+    } else {
+      query = query.eq("user_id", authorization.userId);
+    }
     const { data, error } = await query;
     if (error) {
       console.error("[Pastagem GET] Erro:", error);
@@ -49,7 +68,18 @@ export async function GET(req: NextRequest) {
 // POST – Adicionar piquete com informações nutricionais
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+        const authorization = await requireNonRtvOperationalAccess();
+
+    if (authorization.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: authorization.reason },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+const body = await req.json();
     const {
       user_id,
       nome,
@@ -72,13 +102,18 @@ export async function POST(req: NextRequest) {
       return respond(null, "Campos obrigatorios: user_id, nome, area", 400);
     }
 
+    const targetUserId =
+      authorization.actor === "admin_master"
+        ? user_id
+        : authorization.userId;
+
     const supabase = getSupabase();
 
     const { data, error } = await supabase
       .from("pastagem")
       .insert({
         id: crypto.randomUUID(),
-        user_id,
+        user_id: targetUserId,
         nome,
         tipo_forragem: tipo_forragem || null,
         area: parseFloat(area),
@@ -119,25 +154,47 @@ export async function POST(req: NextRequest) {
 // PUT – Atualizar piquete (inclui dados nutricionais)
 export async function PUT(req: NextRequest) {
   try {
-    const body = await req.json();
+        const authorization = await requireNonRtvOperationalAccess();
+
+    if (authorization.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: authorization.reason },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+const body = await req.json();
     const { id, ...updates } = body;
     if (!id) return respond(null, "ID do piquete e obrigatorio", 400);
+
+    if (authorization.actor !== "admin_master") {
+      delete updates.user_id;
+    }
+
     const supabase = getSupabase();
-    const { data, error } = await supabase
+    const updatePayload = {
+      ...updates,
+      nutriente_indicado: updates.nutriente_indicado || null,
+      tipo_manejo: updates.tipo_manejo || null,
+      irrigacao: updates.irrigacao || null,
+      qualidade_solo: updates.qualidade_solo || null,
+      observacoes_nutricao: updates.observacoes_nutricao || null,
+      produtividade_estimada: updates.produtividade_estimada ? parseFloat(updates.produtividade_estimada) : null,
+      capacidade_suporte: updates.capacidade_suporte ? parseFloat(updates.capacidade_suporte) : null,
+    };
+
+    let updateQuery = supabase
       .from("pastagem")
-      .update({
-        ...updates,
-        nutriente_indicado: updates.nutriente_indicado || null,
-        tipo_manejo: updates.tipo_manejo || null,
-        irrigacao: updates.irrigacao || null,
-        qualidade_solo: updates.qualidade_solo || null,
-        observacoes_nutricao: updates.observacoes_nutricao || null,
-        produtividade_estimada: updates.produtividade_estimada ? parseFloat(updates.produtividade_estimada) : null,
-        capacidade_suporte: updates.capacidade_suporte ? parseFloat(updates.capacidade_suporte) : null,
-      })
-      .eq("id", id)
-      .select()
-      .single();
+      .update(updatePayload)
+      .eq("id", id);
+
+    if (authorization.actor !== "admin_master") {
+      updateQuery = updateQuery.eq("user_id", authorization.userId);
+    }
+
+    const { data, error } = await updateQuery.select().single();
     if (error) {
       console.error("[Pastagem PUT] Erro:", error);
       return respond(null, error.message, 500);
@@ -152,11 +209,31 @@ export async function PUT(req: NextRequest) {
 // DELETE
 export async function DELETE(req: NextRequest) {
   try {
-    const { searchParams } = new URL(req.url);
+        const authorization = await requireNonRtvOperationalAccess();
+
+    if (authorization.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: authorization.reason },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     if (!id) return respond(null, "ID do piquete e obrigatorio", 400);
     const supabase = getSupabase();
-    const { error } = await supabase.from("pastagem").delete().eq("id", id);
+    let deleteQuery = supabase
+      .from("pastagem")
+      .delete()
+      .eq("id", id);
+
+    if (authorization.actor !== "admin_master") {
+      deleteQuery = deleteQuery.eq("user_id", authorization.userId);
+    }
+
+    const { error } = await deleteQuery;
     if (error) {
       console.error("[Pastagem DELETE] Erro:", error);
       return respond(null, error.message, 500);
@@ -167,3 +244,4 @@ export async function DELETE(req: NextRequest) {
     return respond(null, err?.message || "Erro ao remover", 500);
   }
 }
+

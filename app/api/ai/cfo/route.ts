@@ -1,3 +1,4 @@
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { NextResponse } from "next/server";
 
 /* =========================================================
@@ -8,6 +9,18 @@ import { NextResponse } from "next/server";
 export async function GET() {
 
   try {
+
+    // MPVEC_RTV_OPERATIONAL_GUARD: GET
+    const operationalAccess = await requireNonRtvOperationalAccess();
+    if ("reason" in operationalAccess) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
 
     const response =
       await fetch(
