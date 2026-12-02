@@ -1,0 +1,189 @@
+"use client";
+
+import { useState } from "react";
+import type { FormEvent } from "react";
+
+type DirectorMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+type DirectorApiResponse = {
+  ok?: boolean;
+  resposta?: string;
+  error?: string;
+};
+
+const MAX_QUESTION_LENGTH = 8000;
+
+function describeRequestError(code: string | undefined, status: number): string {
+  if (status === 401 || status === 403 || code === "admin_master_authorization_required") {
+    return "Acesso negado. Entre com uma sessão autorizada do Admin Master.";
+  }
+
+  if (code === "nura_executive_runtime_unavailable") {
+    return "O Render ainda não recebeu a nova rota executiva. O painel local esta conectado ao gateway, mas a publicação do runtime depende de autorizacao.";
+  }
+
+  if (code === "nura_runtime_configuration_missing" || code === "nura_runtime_url_invalid") {
+    return "A configuracao da conexao com o runtime precisa ser verificada. Nenhuma credencial deve ser informada nesta conversa.";
+  }
+
+  if (status === 504 || code === "nura_executive_timeout") {
+    return "A consulta excedeu o tempo permitido. Tente novamente mais tarde.";
+  }
+
+  return "Não foi possível concluir a consulta executiva. Verifique o estado do gateway e tente novamente.";
+}
+
+export default function NuraDirectorChat() {
+  const [question, setQuestion] = useState("");
+  const [messages, setMessages] = useState<DirectorMessage[]>([]);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = question.trim();
+
+    if (!text || sending || text.length > MAX_QUESTION_LENGTH) return;
+
+    setSending(true);
+    setError(null);
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 65000);
+
+    try {
+      const response = await fetch("/api/admin/nura", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({ pergunta: text }),
+        signal: controller.signal,
+      });
+
+      const payload = (await response.json().catch(() => null)) as DirectorApiResponse | null;
+
+      if (!response.ok) {
+        setError(describeRequestError(payload?.error, response.status));
+        return;
+      }
+
+      if (!payload || typeof payload.resposta !== "string" || !payload.resposta.trim()) {
+        setError("A resposta recebida do runtime executivo está vazia ou em formato invalido.");
+        return;
+      }
+
+      setMessages((current) => [
+        ...current,
+        { role: "user", content: text },
+        { role: "assistant", content: payload.resposta!.trim() },
+      ]);
+      setQuestion("");
+    } catch (cause) {
+      const aborted = cause instanceof Error && cause.name === "AbortError";
+      setError(
+        aborted
+          ? "A consulta demorou mais que o limite permitido. Tente novamente."
+          : "Não foi possível conectar ao gateway executivo."
+      );
+    } finally {
+      window.clearTimeout(timeoutId);
+      setSending(false);
+    }
+  }
+
+  return (
+    <section className="rounded-3xl border border-[#dbe7de] bg-white p-7 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-black text-[#173222]">Converse com a NURA Diretoria</h2>
+          <p className="mt-2 text-sm leading-relaxed text-[#557564]">
+            Assessoria executiva da PecuariaTech, em modo consultivo e somente leitura.
+          </p>
+        </div>
+        <span className="rounded-full bg-[#f1f6f2] px-4 py-2 text-xs font-bold text-[#28553b]">
+          CEO no controle
+        </span>
+      </div>
+
+      <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950">
+        Nesta etapa, a NURA recebe apenas a pergunta enviada. Ainda não consulta fontes financeiras do Supabase nem documentos do Notion. Não informe senhas, tokens ou credenciais.
+      </div>
+
+      <div
+        className="mt-5 max-h-[460px] min-h-36 space-y-4 overflow-y-auto rounded-2xl border border-[#e5eee7] bg-[#fbfdfb] p-4"
+        role="log"
+        aria-live="polite"
+        aria-label="Histórico desta conversa com a NURA"
+      >
+        {messages.length === 0 && !sending && (
+          <p className="text-sm leading-relaxed text-[#668071]">
+            Inicie uma consulta executiva. A NURA apresentará análises e recomendações, distinguindo fatos fornecidos, hipóteses e informações que ainda precisam ser verificadas.
+          </p>
+        )}
+
+        {messages.map((message, index) => (
+          <div
+            key={`${message.role}-${index}`}
+            className={`rounded-2xl p-4 text-sm leading-relaxed ${
+              message.role === "user"
+                ? "ml-6 bg-[#eaf2ec] text-[#173222]"
+                : "mr-6 border border-[#dbe7de] bg-white text-[#263b2e]"
+            }`}
+          >
+            <p className="mb-2 text-xs font-black uppercase tracking-wide text-[#557564]">
+              {message.role === "user" ? "CEO" : "NURA Diretoria"}
+            </p>
+            <p className="whitespace-pre-wrap">{message.content}</p>
+          </div>
+        ))}
+
+        {sending && (
+          <p className="mr-6 rounded-2xl border border-[#dbe7de] bg-white p-4 text-sm text-[#557564]">
+            NURA está elaborando a análise executiva...
+          </p>
+        )}
+      </div>
+
+      {error && (
+        <p className="mt-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
+          {error}
+        </p>
+      )}
+
+      <form onSubmit={handleSubmit} className="mt-5 space-y-3">
+        <label htmlFor="nura-director-question" className="block text-sm font-bold text-[#173222]">
+          Pergunta ou assunto executivo
+        </label>
+        <textarea
+          id="nura-director-question"
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          maxLength={MAX_QUESTION_LENGTH}
+          rows={4}
+          disabled={sending}
+          placeholder="Ex.: Quais informações preciso reunir para avaliar o fluxo de caixa da empresa?"
+          className="w-full resize-y rounded-2xl border border-[#dbe7de] bg-white p-4 text-sm text-[#173222] outline-none transition focus:border-[#28553b] focus:ring-2 focus:ring-[#28553b]/15 disabled:bg-gray-50"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-[#668071]">
+            {question.length.toLocaleString("pt-BR" )}/{MAX_QUESTION_LENGTH} caracteres. Conversa não persistida.
+          </span>
+          <button
+            type="submit"
+            disabled={sending || !question.trim() || question.length > MAX_QUESTION_LENGTH}
+            className="inline-flex items-center justify-center rounded-xl bg-[#173222] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#28553b] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {sending ? "Analisando..." : "Consultar NURA"}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

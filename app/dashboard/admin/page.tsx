@@ -266,6 +266,17 @@ export default async function AdminPage() {
           "
         />
 
+        <a
+          href="/dashboard/admin/nura"
+          className="block rounded-3xl transition hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4f9b68]"
+          aria-label="Abrir NURA Diretoria Executiva"
+        >
+          <Card
+            title="NURA \u2014 Diretoria Executiva 360\u00b0"
+            desc="Intelig\u00eancia empresarial, controladoria, an\u00e1lise financeira e gest\u00e3o agropecu\u00e1ria."
+          />
+        </a>
+
       </section>
 
       <RtvAdminEntry />
