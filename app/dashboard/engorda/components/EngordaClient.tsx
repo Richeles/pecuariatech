@@ -89,7 +89,7 @@ export default function EngordaClient() {
                 href="/dashboard/engorda/nutricao"
                 className="px-4 py-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 text-emerald-100 font-bold hover:bg-emerald-500/20 transition flex items-center gap-2"
               >
-                ?? Nutri??o + NURA
+                🌾 Nutrição + NURA
               </Link>
               <span className="inline-flex rounded-full bg-emerald-500/20 px-4 py-1.5 text-xs font-bold text-emerald-100">
                 ● ONLINE
