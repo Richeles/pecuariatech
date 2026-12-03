@@ -21,7 +21,7 @@ app = FastAPI(
 
 class PerguntaDiretoria(BaseModel):
     texto: str
-    snapshot: dict[str, Any]
+    snapshot: Optional[dict[str, Any]] = None
 
 
 @app.post("/nura/diretoria")
@@ -37,14 +37,17 @@ async def nura_diretoria(
         raise HTTPException(status_code=400, detail="Informe uma pergunta executiva.")
     if len(texto) > 8000:
         raise HTTPException(status_code=413, detail="Pergunta executiva muito extensa.")
-    if not isinstance(pergunta.snapshot, dict):
-        raise HTTPException(status_code=400, detail="Snapshot operacional ausente ou inválido.")
     if not groq_client:
         raise HTTPException(status_code=503, detail="Motor cognitivo não configurado.")
 
+    snapshot_payload = pergunta.snapshot if pergunta.snapshot is not None else {
+        "status": "not_provided",
+        "note": "Esta chamada utilizou o contrato legado e não enviou snapshot operacional."
+    }
+
     try:
         snapshot_json = json.dumps(
-            pergunta.snapshot,
+            snapshot_payload,
             ensure_ascii=False,
             allow_nan=False,
             separators=(",", ":")
@@ -57,8 +60,10 @@ async def nura_diretoria(
 
     system_prompt = """
 Você é a NURA, Diretora Executiva Digital da PecuariaTech e assessora do CEO.
-Trabalhe com o snapshot agregado fornecido pelo servidor Next.js e com a pergunta
+Trabalhe com o snapshot agregado, quando presente, fornecido pelo servidor Next.js, e com a pergunta
 recebida. Seu papel é observar, analisar, diagnosticar, antecipar riscos e recomendar.
+Se o snapshot estiver ausente, declare que não recebeu métricas operacionais nesta chamada
+e não invente indicadores, clientes, pagamentos ou resultados.
 
 REGRAS DE EVIDÊNCIA E ESCOPO:
 - O snapshot é a fonte factual desta consulta. Não invente números, eventos, clientes,
@@ -150,8 +155,8 @@ existirem e datas explícitas. Seja objetiva, mas não omita limitações releva
             "director": "NURA_DIRETORIA_EXECUTIVA",
             "mode": "read_only_advisory",
             "writes_enabled": False,
-            "data_scope": "aggregated_operational_snapshot",
-            "snapshot_generated_at": pergunta.snapshot.get("generatedAt"),
+            "data_scope": "aggregated_operational_snapshot" if pergunta.snapshot is not None else "request_only",
+            "snapshot_generated_at": pergunta.snapshot.get("generatedAt") if pergunta.snapshot is not None else None,
             "application_telemetry_connected": False,
             "notion_connected": False,
             "model": MODELO_GROQ,
