@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { useDashboard } from "../../DashboardContext";
 import PastagemPiquetesTable from "./PastagemPiquetesTable";
@@ -36,11 +37,15 @@ function fmt(value: number, digits = 1) {
 
 export default function PastagemClient() {
   const { dashboardRefreshKey, triggerDashboardRefresh } = useDashboard();
+  const pathname = usePathname();
+  const lang = pathname.startsWith("/es/") ? "es" : "pt";
+  const clientSelectionHref = `/${lang}/dashboard/admin/usuarios`;
 
   const [piquetes, setPiquetes] = useState<Piquete[]>([]);
   const [pastagens, setPastagens] = useState<Pastagem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [needsClientSelection, setNeedsClientSelection] = useState(false);
   const [targetUserId, setTargetUserId] = useState("");
 
   useEffect(() => {
@@ -49,6 +54,7 @@ export default function PastagemClient() {
     async function load() {
       setLoading(true);
       setError(null);
+      setNeedsClientSelection(false);
 
       const selectedUserId =
         new URLSearchParams(window.location.search).get("user_id") ?? "";
@@ -80,10 +86,13 @@ export default function PastagemClient() {
         );
       } catch (err) {
         if (active) {
-          setError(
+          const message =
             err instanceof Error
               ? err.message
-              : "Não foi possível conectar à API de pastagem."
+              : "Não foi possível conectar à API de pastagem.";
+          setError(message);
+          setNeedsClientSelection(
+            message === "Selecione um cliente válido para acessar as pastagens."
           );
           setPiquetes([]);
           setPastagens([]);
@@ -217,12 +226,14 @@ export default function PastagemClient() {
                   : "DADOS CARREGADOS DA API"}
             </span>
 
-            <Link
-              href={`/dashboard/pastagem/piquetes/novo${targetUserId ? `?user_id=${encodeURIComponent(targetUserId)}` : ""}`}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#34D399] to-[#10B981] px-5 py-3 font-black text-[#0F2A1A] shadow-lg shadow-[#34D399]/20 transition hover:brightness-110"
-            >
-              + Novo Piquete
-            </Link>
+            {!needsClientSelection && (
+              <Link
+                href={`/dashboard/pastagem/piquetes/novo${targetUserId ? `?user_id=${encodeURIComponent(targetUserId)}` : ""}`}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#34D399] to-[#10B981] px-5 py-3 font-black text-[#0F2A1A] shadow-lg shadow-[#34D399]/20 transition hover:brightness-110"
+              >
+                + Novo Piquete
+              </Link>
+            )}
           </div>
         </section>
 
@@ -276,7 +287,23 @@ export default function PastagemClient() {
           </div>
         </section>
 
-        {error && (
+        {needsClientSelection ? (
+          <div className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-6">
+            <h2 className="font-bold text-emerald-200">
+              Selecione um cliente para administrar a Pastagem
+            </h2>
+            <p className="mt-2 text-sm text-[#A7F3D0]/80">
+              O Admin Master precisa escolher explicitamente a conta do produtor.
+              Assim, as consultas e operações permanecem limitadas ao cliente selecionado.
+            </p>
+            <Link
+              href={clientSelectionHref}
+              className="mt-4 inline-flex rounded-xl bg-gradient-to-r from-[#34D399] to-[#10B981] px-5 py-3 font-black text-[#0F2A1A]"
+            >
+              Selecionar cliente
+            </Link>
+          </div>
+        ) : error ? (
           <div className="rounded-2xl border border-red-500/30 bg-red-500/10 p-5">
             <div className="font-bold text-red-300">
               Não foi possível atualizar a Pastagem
@@ -289,16 +316,18 @@ export default function PastagemClient() {
               Tentar novamente
             </button>
           </div>
-        )}
+        ) : null}
 
         {/* TABELA OPERACIONAL */}
-        <PastagemPiquetesTable
-          piquetes={piquetes}
-          pastagens={pastagens}
-          loading={loading}
-          onRefresh={refresh}
-          targetUserId={targetUserId}
-        />
+        {!needsClientSelection && (
+          <PastagemPiquetesTable
+            piquetes={piquetes}
+            pastagens={pastagens}
+            loading={loading}
+            onRefresh={refresh}
+            targetUserId={targetUserId}
+          />
+        )}
 
         {/* TRIÂNGULO ESPELHADO 360 */}
         <PastagemTriangulo360 status={connectionStatus} />
