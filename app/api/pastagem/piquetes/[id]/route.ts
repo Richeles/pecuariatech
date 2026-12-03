@@ -53,6 +53,7 @@ export async function GET(req: NextRequest) {
     if (!id) return failure("Identificador inválido.");
 
     const context = await getPiqueteContext(
+      req,
       req.nextUrl.searchParams.get("user_id")
     );
 
@@ -89,6 +90,7 @@ export async function PUT(req: NextRequest) {
 
     const body = await req.json();
     const context = await getPiqueteContext(
+      req,
       typeof body?.user_id === "string" ? body.user_id : null
     );
 
@@ -230,6 +232,7 @@ export async function DELETE(req: NextRequest) {
     if (!id) return failure("Identificador inválido.");
 
     const context = await getPiqueteContext(
+      req,
       req.nextUrl.searchParams.get("user_id")
     );
 
