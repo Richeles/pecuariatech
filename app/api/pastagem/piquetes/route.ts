@@ -71,7 +71,7 @@ async function validatePastagem(
 export async function GET(req: NextRequest) {
   try {
     const requestedUserId = req.nextUrl.searchParams.get("user_id");
-    const context = await getPiqueteContext(requestedUserId);
+    const context = await getPiqueteContext(req, requestedUserId);
 
     if (context.ok === false) {
       return failure(context.error, context.status);
@@ -120,6 +120,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const context = await getPiqueteContext(
+      req,
       typeof body?.user_id === "string" ? body.user_id : null
     );
 
