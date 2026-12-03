@@ -272,8 +272,8 @@ export default async function AdminPage() {
           aria-label="Abrir NURA Diretoria Executiva"
         >
           <Card
-            title="NURA \u2014 Diretoria Executiva 360\u00b0"
-            desc="Intelig\u00eancia empresarial, controladoria, an\u00e1lise financeira e gest\u00e3o agropecu\u00e1ria."
+            title="NURA — Diretoria Executiva 360°"
+            desc="Inteligência empresarial, controladoria, análise financeira e gestão agropecuária."
           />
         </a>
 
