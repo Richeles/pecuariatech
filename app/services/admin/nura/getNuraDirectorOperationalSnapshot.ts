@@ -447,7 +447,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       },
       modulos: {
         rebanho: unavailable("public.animais"), engorda: unavailable("public.engorda"),
-        lotesEngorda: unavailable("public.lotes_engorda"), pastagens: unavailable("public.pastagens"),
+        lotesEngorda: unavailable("public.lotes_engorda"), pastagens: unavailable("public.pastagem"),
         piquetes: unavailable("public.piquetes"), itensNutricao: unavailable("public.nutricao_itens"),
         aplicacoesNutricao: unavailable("public.nutricao_aplicacoes"),
         movimentacoesTitulares: unavailable("public.movimentacoes"),
