@@ -188,7 +188,7 @@ export default function PastagemPiquetesTable({
           </p>
           {piquetes.length === 0 && (
             <Link
-              href="/dashboard/pastagem/piquetes/novo"
+              href={`/dashboard/pastagem/piquetes/novo${tenantQuery}`}
               className="mt-5 inline-flex rounded-xl bg-[#34D399] px-5 py-3 font-bold text-[#0F2A1A]"
             >
               Cadastrar primeiro piquete
