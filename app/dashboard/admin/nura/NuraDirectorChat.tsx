@@ -113,7 +113,7 @@ export default function NuraDirectorChat() {
       </div>
 
       <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950">
-        Nesta etapa, a NURA recebe apenas a pergunta enviada. Ainda não consulta fontes financeiras do Supabase nem documentos do Notion. Não informe senhas, tokens ou credenciais.
+        A NURA recebe um snapshot agregado e somente leitura das fontes operacionais disponíveis. Logs de aplicação, latência, navegação e falhas de autenticação ainda não estão conectados. Não informe senhas, tokens ou credenciais.
       </div>
 
       <div
@@ -156,6 +156,15 @@ export default function NuraDirectorChat() {
           {error}
         </p>
       )}
+
+      <button
+        type="button"
+        onClick={() => setQuestion("Gere o Relatório Operacional 360° completo da PecuariaTech com base no snapshot atual. Separe fatos, fontes vazias, fontes indisponíveis, riscos, financeiro dos titulares e situação corporativa. Não invente dados e destaque o que exige minha decisão.")}
+        disabled={sending}
+        className="mt-5 inline-flex items-center justify-center rounded-xl border border-[#28553b] bg-[#f1f6f2] px-5 py-3 text-sm font-bold text-[#173222] transition hover:bg-[#e4eee6] disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        Gerar relatório operacional 360°
+      </button>
 
       <form onSubmit={handleSubmit} className="mt-5 space-y-3">
         <label htmlFor="nura-director-question" className="block text-sm font-bold text-[#173222]">
