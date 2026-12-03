@@ -1,6 +1,7 @@
 // app/dashboard/admin/usuarios/page.tsx
 
 import { cookies, headers } from "next/headers";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,7 @@ export default async function AdminUsuariosPage() {
             <th className="p-2 text-left">ID</th>
             <th className="p-2 text-left">Email</th>
             <th className="p-2 text-left">Criado em</th>
+            <th className="p-2 text-left">Pastagem</th>
           </tr>
         </thead>
 
@@ -64,6 +66,14 @@ export default async function AdminUsuariosPage() {
               <td className="p-2">{u.email}</td>
               <td className="p-2">
                 {new Date(u.created_at).toLocaleString()}
+              </td>
+              <td className="p-2">
+                <Link
+                  href={`/dashboard/pastagem?user_id=${encodeURIComponent(u.id)}`}
+                  className="font-semibold text-emerald-700 underline-offset-4 hover:underline"
+                >
+                  Abrir Pastagem
+                </Link>
               </td>
             </tr>
           ))}
