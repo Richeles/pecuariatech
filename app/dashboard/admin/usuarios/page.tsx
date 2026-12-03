@@ -11,7 +11,13 @@ type Usuario = {
   created_at: string;
 };
 
-export default async function AdminUsuariosPage() {
+export default async function AdminUsuariosPage({
+  params,
+}: {
+  params: Promise<{ lang?: string }>;
+}) {
+  const { lang: routeLang } = await params;
+  const lang = routeLang === "es" ? "es" : "pt";
   const cookieStore = await cookies();
   const headerStore = await headers();
 
@@ -69,7 +75,7 @@ export default async function AdminUsuariosPage() {
               </td>
               <td className="p-2">
                 <Link
-                  href={`/dashboard/pastagem?user_id=${encodeURIComponent(u.id)}`}
+                  href={`/${lang}/dashboard/pastagem?user_id=${encodeURIComponent(u.id)}`}
                   className="font-semibold text-emerald-700 underline-offset-4 hover:underline"
                 >
                   Abrir Pastagem
