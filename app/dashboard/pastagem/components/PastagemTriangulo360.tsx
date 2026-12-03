@@ -1,7 +1,7 @@
 "use client";
 
 type Props = {
-  status: "carregando" | "sincronizado" | "indisponivel";
+  status: "carregando" | "sincronizado" | "indisponivel" | "aguardando_cliente";
 };
 
 export default function PastagemTriangulo360({ status }: Props) {
@@ -17,6 +17,10 @@ export default function PastagemTriangulo360({ status }: Props) {
     indisponivel: {
       label: "INDISPONÍVEL",
       className: "bg-red-500/10 text-red-300 border-red-400/20",
+    },
+    aguardando_cliente: {
+      label: "AGUARDANDO CLIENTE",
+      className: "bg-yellow-500/10 text-yellow-200 border-yellow-400/20",
     },
   };
 
