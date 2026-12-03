@@ -98,6 +98,16 @@ export default function Sidebar({
   useEffect(() => {
     let mounted = true;
 
+    // O layout já validou o Admin Master no servidor.
+    // Não consultar o endpoint RTV para uma identidade administrativa,
+    // evitando um 403 esperado e desnecessário no navegador.
+    if (initialIsAdmin) {
+      setIsRtv(false);
+      return () => {
+        mounted = false;
+      };
+    }
+
     async function verificarRTV() {
       try {
         const response = await fetch("/api/rtv/me", {
@@ -114,8 +124,10 @@ export default function Sidebar({
     }
 
     void verificarRTV();
-    return () => { mounted = false; };
-  }, []);
+    return () => {
+      mounted = false;
+    };
+  }, [initialIsAdmin]);
 
   useEffect(() => {
     setMobileOpen(false);
