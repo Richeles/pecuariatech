@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import type { FormEvent } from "react";
 
 type DirectorMessage = {
@@ -36,6 +38,9 @@ function describeRequestError(code: string | undefined, status: number): string 
   return "Não foi possível concluir a consulta executiva. Verifique o estado do gateway e tente novamente.";
 }
 
+function normalizeAssistantMarkdown(content: string): string {
+  return content.replace(/\\([*_#|>.-])/g, "$1");
+}
 export default function NuraDirectorChat() {
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<DirectorMessage[]>([]);
@@ -140,7 +145,100 @@ export default function NuraDirectorChat() {
             <p className="mb-2 text-xs font-black uppercase tracking-wide text-[#557564]">
               {message.role === "user" ? "CEO" : "NURA Diretoria"}
             </p>
-            <p className="whitespace-pre-wrap">{message.content}</p>
+            {message.role === "assistant" ? (
+              <div className="max-w-full overflow-hidden text-sm leading-7">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    h1: ({ children }) => (
+                      <h1 className="mb-3 mt-5 text-xl font-black text-[#173222] first:mt-0">
+                        {children}
+                      </h1>
+                    ),
+                    h2: ({ children }) => (
+                      <h2 className="mb-2 mt-5 text-lg font-black text-[#173222]">
+                        {children}
+                      </h2>
+                    ),
+                    h3: ({ children }) => (
+                      <h3 className="mb-2 mt-4 text-base font-bold text-[#173222]">
+                        {children}
+                      </h3>
+                    ),
+                    p: ({ children }) => (
+                      <p className="mb-3 whitespace-pre-wrap last:mb-0">
+                        {children}
+                      </p>
+                    ),
+                    ul: ({ children }) => (
+                      <ul className="mb-4 list-disc space-y-1 pl-6">
+                        {children}
+                      </ul>
+                    ),
+                    ol: ({ children }) => (
+                      <ol className="mb-4 list-decimal space-y-1 pl-6">
+                        {children}
+                      </ol>
+                    ),
+                    li: ({ children }) => (
+                      <li className="pl-1">{children}</li>
+                    ),
+                    strong: ({ children }) => (
+                      <strong className="font-bold text-[#173222]">
+                        {children}
+                      </strong>
+                    ),
+                    blockquote: ({ children }) => (
+                      <blockquote className="my-4 border-l-4 border-[#8eae98] bg-[#f1f6f2] px-4 py-3 text-[#45614f]">
+                        {children}
+                      </blockquote>
+                    ),
+                    hr: () => <hr className="my-5 border-[#dbe7de]" />,
+                    a: ({ href, children }) => (
+                      <a
+                        href={href}
+                        className="font-semibold text-[#28553b] underline underline-offset-2"
+                      >
+                        {children}
+                      </a>
+                    ),
+                    table: ({ children }) => (
+                      <div className="my-4 max-w-full overflow-x-auto rounded-xl border border-[#dbe7de]">
+                        <table className="w-full min-w-max border-collapse text-left text-xs">
+                          {children}
+                        </table>
+                      </div>
+                    ),
+                    th: ({ children }) => (
+                      <th className="border-b border-[#dbe7de] bg-[#edf4ef] px-3 py-3 font-bold text-[#173222]">
+                        {children}
+                      </th>
+                    ),
+                    td: ({ children }) => (
+                      <td className="border-b border-[#e5eee7] px-3 py-2 align-top">
+                        {children}
+                      </td>
+                    ),
+                    pre: ({ children }) => (
+                      <pre className="my-4 max-w-full overflow-x-auto rounded-xl bg-[#173222] p-4 text-xs leading-6 text-[#f1f6f2]">
+                        {children}
+                      </pre>
+                    ),
+                    code: ({ children, className }) => (
+                      <code
+                        className={`rounded bg-[#edf4ef] px-1 py-0.5 font-mono text-[0.9em] text-[#173222] ${className ?? ""}`}
+                      >
+                        {children}
+                      </code>
+                    ),
+                  }}
+                >
+                  {normalizeAssistantMarkdown(message.content)}
+                </ReactMarkdown>
+              </div>
+            ) : (
+              <p className="whitespace-pre-wrap">{message.content}</p>
+            )}
           </div>
         ))}
 
