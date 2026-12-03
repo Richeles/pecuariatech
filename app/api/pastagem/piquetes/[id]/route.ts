@@ -48,15 +48,17 @@ async function validatePastagem(
 
 export async function GET(req: NextRequest) {
   try {
-    const context = await getPiqueteContext();
+    const id = getId(req);
+
+    if (!id) return failure("Identificador inválido.");
+
+    const context = await getPiqueteContext(
+      req.nextUrl.searchParams.get("user_id")
+    );
 
     if (context.ok === false) {
       return failure(context.error, context.status);
     }
-
-    const id = getId(req);
-
-    if (!id) return failure("Identificador inválido.");
 
     const { data, error } = await context.db
       .from("piquetes")
@@ -81,15 +83,18 @@ export async function GET(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const context = await getPiqueteContext();
+    const id = getId(req);
+
+    if (!id) return failure("Identificador inválido.");
+
+    const body = await req.json();
+    const context = await getPiqueteContext(
+      typeof body?.user_id === "string" ? body.user_id : null
+    );
 
     if (context.ok === false) {
       return failure(context.error, context.status);
     }
-
-    const id = getId(req);
-
-    if (!id) return failure("Identificador inválido.");
 
     const { data: atual, error: consultaError } = await context.db
       .from("piquetes")
@@ -105,7 +110,6 @@ export async function PUT(req: NextRequest) {
 
     if (!atual) return failure("Piquete não encontrado.", 404);
 
-    const body = await req.json();
     const updates: Record<string, unknown> = {};
 
     const pastagemId = Object.prototype.hasOwnProperty.call(body, "pastagem_id")
@@ -221,15 +225,17 @@ export async function PUT(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const context = await getPiqueteContext();
+    const id = getId(req);
+
+    if (!id) return failure("Identificador inválido.");
+
+    const context = await getPiqueteContext(
+      req.nextUrl.searchParams.get("user_id")
+    );
 
     if (context.ok === false) {
       return failure(context.error, context.status);
     }
-
-    const id = getId(req);
-
-    if (!id) return failure("Identificador inválido.");
 
     const { data, error } = await context.db
       .from("piquetes")
