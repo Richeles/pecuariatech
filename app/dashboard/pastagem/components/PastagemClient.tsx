@@ -144,9 +144,11 @@ export default function PastagemClient() {
 
   const connectionStatus = loading
     ? "carregando"
-    : error
-      ? "indisponivel"
-      : "sincronizado";
+    : needsClientSelection
+      ? "aguardando_cliente"
+      : error
+        ? "indisponivel"
+        : "sincronizado";
 
   const metricValue = (value: string) =>
     loading ? "..." : error ? "—" : value;
@@ -221,9 +223,11 @@ export default function PastagemClient() {
             <span className="text-xs font-bold tracking-wider text-[#A7F3D0]/60">
               {loading
                 ? "SINCRONIZANDO DADOS"
-                : error
-                  ? "API INDISPONÍVEL"
-                  : "DADOS CARREGADOS DA API"}
+                : needsClientSelection
+                  ? "AGUARDANDO SELEÇÃO DO CLIENTE"
+                  : error
+                    ? "API INDISPONÍVEL"
+                    : "DADOS CARREGADOS DA API"}
             </span>
 
             {!needsClientSelection && (
