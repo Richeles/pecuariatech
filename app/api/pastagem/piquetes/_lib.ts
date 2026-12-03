@@ -1,5 +1,6 @@
 ﻿import { cookies } from "next/headers";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 
@@ -17,7 +18,10 @@ export type PiqueteContext =
       error: string;
     };
 
-export async function getPiqueteContext(requestedUserId?: string | null): Promise<PiqueteContext> {
+export async function getPiqueteContext(
+  request: Request,
+  requestedUserId?: string | null
+): Promise<PiqueteContext> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -78,6 +82,20 @@ export async function getPiqueteContext(requestedUserId?: string | null): Promis
         status: authorization.status,
         error: authorization.reason,
       };
+    }
+
+    // O benefício do módulo continua obrigatório para produtores.
+    // Admin Master é autorizado pelo papel administrativo e não pelo plano do cliente.
+    if (authorization.actor !== "admin_master") {
+      const benefit = await requireBenefitSSR("pastagem", request);
+
+      if (!benefit.allowed) {
+        return {
+          ok: false,
+          status: benefit.httpStatus,
+          error: benefit.reason,
+        };
+      }
     }
 
     // Admin Master precisa informar explicitamente o cliente selecionado.
