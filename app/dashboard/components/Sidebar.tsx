@@ -23,7 +23,7 @@ const allItems = [
   { labelPT: "Engorda", labelES: "Engorde", href: "/engorda", icon: "⚡" },
   { labelPT: "Planilha Operacional", labelES: "Hoja de Cálculo", href: "/planilha-operacional", icon: "📊" },
   { labelPT: "Linha do Tempo", labelES: "Línea de Tiempo", href: "/linha-do-tempo", icon: "⏳" },
-  // NURA removida permanentemente
+  // NURA Diretoria: acesso administrativo exclusivo no bloco abaixo.
   { labelPT: "Planos", labelES: "Planes", href: "/assinatura/plano", icon: "🔒" },
 ];
 
@@ -237,6 +237,20 @@ export default function Sidebar({
                       <span className="text-lg" aria-hidden="true">🎟️</span>
                       <span className="font-medium">{lang === "es" ? "Promociones y acceso gratuito" : "Promoções e gratuidade"}</span>
                     </Link>
+                    <Link
+                      href={`/${lang}/dashboard/admin/nura`}
+                      prefetch={false}
+                      aria-current={pathname === `/${lang}/dashboard/admin/nura` ? "page" : undefined}
+                      onClick={() => setMobileOpen(false)}
+                      className={`flex min-h-12 items-center gap-3 rounded-xl border px-4 py-3 transition-colors ${
+                        pathname === `/${lang}/dashboard/admin/nura`
+                          ? `${pecuariaTheme.sidebar.active} border-[#4f9b68]`
+                          : "border-transparent text-[#d7ffe5] hover:border-[#4f9b68] hover:bg-[#214734] hover:text-white"
+                      }`}
+                    >
+                      <span className="text-lg" aria-hidden="true">🧠</span>
+                      <span className="font-medium">NURA Diretoria</span>
+                    </Link>
                   </>
                 )}
                 {isRtv && !isAdmin && (
@@ -366,6 +380,18 @@ export default function Sidebar({
                   <span className="font-medium">
                     {lang === "es" ? "Promociones y acceso gratuito" : "Promoções e gratuidade"}
                   </span>
+                </Link>
+                <Link
+                  href={`/${lang}/dashboard/admin/nura`}
+                  prefetch={false}
+                  className={`flex items-center gap-4 rounded-2xl px-4 py-3 border transition-all duration-200 ${
+                    pathname === `/${lang}/dashboard/admin/nura`
+                      ? `${pecuariaTheme.sidebar.active} border-[#4f9b68] shadow-xl scale-[1.01]`
+                      : "border-transparent text-[#d7ffe5] hover:bg-[#214734] hover:border-[#4f9b68] hover:text-white"
+                  }`}
+                >
+                  <span className="text-lg">🧠</span>
+                  <span className="font-medium">NURA Diretoria</span>
                 </Link>
               </>
             )}
