@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getNuraDirectorOverview } from "@/app/services/admin/nura/getNuraDirectorOverview";
+import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
 export const runtime = "nodejs";
@@ -145,6 +146,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Y: snapshot operacional agregado e somente leitura, obtido no servidor.
+    // A função revalida Admin Master antes de consultar o Supabase com Service Role.
+    const operationalSnapshot = await getNuraDirectorOperationalSnapshot();
+
+    if (operationalSnapshot.authorized === false) {
+      return NextResponse.json(
+        { ok: false, error: operationalSnapshot.reason },
+        { status: operationalSnapshot.status, headers }
+      );
+    }
+
     // Encaminhamento exclusivo para a Diretoria Executiva.
     endpoint.pathname = "/nura/diretoria";
 
@@ -165,7 +177,7 @@ export async function POST(req: NextRequest) {
           Accept: "application/json",
           "X-Nura-Internal-Token": internalToken,
         },
-        body: JSON.stringify({ texto: pergunta }),
+        body: JSON.stringify({ texto: pergunta, snapshot: operationalSnapshot }),
         signal: controller.signal,
         cache: "no-store",
       });
