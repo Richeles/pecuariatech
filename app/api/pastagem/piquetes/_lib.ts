@@ -3,6 +3,8 @@ import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOper
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export type PiqueteContext =
   | {
       ok: true;
@@ -11,11 +13,11 @@ export type PiqueteContext =
     }
   | {
       ok: false;
-      status: 401 | 403 | 500 | 503;
+      status: 400 | 401 | 403 | 500 | 503;
       error: string;
     };
 
-export async function getPiqueteContext(): Promise<PiqueteContext> {
+export async function getPiqueteContext(requestedUserId?: string | null): Promise<PiqueteContext> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -77,6 +79,25 @@ export async function getPiqueteContext(): Promise<PiqueteContext> {
         error: authorization.reason,
       };
     }
+
+    // Admin Master precisa informar explicitamente o cliente selecionado.
+    // Produtores permanecem limitados ao próprio usuário autenticado.
+    const targetUserId =
+      authorization.actor === "admin_master"
+        ? String(requestedUserId ?? "").trim()
+        : user.id;
+
+    if (
+      authorization.actor === "admin_master" &&
+      (!targetUserId || !UUID_RE.test(targetUserId))
+    ) {
+      return {
+        ok: false,
+        status: 400,
+        error: "Selecione um cliente válido para acessar as pastagens.",
+      };
+    }
+
     // Service Role somente no servidor.
     // Todas as consultas operacionais devem filtrar pelo userId validado.
     const db = createClient(url, serviceKey, {
@@ -89,7 +110,7 @@ export async function getPiqueteContext(): Promise<PiqueteContext> {
 
     return {
       ok: true,
-      userId: user.id,
+      userId: targetUserId,
       db,
     };
   } catch (error) {
