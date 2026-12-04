@@ -66,7 +66,7 @@ function getBeneficios(
 
     // FINANCEIRO
     financeiro:
-      nivel >= 2,
+      nivel >= 1,
 
     // PREMIUM
     cfo:
