@@ -6,6 +6,10 @@ import {
   getFinanceiroSnapshot,
 } from "@/app/services/financeiro/getFinanceiroSnapshot";
 
+import {
+  requireBenefitSSR,
+} from "@/app/lib/getStatusPlanoSSR";
+
 export const runtime =
   "nodejs";
 
@@ -16,12 +20,22 @@ export const dynamic =
    GET
 ===================================================== */
 
-export async function GET() {
+export async function GET(request: Request) {
+  const gate = await requireBenefitSSR("financeiro", request);
 
-  const response =
-    await getFinanceiroSnapshot();
+  if (!gate.allowed) {
+    return NextResponse.json(
+      {
+        ok: false,
+        reason: gate.reason,
+      },
+      { status: gate.httpStatus }
+    );
+  }
 
-  return NextResponse.json(
-    response
-  );
+  const response = await getFinanceiroSnapshot();
+
+  return NextResponse.json(response, {
+    headers: { "Cache-Control": "no-store" },
+  });
 }
