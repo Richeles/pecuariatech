@@ -238,7 +238,7 @@ export default async function NuraDirectorPage() {
           </p>
 
           <p className="mt-4 text-xs font-semibold text-amber-700">
-            Gateway executivo integrado ao runtime existente. Consultas em modo consultivo e somente leitura, com autorização do Admin Master.
+            Gateway executivo implementado localmente; rota no Render ainda aguarda publicação autorizada.
           </p>
         </article>
 
