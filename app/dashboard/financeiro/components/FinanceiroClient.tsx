@@ -65,7 +65,6 @@ export default function FinanceiroClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          user_id: data?.user_id || "96a1a441-c0f6-43b2-9cb7-4fadc17fd261",
           dados: data,
         }),
       });
