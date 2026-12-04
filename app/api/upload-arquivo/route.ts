@@ -49,7 +49,6 @@ export async function POST(req: NextRequest) {
 
     const file = formData.get("file") as File | null;
     const tipo = formData.get("tipo") as string | null;
-    const requestedTipo = formData.get("tipo") as string | null;
 
     console.log(`[${requestId}] Dados recebidos`);
 
@@ -58,7 +57,6 @@ export async function POST(req: NextRequest) {
       tamanho: file?.size,
       mime: file?.type,
       tipo,
-      tipo: requestedTipo,
     });
 
     if (!file)
