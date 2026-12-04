@@ -342,12 +342,11 @@ export async function GET() {
       return respostaInativa("plan_catalog_unavailable", 503);
     }
 
-    const levels = new Map<string, number>(
-      (catalogo ?? []).map((item: PlanoCatalogo) => [
-        item.codigo,
-        Number(item.nivel_ordem),
-      ])
-    );
+    const levels = new Map<string, number>();
+
+    for (const item of (catalogo ?? []) as PlanoCatalogo[]) {
+      levels.set(item.codigo, Number(item.nivel_ordem));
+    }
 
     const validEntitlements = entitlements
       .map((item) => ({
