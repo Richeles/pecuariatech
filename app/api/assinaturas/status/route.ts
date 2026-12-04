@@ -172,7 +172,7 @@ function respostaMaster() {
       expires_at: null,
       dias_restantes: 365,
       origem: "admin_master",
-      desconto_percentual: 100,
+      desconto_percentual: 0,
       reason: "admin_override",
     },
     { status: 200, headers: CACHE_HEADERS }
@@ -221,6 +221,10 @@ export async function GET() {
     const adminAuthorization = await requireAdminMaster();
 
     if (adminAuthorization.authorized) return respostaMaster();
+
+    if (adminAuthorization.status === 401) {
+      return respostaInativa("no_session", 401);
+    }
 
     if (adminAuthorization.status === 500) {
       console.error("[PLAN_STATUS][ADMIN]", "admin_authorization_unavailable");
