@@ -138,7 +138,7 @@ export default function Sidebar({
         return allowedModules.includes(item.href);
       });
 
-  const isDominus = plano === "dominus";
+  const isDominus = plano === "dominus" || plano === "premium_dominus";
 
   return (
     <>
