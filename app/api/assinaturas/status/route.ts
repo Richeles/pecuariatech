@@ -37,6 +37,8 @@ function getBeneficios(
       rebanho: true,
       pastagem: true,
       financeiro: true,
+      financeiro_profissional: true,
+      financeiro_ultra: true,
 
       // PREMIUM
       cfo: true,
@@ -67,6 +69,12 @@ function getBeneficios(
     // FINANCEIRO
     financeiro:
       nivel >= 1,
+
+    financeiro_profissional:
+      nivel >= 2,
+
+    financeiro_ultra:
+      nivel >= 3,
 
     // PREMIUM
     cfo:
