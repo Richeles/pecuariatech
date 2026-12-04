@@ -111,6 +111,7 @@ const PLANOS = {
         "Controle básico de rebanho",
         "Controle essencial de pastagem",
         "Relatório mensal automático",
+        "Financeiro essencial",
       ],
     },
 
