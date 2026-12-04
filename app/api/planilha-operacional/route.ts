@@ -191,8 +191,7 @@ function normalizarLinha(
     throw new Error(`${tipo}: o campo "nome" é obrigatório.`);
   }
 
-  // Evita que colunas de controle enviadas pelo arquivo sobrescrevam a sessão.
-  registro.user_id = "";
+  // Campos de controle são definidos exclusivamente no servidor.
   registro.id = randomUUID();
 
   return { registro, avisos };
