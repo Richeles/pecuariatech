@@ -12,9 +12,9 @@ export const dynamic = "force-dynamic";
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) {
-    throw new Error("Supabase service configuration missing");
+    throw new Error("Supabase env vars missing");
   }
 
   return createClient(url, key, {
@@ -153,7 +153,8 @@ export async function PUT(req: NextRequest) {
     if (auth.response) return auth.response;
 
     const body = await req.json();
-    const { id, user_id: _ignoredUserId, ...updates } = body ?? {};
+    const { id, ...updates } = body ?? {};
+    delete updates.user_id;
 
     if (!id || !Object.keys(updates).length) {
       return respond(null, "ID e campos para atualizacao sao obrigatorios", 400);
