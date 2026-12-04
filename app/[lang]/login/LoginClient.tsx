@@ -231,26 +231,30 @@ export default function LoginClient() {
       ========================================= */
 
 // ESR_RTV_ROLE_CHECK
-      // Colaborador RTV ativo não depende de assinatura de produtor.
+      // Admin Master já foi reconhecido pelo status e não deve
+      // consultar o endpoint RTV nem gerar um 403 esperado.
+      // Colaborador RTV ativo continua independente da assinatura.
       let rtvAuthorized = false;
 
-      try {
-        const rtvResponse = await fetch("/api/rtv/me", {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
-          headers: { Accept: "application/json" },
-        });
+      if (status?.is_admin !== true) {
+        try {
+          const rtvResponse = await fetch("/api/rtv/me", {
+            method: "GET",
+            credentials: "include",
+            cache: "no-store",
+            headers: { Accept: "application/json" },
+          });
 
-        const rtvPayload = await rtvResponse.json().catch(() => null);
+          const rtvPayload = await rtvResponse.json().catch(() => null);
 
-        rtvAuthorized =
-          rtvResponse.ok && rtvPayload?.is_rtv === true;
-      } catch (rtvError) {
-        console.warn(
-          "[LOGIN][RTV] Não foi possível validar o vínculo.",
-          rtvError
-        );
+          rtvAuthorized =
+            rtvResponse.ok && rtvPayload?.is_rtv === true;
+        } catch (rtvError) {
+          console.warn(
+            "[LOGIN][RTV] Não foi possível validar o vínculo.",
+            rtvError
+          );
+        }
       }
 
       if (rtvAuthorized) {
