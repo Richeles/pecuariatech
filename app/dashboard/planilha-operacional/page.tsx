@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import { useDashboard } from "../DashboardContext";
-import { createClient } from "@/app/lib/supabase-browser";
 
 export default function PlanilhaOperacional() {
   const router = useRouter();
@@ -15,17 +14,6 @@ export default function PlanilhaOperacional() {
   const [tipoDado, setTipoDado] = useState<string>("rebanho");
   const [mensagem, setMensagem] = useState<string>("");
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const [user, setUser] = useState<any>(null);
-
-  // Obtém o usuário logado
-  useEffect(() => {
-    async function loadUser() {
-      const supabase = createClient();
-      const { data } = await supabase.auth.getUser();
-      setUser(data?.user);
-    }
-    loadUser();
-  }, []);
 
   const processarArquivo = (file: File) => {
     const reader = new FileReader();
@@ -51,11 +39,6 @@ export default function PlanilhaOperacional() {
       return;
     }
 
-    if (!user?.id) {
-      setMensagem("❌ Usuário não autenticado. Faça login novamente.");
-      return;
-    }
-
     setLoading(true);
     setStatus("loading");
 
@@ -66,7 +49,6 @@ export default function PlanilhaOperacional() {
         body: JSON.stringify({
           tipo: tipoDado,
           dados: preview,
-          user_id: user.id,   // ✅ ID real da sessão
         }),
       });
 
