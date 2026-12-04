@@ -21,6 +21,10 @@ import {
   createSSRClient,
 } from "@/app/lib/supabase/server";
 
+import {
+  requireBenefitSSR,
+} from "@/app/lib/getStatusPlanoSSR";
+
 export const runtime =
   "nodejs";
 
@@ -87,9 +91,20 @@ function json(
    GET
 ===================================================== */
 
-export async function GET() {
+export async function GET(request: Request) {
 
   try {
+    const gate = await requireBenefitSSR("financeiro_ultra", request);
+
+    if (!gate.allowed) {
+      return json(
+        {
+          ok: false,
+          reason: gate.reason,
+        },
+        gate.httpStatus
+      );
+    }
 
     /* ==========================================
        SSR CLIENT
