@@ -55,8 +55,10 @@ export default function PlanilhaOperacional() {
       const result = await response.json();
 
       if (response.ok) {
-        setStatus("success");
-        setMensagem(`✅ ${result.processados || preview.length} registros importados com sucesso!`);
+        setStatus(result.erros > 0 ? "error" : "success");
+        const resumo = `${result.processados ?? 0} registros importados; ${result.erros ?? 0} erros.`;
+        const avisos = Array.isArray(result.avisos) ? result.avisos.join(" ") : "";
+        setMensagem(`${result.erros > 0 ? "⚠️" : "✅"} ${resumo} ${avisos}`.trim());
 
         // Força a atualização de todos os dashboards antes de redirecionar
         triggerDashboardRefresh();
@@ -89,7 +91,7 @@ export default function PlanilhaOperacional() {
     },
     pastagem: {
       obrigatorios: ["nome", "area"],
-      opcionais: ["tipo_forragem", "data_plantio"],
+      opcionais: ["tipo_forragem", "capacidade_suporte", "data_plantio"],
     },
     engorda: {
       obrigatorios: ["lote", "peso_inicial"],
