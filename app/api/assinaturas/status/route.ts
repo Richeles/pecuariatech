@@ -143,7 +143,8 @@ function respostaInativa(reason: string, status = 200) {
 function respostaAtiva(
   plano: string,
   nivel: number,
-  entitlement: Entitlement
+  entitlement: Entitlement,
+  assinaturaPagaAtiva: boolean
 ) {
   return NextResponse.json(
     {
@@ -152,7 +153,7 @@ function respostaAtiva(
       nivel,
       beneficios: beneficiosDoNivel(nivel),
       is_admin: false,
-      assinatura_paga_ativa: entitlement.origem === "assinatura",
+      assinatura_paga_ativa: assinaturaPagaAtiva,
       expires_at: entitlement.expires_at,
       dias_restantes: diasRestantes(entitlement.expires_at),
       origem: entitlement.origem,
@@ -392,7 +393,8 @@ export async function GET() {
     return respostaAtiva(
       selected.plano,
       selected.nivel,
-      selected
+      selected,
+      entitlements.some((item) => item.origem === "assinatura")
     );
   } catch (error) {
     console.error(
