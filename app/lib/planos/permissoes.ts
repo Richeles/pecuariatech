@@ -31,7 +31,8 @@ export function permissoesDoPlano(plano: PlanoNivel): Permissoes {
     engorda_base: false,
     engorda_ultra: false,
 
-    financeiro: false,
+    // Financeiro essencial é transversal a todos os planos ativos.
+    financeiro: true,
     cfo: false,
 
     esg: false,
