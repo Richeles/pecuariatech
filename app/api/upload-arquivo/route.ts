@@ -2,6 +2,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
+import { createSSRClient } from "@/app/lib/supabase/server";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,8 +49,7 @@ export async function POST(req: NextRequest) {
 
     const file = formData.get("file") as File | null;
     const tipo = formData.get("tipo") as string | null;
-    const userId = formData.get("user_id") as string | null;
-    const plano = formData.get("plano") as string |null;
+    const requestedTipo = formData.get("tipo") as string | null;
 
     console.log(`[${requestId}] Dados recebidos`);
 
@@ -57,8 +58,7 @@ export async function POST(req: NextRequest) {
       tamanho: file?.size,
       mime: file?.type,
       tipo,
-      userId,
-      plano,
+      tipo: requestedTipo,
     });
 
     if (!file)
@@ -73,11 +73,41 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
 
-    if (!userId)
+    const allowedTypes = new Set(["rebanho", "financeiro", "pastagem", "engorda", "auto"]);
+    if (!allowedTypes.has(tipo)) {
       return NextResponse.json(
-        { error: "user_id obrigatório" },
+        { error: "Tipo de importacao invalido" },
         { status: 400 }
       );
+    }
+
+    const benefitByType: Record<string, string> = {
+      rebanho: "rebanho",
+      financeiro: "financeiro",
+      pastagem: "pastagem",
+      engorda: "engorda_base",
+      auto: "financeiro",
+    };
+
+    const gate = await requireBenefitSSR(benefitByType[tipo] as any, req);
+    if (!gate.allowed) {
+      return NextResponse.json(
+        { error: gate.reason },
+        { status: gate.httpStatus, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const authClient = await createSSRClient();
+    const { data: authData, error: authError } = await authClient.auth.getUser();
+    if (authError || !authData.user) {
+      return NextResponse.json(
+        { error: "no_session" },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const userId = authData.user.id;
+    const plano = gate.status.plano;
 
     const pythonForm = new FormData();
 
@@ -85,8 +115,7 @@ export async function POST(req: NextRequest) {
     pythonForm.append("tipo", tipo);
     pythonForm.append("user_id", userId);
 
-    if (plano)
-      pythonForm.append("plano", plano);
+    pythonForm.append("plano", plano);
 
     const url = `${PYTHON_API_URL}/api/importar/arquivo`;
 
