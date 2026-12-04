@@ -1,69 +1,138 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 export const dynamic = "force-dynamic";
 
 type Plano = {
   id: string;
+  codigo: string;
   nome: string;
-  nivel: string;
-  preco: number;
+  nivel: number;
   ativo: boolean;
+  preco: number | null;
+  precos: {
+    mensal: number | null;
+    trimestral: number | null;
+    anual: number | null;
+    ano_base: number | null;
+  } | null;
 };
+
+function moeda(valor: number | null) {
+  if (typeof valor !== "number" || !Number.isFinite(valor)) return "—";
+
+  return valor.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
 
 export default async function AdminPlanosPage() {
   try {
     const cookieStore = await cookies();
+    const headerStore = await headers();
 
-    const res = await fetch("/api/admin/planos", {
+    const host =
+      headerStore.get("x-forwarded-host")?.split(",")[0].trim() ??
+      headerStore.get("host");
+
+    if (!host) throw new Error("request_host_missing");
+
+    const forwardedProtocol =
+      headerStore.get("x-forwarded-proto")?.split(",")[0].trim();
+
+    const protocol =
+      forwardedProtocol ||
+      (host.includes("localhost") || host.includes("127.0.0.1")
+        ? "http"
+        : "https");
+
+    const url = new URL("/api/admin/planos", `${protocol}://${host}`);
+
+    const res = await fetch(url, {
       headers: {
         cookie: cookieStore
           .getAll()
-          .map(c => `${c.name}=${c.value}`)
+          .map((item) => `${item.name}=${item.value}`)
           .join("; "),
+        Accept: "application/json",
       },
       cache: "no-store",
     });
 
-    if (!res.ok) throw new Error();
+    if (!res.ok) {
+      throw new Error(`plans_api_http_${res.status}`);
+    }
 
     const planos: Plano[] = await res.json();
 
     return (
-      <div className="p-8">
-        <h1 className="text-2xl font-bold mb-4">
-          Planos (Admin)
-        </h1>
+      <main className="mx-auto max-w-7xl space-y-6 p-6 sm:p-8">
+        <header>
+          <h1 className="text-2xl font-bold text-[#173222]">
+            Planos e preços
+          </h1>
+          <p className="mt-2 text-sm text-gray-600">
+            Catálogo comercial oficial e valores por periodicidade.
+          </p>
+        </header>
 
-        <table className="w-full border text-sm">
-          <thead>
-            <tr>
-              <th className="border p-2">Nome</th>
-              <th className="border p-2">Nível</th>
-              <th className="border p-2">Preço</th>
-              <th className="border p-2">Ativo</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {planos.map(p => (
-              <tr key={p.id}>
-                <td className="border p-2">{p.nome}</td>
-                <td className="border p-2">{p.nivel}</td>
-                <td className="border p-2">R$ {p.preco}</td>
-                <td className="border p-2">
-                  {p.ativo ? "Sim" : "Não"}
-                </td>
+        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+          <table className="w-full border-collapse text-sm">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="border-b p-3 text-left">Plano</th>
+                <th className="border-b p-3 text-left">Código</th>
+                <th className="border-b p-3 text-left">Nível</th>
+                <th className="border-b p-3 text-right">Mensal</th>
+                <th className="border-b p-3 text-right">Trimestral</th>
+                <th className="border-b p-3 text-right">Anual</th>
+                <th className="border-b p-3 text-center">Ativo</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {planos.map((plano) => (
+                <tr key={plano.id} className="hover:bg-gray-50">
+                  <td className="border-b p-3 font-semibold">{plano.nome}</td>
+                  <td className="border-b p-3">{plano.codigo}</td>
+                  <td className="border-b p-3">{plano.nivel}</td>
+                  <td className="border-b p-3 text-right">
+                    {moeda(plano.precos?.mensal ?? plano.preco)}
+                  </td>
+                  <td className="border-b p-3 text-right">
+                    {moeda(plano.precos?.trimestral ?? null)}
+                  </td>
+                  <td className="border-b p-3 text-right">
+                    {moeda(plano.precos?.anual ?? null)}
+                  </td>
+                  <td className="border-b p-3 text-center">
+                    {plano.ativo ? "Sim" : "Não"}
+                  </td>
+                </tr>
+              ))}
+              {planos.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="p-6 text-center text-gray-500">
+                    Nenhum plano cadastrado.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </main>
     );
-  } catch {
+  } catch (error) {
+    console.error("[ADMIN_PLANOS][PAGE]", error);
+
     return (
-      <div className="p-8">
-        <h1>Erro ao carregar planos</h1>
-      </div>
+      <main className="p-8">
+        <h1 className="text-xl font-bold text-red-700">
+          Erro ao carregar planos
+        </h1>
+        <p className="mt-2 text-sm text-gray-600">
+          A consulta administrativa do catálogo não foi concluída.
+        </p>
+      </main>
     );
   }
 }
