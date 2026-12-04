@@ -131,6 +131,7 @@ function respostaInativa(reason: string, status = 200) {
         esg: false,
       },
       is_admin: false,
+      assinatura_paga_ativa: false,
       origem: null,
       desconto_percentual: 0,
       reason,
@@ -151,6 +152,7 @@ function respostaAtiva(
       nivel,
       beneficios: beneficiosDoNivel(nivel),
       is_admin: false,
+      assinatura_paga_ativa: entitlement.origem === "assinatura",
       expires_at: entitlement.expires_at,
       dias_restantes: diasRestantes(entitlement.expires_at),
       origem: entitlement.origem,
@@ -169,6 +171,7 @@ function respostaMaster() {
       nivel: 999,
       beneficios: beneficiosDoNivel(999),
       is_admin: true,
+      assinatura_paga_ativa: false,
       expires_at: null,
       dias_restantes: 365,
       origem: "admin_master",
@@ -260,7 +263,7 @@ export async function GET() {
         .from("assinaturas")
         .select("plano,status,data_inicio,data_fim,atualizado_em")
         .eq("user_id", user.id)
-        .eq("status", "ativo")
+        .in("status", ["ativo", "ativa"])
         .lte("data_inicio", hoje)
         .gte("data_fim", hoje)
         .order("atualizado_em", { ascending: false })
