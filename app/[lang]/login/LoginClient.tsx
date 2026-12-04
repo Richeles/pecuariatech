@@ -15,6 +15,26 @@ import {
 import LanguageSwitcher
   from "@/app/components/i18n/LanguageSwitcher";
 
+function getSafeInternalNextUrl(value: string | null): string | null {
+  if (!value || !value.startsWith("/") || value.startsWith("//")) {
+    return null;
+  }
+
+  try {
+    const target = new URL(value, window.location.origin);
+
+    if (target.origin !== window.location.origin) return null;
+
+    if (["/login", "/pt/login", "/es/login"].includes(target.pathname)) {
+      return null;
+    }
+
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    return null;
+  }
+}
+
 export default function LoginClient() {
   const router = useRouter();
 
@@ -214,15 +234,15 @@ export default function LoginClient() {
          RESPEITA NEXT URL
       ========================================= */
 
-      if (nextUrl) {
+      const safeNextUrl = getSafeInternalNextUrl(nextUrl);
+
+      if (safeNextUrl) {
         console.log(
           "[LOGIN_NEXT_URL]",
-          nextUrl
+          safeNextUrl
         );
 
-        window.location.href =
-          nextUrl;
-
+        window.location.href = safeNextUrl;
         return;
       }
 
