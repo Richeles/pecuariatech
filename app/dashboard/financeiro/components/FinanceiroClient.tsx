@@ -68,15 +68,23 @@ export default function FinanceiroClient() {
           dados: data,
         }),
       });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => null);
+        throw new Error(
+          payload?.error || "Falha ao gerar relatório financeiro."
+        );
+      }
+
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = `relatorio_financeiro_completo_${new Date().toISOString().slice(0, 10)}.xlsx`;
       a.click();
+      window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error("Erro ao exportar:", error);
-      alert("Erro ao gerar relatório. Tente novamente.");
+      alert(error instanceof Error ? error.message : "Erro ao gerar relatório. Tente novamente.");
     }
   };
 
