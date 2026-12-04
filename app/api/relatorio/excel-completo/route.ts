@@ -1,20 +1,37 @@
 // app/api/relatorio/excel-completo/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { createSSRClient } from "@/app/lib/supabase/server";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import * as XLSX from "xlsx";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { user_id, dados } = body;
-
-    if (!user_id) {
-      return NextResponse.json({ error: "user_id é obrigatório" }, { status: 400 });
+    const gate = await requireBenefitSSR("financeiro", req);
+    if (!gate.allowed) {
+      return NextResponse.json(
+        { error: gate.reason },
+        { status: gate.httpStatus, headers: { "Cache-Control": "no-store" } }
+      );
     }
+
+    const authClient = await createSSRClient();
+    const { data: authData, error: authError } = await authClient.auth.getUser();
+    if (authError || !authData.user) {
+      return NextResponse.json(
+        { error: "no_session" },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const user_id = authData.user.id;
+    const body = await req.json();
+    const dados = body?.dados ?? null;
 
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }
     );
 
     // ============================================================
@@ -203,6 +220,7 @@ export async function POST(req: NextRequest) {
     return new NextResponse(buffer, {
       status: 200,
       headers: {
+        "Cache-Control": "no-store",
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": `attachment; filename=relatorio_completo_${new Date().toISOString().slice(0,10)}.xlsx`,
       },
