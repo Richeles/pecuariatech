@@ -25,10 +25,37 @@ const BENEFICIOS_POR_TIPO: Record<string, BeneficioPlano> = {
   engorda: "engorda_base",
 };
 
-function resposta(
-  payload: Record<string, unknown>,
-  status = 200
-) {
+const CAMPOS_PERMITIDOS: Record<string, string[]> = {
+  rebanho: [
+    "nome", "raca", "sexo", "peso_inicial", "lote",
+    "data_entrada", "origem", "brinco_id",
+  ],
+  financeiro: [
+    "descricao", "tipo", "valor", "categoria", "data_lancamento",
+  ],
+  pastagem: [
+    "nome", "area", "tipo_forragem", "capacidade_suporte", "data_plantio",
+  ],
+  engorda: [
+    "lote", "peso_inicial", "gmd", "duracao_dias", "data_inicio", "tipo_racao",
+  ],
+};
+
+const CAMPOS_NUMERICOS: Record<string, string[]> = {
+  rebanho: ["peso_inicial"],
+  financeiro: ["valor"],
+  pastagem: ["area", "capacidade_suporte"],
+  engorda: ["peso_inicial", "gmd", "duracao_dias"],
+};
+
+const CAMPOS_DATA: Record<string, string[]> = {
+  rebanho: ["data_entrada"],
+  financeiro: ["data_lancamento"],
+  pastagem: ["data_plantio"],
+  engorda: ["data_inicio"],
+};
+
+function resposta(payload: Record<string, unknown>, status = 200) {
   return NextResponse.json(payload, {
     status,
     headers: {
@@ -54,9 +81,125 @@ function getSupabaseAdmin() {
   });
 }
 
+function valorTexto(valor: unknown): string {
+  return typeof valor === "string" ? valor.trim() : "";
+}
+
+function numeroOuNulo(valor: unknown, campo: string): number | null {
+  if (valor === null || valor === undefined || valor === "") return null;
+  const numero = typeof valor === "number" ? valor : Number(String(valor).trim());
+  if (!Number.isFinite(numero)) {
+    throw new Error(`Valor numérico inválido no campo "${campo}".`);
+  }
+  if (campo === "duracao_dias" && !Number.isInteger(numero)) {
+    throw new Error('O campo "duracao_dias" deve ser um número inteiro.');
+  }
+  return numero;
+}
+
+function dataOuNulo(valor: unknown, campo: string): string | null {
+  if (valor === null || valor === undefined || valor === "") return null;
+
+  // Datas serializadas pelo Excel (sistema de datas 1900).
+  if (typeof valor === "number" && Number.isFinite(valor)) {
+    const data = new Date(Date.UTC(1899, 11, 30) + valor * 86_400_000);
+    if (!Number.isFinite(data.getTime())) {
+      throw new Error(`Data inválida no campo "${campo}".`);
+    }
+    return data.toISOString().slice(0, 10);
+  }
+
+  const texto = String(valor).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+
+  const data = new Date(texto);
+  if (!Number.isFinite(data.getTime())) {
+    throw new Error(`Data inválida no campo "${campo}". Use AAAA-MM-DD.`);
+  }
+  return data.toISOString().slice(0, 10);
+}
+
+function normalizarLinha(
+  tipo: string,
+  linha: Record<string, unknown>
+): { registro: Record<string, unknown>; avisos: string[] } {
+  const origem = { ...linha };
+  const avisos: string[] = [];
+
+  // Compatibilidade com arquivos antigos: o nome comercial "brinco"
+  // corresponde à coluna real public.rebanho.brinco_id.
+  if (tipo === "rebanho" && origem.brinco_id == null && origem.brinco != null) {
+    origem.brinco_id = origem.brinco;
+  }
+  delete origem.brinco;
+
+  // Compatibilidade com o cabeçalho antigo capacidade_ua.
+  if (tipo === "pastagem" && origem.capacidade_suporte == null && origem.capacidade_ua != null) {
+    origem.capacidade_suporte = origem.capacidade_ua;
+  }
+  delete origem.capacidade_ua;
+
+  // A tabela public.pastagem não possui status. O valor não é persistido;
+  // o aviso torna explícito que esse campo legado não tem destino no schema.
+  if (tipo === "pastagem" && valorTexto(origem.status)) {
+    avisos.push('Campo "status" ignorado: public.pastagem não possui essa coluna.');
+  }
+  delete origem.status;
+
+  const permitidos = CAMPOS_PERMITIDOS[tipo];
+  const registro: Record<string, unknown> = {};
+
+  for (const campo of permitidos) {
+    if (Object.prototype.hasOwnProperty.call(origem, campo)) {
+      registro[campo] = origem[campo];
+    }
+  }
+
+  const camposDesconhecidos = Object.keys(origem).filter(
+    (campo) => !permitidos.includes(campo) && campo !== "user_id" && campo !== "id"
+  );
+  if (camposDesconhecidos.length > 0) {
+    avisos.push(`Campos não reconhecidos ignorados: ${camposDesconhecidos.join(", ")}.`);
+  }
+
+  for (const campo of CAMPOS_NUMERICOS[tipo]) {
+    registro[campo] = numeroOuNulo(registro[campo], campo);
+  }
+
+  for (const campo of CAMPOS_DATA[tipo]) {
+    registro[campo] = dataOuNulo(registro[campo], campo);
+  }
+
+  if (tipo === "financeiro") {
+    const tipoOriginal = valorTexto(registro.tipo).toLowerCase();
+    const tiposEntrada = ["entrada", "receita", "income"];
+    const tiposSaida = ["saida", "saída", "despesa", "expense"];
+
+    if (tiposEntrada.includes(tipoOriginal)) registro.tipo = "entrada";
+    else if (tiposSaida.includes(tipoOriginal)) registro.tipo = "saida";
+    else throw new Error('Financeiro: o campo "tipo" deve ser entrada ou saida.');
+
+    if (!valorTexto(registro.descricao)) {
+      throw new Error('Financeiro: o campo "descricao" é obrigatório.');
+    }
+    if (registro.valor === null) {
+      throw new Error('Financeiro: o campo "valor" é obrigatório.');
+    }
+  }
+
+  if ((tipo === "rebanho" || tipo === "pastagem") && !valorTexto(registro.nome)) {
+    throw new Error(`${tipo}: o campo "nome" é obrigatório.`);
+  }
+
+  // Campos de controle são definidos exclusivamente no servidor.
+  registro.id = randomUUID();
+
+  return { registro, avisos };
+}
+
 export async function POST(req: NextRequest) {
   try {
-    // Z: usuário e classificação RTV vêm da sessão validada no servidor.
+    // Z: identidade e classificação RTV são validadas no servidor.
     const operationalAccess = await requireNonRtvOperationalAccess();
 
     if (!operationalAccess.allowed) {
@@ -66,8 +209,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Y: assinatura, concessão, trial, Admin Master e benefícios
-    // são resolvidos pela fonte central de entitlement.
+    // Y: status, concessões, trial, Admin Master e benefícios são centrais.
     const status = await getStatusPlanoSSR(req);
 
     if (status.degraded) {
@@ -121,10 +263,7 @@ export async function POST(req: NextRequest) {
 
     if (
       dados.some(
-        (linha) =>
-          !linha ||
-          typeof linha !== "object" ||
-          Array.isArray(linha)
+        (linha) => !linha || typeof linha !== "object" || Array.isArray(linha)
       )
     ) {
       return resposta(
@@ -133,38 +272,37 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // O user_id enviado pelo navegador é ignorado.
     const userId = operationalAccess.userId;
     const supabase = getSupabaseAdmin();
     const resultados: Array<Record<string, unknown>> = [];
+    const avisosGerais = new Set<string>();
 
-    for (const linha of dados as Record<string, any>[]) {
-      const registro = {
-        ...linha,
-        user_id: userId,
-        id: randomUUID(),
-        // Conversões mantêm o contrato de persistência atual.
-        peso_inicial: linha.peso_inicial ? parseFloat(linha.peso_inicial) : null,
-        peso_atual: linha.peso_atual ? parseFloat(linha.peso_atual) : null,
-        gmd: linha.gmd ? parseFloat(linha.gmd) : null,
-        area: linha.area ? parseFloat(linha.area) : null,
-        valor: linha.valor ? parseFloat(linha.valor) : null,
-        data_entrada: linha.data_entrada || null,
-        data_lancamento: linha.data_lancamento || null,
-        data_plantio: linha.data_plantio || null,
-        data_inicio: linha.data_inicio || null,
-      };
+    for (const linha of dados as Record<string, unknown>[]) {
+      try {
+        const normalizado = normalizarLinha(tipo, linha);
+        for (const aviso of normalizado.avisos) avisosGerais.add(aviso);
 
-      const { error } = await supabase
-        .from(tabela)
-        .insert(registro);
+        // A identidade autenticada sempre prevalece sobre qualquer valor do arquivo.
+        normalizado.registro.user_id = userId;
 
-      if (error) {
+        const { error } = await supabase
+          .from(tabela)
+          .insert(normalizado.registro);
+
+        if (error) {
+          resultados.push({ erro: error.message });
+        } else {
+          resultados.push({
+            sucesso: true,
+            ...(normalizado.avisos.length > 0
+              ? { avisos: normalizado.avisos }
+              : {}),
+          });
+        }
+      } catch (error) {
         resultados.push({
-          erro: error.message,
+          erro: error instanceof Error ? error.message : "Linha inválida.",
         });
-      } else {
-        resultados.push({ sucesso: true });
       }
     }
 
@@ -176,6 +314,7 @@ export async function POST(req: NextRequest) {
       processados,
       erros,
       resultados,
+      ...(avisosGerais.size > 0 ? { avisos: [...avisosGerais] } : {}),
     });
   } catch (error) {
     console.error("[PLANILHA_OPERACIONAL]", error);
