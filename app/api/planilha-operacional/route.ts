@@ -168,8 +168,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const processados = resultados.filter((item) => item.sucesso).length;
-    const erros = resultados.filter((item) => item.erro).length;
+    const processados = resultados.filter((item) => item.sucesso === true).length;
+    const erros = resultados.filter((item) => typeof item.erro === "string").length;
 
     return resposta({
       message: `${processados} registros importados com sucesso. ${erros} erros.`,
