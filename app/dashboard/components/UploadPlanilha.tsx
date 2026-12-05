@@ -533,7 +533,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         )}
 
         {/* UPGRADE DE PLANO */}
-        {plano !== "dominus" && (
+        {moduloAtual === "financeiro" && plano !== "dominus" && (
           <div className="max-w-2xl mx-auto text-center">
             <button
               onClick={() => setShowUpgrade(!showUpgrade)}
@@ -613,13 +613,13 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         onClick={() => setShowForm(!showForm)}
         className="text-sm font-bold text-[#34D399] hover:text-[#10B981] transition flex items-center gap-2"
       >
-        {showForm ? "✕ Fechar" : "🏗️ Implantar Fazenda"}
+        {showForm ? "✕ Fechar" : "📥 Importar dados"}
       </button>
 
       {showForm && (
         <div className="mt-6 space-y-4">
           <p className="text-sm text-[#A7F3D0]/60">
-            Envie os documentos da sua fazenda para o Motor π.
+            Envie um arquivo ou rascunho para o Motor π. O destino será validado pelo módulo e pelos benefícios do seu plano.
             <br />
             <span className="text-xs text-[#A7F3D0]/40">
               Plano atual: <span className="uppercase font-bold text-[#34D399]">{nomePlano}</span>
