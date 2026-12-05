@@ -256,7 +256,7 @@ export default function RebanhoClient() {
           </div>
         </div>
 
-        {/* IMPORTAÇÃO DIRETA PARA O MOTOR π E A FONTE OFICIAL ANIMAIS */}
+        {/* Motor π grava em animais, a fonte lida pelo endpoint /api/rebanho. */}
         <UploadPlanilha tipo="rebanho" />
 
         {/* CENTRO COGNITIVO */}
