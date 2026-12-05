@@ -5,6 +5,24 @@ import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOper
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import * as XLSX from "xlsx";
 
+async function fetchAllPages<T>(
+  fetchPage: (from: number, to: number) => Promise<{ data: T[] | null; error: any }>
+): Promise<{ data: T[]; error: any }> {
+  const allRows: T[] = [];
+  const pageSize = 500;
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    if (error) return { data: allRows, error };
+
+    const page = data ?? [];
+    allRows.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  return { data: allRows, error: null };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const operationalAccess = await requireNonRtvOperationalAccess();
@@ -67,11 +85,17 @@ export async function POST(req: NextRequest) {
     }
 
     // Movimentações: mesma fonte unificada utilizada pelas APIs e dashboards.
-    const { data: movimentacoes, error: movimentacoesError } = await supabase
-      .from("financeiro_movimentos_unificados_view")
-      .select("*")
-      .eq("user_id", userId)
-      .order("data", { ascending: true });
+    const movimentacoesResult = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from("financeiro_movimentos_unificados_view")
+        .select("*")
+        .eq("user_id", userId)
+        .order("data", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to)
+    );
+    const movimentacoes = movimentacoesResult.data;
+    const movimentacoesError = movimentacoesResult.error;
 
     if (movimentacoesError) {
       console.error("[Relatório][Movimentações]", movimentacoesError);
@@ -92,20 +116,24 @@ export async function POST(req: NextRequest) {
 
     let rebanho: any[] = [];
     if (rebanhoAccess.allowed) {
-      const { data, error } = await supabase
-        .from("animais")
-        .select("id,user_id,brinco,lote,sexo,raca,peso_entrada,peso_atual,gmd,data_vacina,piquete_atual,criado_em")
-        .eq("user_id", userId)
-        .order("criado_em", { ascending: false });
+      const animalsResult = await fetchAllPages<any>((from, to) =>
+        supabase
+          .from("animais")
+          .select("id,user_id,brinco,lote,sexo,raca,peso_entrada,peso_atual,gmd,data_vacina,piquete_atual,criado_em")
+          .eq("user_id", userId)
+          .order("criado_em", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
 
-      if (error) {
-        console.error("[Relatório][Rebanho]", error);
+      if (animalsResult.error) {
+        console.error("[Relatório][Rebanho]", animalsResult.error);
         return NextResponse.json(
           { error: "Não foi possível consultar os animais do rebanho." },
           { status: 500 }
         );
       }
-      rebanho = data ?? [];
+      rebanho = animalsResult.data;
     }
 
     // Dados auxiliares do Rebanho só são incluídos quando o benefício está ativo.
@@ -113,8 +141,12 @@ export async function POST(req: NextRequest) {
     let silagem: any[] = [];
     if (rebanhoAccess.allowed) {
       const [vacinasResult, silagemResult] = await Promise.all([
-        supabase.from("vacinas").select("*").eq("user_id", userId),
-        supabase.from("silagem").select("*").eq("user_id", userId),
+        fetchAllPages<any>((from, to) =>
+          supabase.from("vacinas").select("*").eq("user_id", userId).order("id").range(from, to)
+        ),
+        fetchAllPages<any>((from, to) =>
+          supabase.from("silagem").select("*").eq("user_id", userId).order("id").range(from, to)
+        ),
       ]);
 
       if (vacinasResult.error || silagemResult.error) {
@@ -128,16 +160,29 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      vacinas = vacinasResult.data ?? [];
-      silagem = silagemResult.data ?? [];
+      vacinas = vacinasResult.data;
+      silagem = silagemResult.data;
     }
 
     // Contas
-    const { data: contas } = await supabase
-      .from("contas")
-      .select("*")
-      .eq("user_id", userId)
-      .order("vencimento", { ascending: true });
+    const contasResult = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from("contas")
+        .select("*")
+        .eq("user_id", userId)
+        .order("vencimento", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to)
+    );
+
+    if (contasResult.error) {
+      console.error("[Relatório][Contas]", contasResult.error);
+      return NextResponse.json(
+        { error: "Não foi possível consultar as contas do produtor." },
+        { status: 500 }
+      );
+    }
+    const contas = contasResult.data;
 
     // ============================================================
     // MONTAR PLANILHA EXCEL
