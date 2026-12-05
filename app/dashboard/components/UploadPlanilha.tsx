@@ -75,7 +75,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [mensagem, setMensagem] = useState<string>("");
   const [showForm, setShowForm] = useState(false);
-  const [modoOrigem, setModoOrigem] = useState<"excel" | "pdf" | "csv" | null>(null);
+  const [modoOrigem, setModoOrigem] = useState<"excel" | "pdf" | "csv" | "documento" | null>(null);
 
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadSuccess, setUploadSuccess] = useState(false);
@@ -163,6 +163,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   // ============================================================
   const isFormatoPermitido = (nome: string) => {
     const ext = nome.split('.').pop()?.toLowerCase();
+    if (ext === "docx" || ext === "txt" || ext === "md") return true;
     if (plano === "starter") return ext === "xlsx" || ext === "xls" || ext === "csv";
     return ext === "xlsx" || ext === "xls" || ext === "pdf" || ext === "csv";
   };
@@ -580,7 +581,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
 
           <div>
             <p className="text-xs font-bold text-[#A7F3D0]/40 uppercase tracking-wider mb-2">Origem dos Dados</p>
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <button
                 onClick={() => {
                   setModoOrigem("excel");
@@ -644,6 +645,28 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                 </div>
                 <div className="text-[8px] text-[#A7F3D0]/30">✓ Disponível</div>
               </button>
+              <button
+                onClick={() => {
+                  setModoOrigem("documento");
+                  setArquivo(null);
+                  setMensagem("");
+                  setUploadError(null);
+                  setUploadSuccess(false);
+                }}
+                className={`p-4 rounded-xl border-2 text-center transition ${
+                  modoOrigem === "documento"
+                    ? "border-[#34D399] bg-[#34D399]/10"
+                    : "border-[#34D399]/20 hover:border-[#34D399]/40"
+                }`}
+              >
+                <div className="text-3xl">📝</div>
+                <div className={`text-sm font-bold ${
+                  modoOrigem === "documento" ? "text-[#34D399]" : "text-[#A7F3D0]/60"
+                }`}>
+                  Documento / rascunho
+                </div>
+                <div className="text-[8px] text-[#A7F3D0]/30">DOCX • TXT • MD</div>
+              </button>
             </div>
             <div className="mt-3 p-3 bg-[#0F2A1A]/30 rounded-xl border border-dashed border-[#34D399]/10">
               <p className="text-xs text-[#A7F3D0]/30 text-center">
@@ -661,7 +684,9 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                     ? ".xlsx,.xls"
                     : modoOrigem === "pdf"
                     ? ".pdf"
-                    : ".csv"
+                    : modoOrigem === "csv"
+                    ? ".csv"
+                    : ".docx,.txt,.md"
                 }
                 className="hidden"
                 id="upload-arquivo"
@@ -687,7 +712,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                   {arquivo ? arquivo.name : `Selecione o arquivo ${modoOrigem.toUpperCase()}`}
                 </p>
                 <p className="text-xs text-[#A7F3D0]/40 mt-1">
-                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : ".csv"}
+                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : ".docx, .txt, .md"}
                 </p>
               </label>
             </div>
