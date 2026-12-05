@@ -83,6 +83,13 @@ export async function POST(req: NextRequest) {
 
     // Rebanho só é incluído quando o benefício do módulo estiver ativo.
     const rebanhoAccess = await requireBenefitSSR("rebanho", req);
+    if (!rebanhoAccess.allowed && rebanhoAccess.httpStatus !== 403) {
+      return NextResponse.json(
+        { error: rebanhoAccess.reason },
+        { status: rebanhoAccess.httpStatus }
+      );
+    }
+
     let rebanho: any[] = [];
     if (rebanhoAccess.allowed) {
       const { data, error } = await supabase
