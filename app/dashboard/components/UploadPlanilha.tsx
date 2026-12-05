@@ -669,8 +669,8 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
               </button>
             </div>
             <div className="mt-3 p-3 bg-[#0F2A1A]/30 rounded-xl border border-dashed border-[#34D399]/10">
-              <p className="text-xs text-[#A7F3D0]/30 text-center">
-                Em breve: ERP • Contabilidade • Cooperativa • Banco • API Contábil
+              <p className="text-xs text-[#A7F3D0]/50 text-center">
+                Imagens e PDFs digitalizados dependem de OCR. Essa leitura ainda não está habilitada neste runtime.
               </p>
             </div>
           </div>
