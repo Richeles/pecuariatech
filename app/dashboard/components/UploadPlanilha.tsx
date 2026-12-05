@@ -448,7 +448,6 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         )}
 
         {moduloAtual === "financeiro" && (
-          {/* AUDITORIA */}
           <div className="bg-[#0F2A1A]/50 rounded-xl p-5 border border-[#34D399]/20 text-left max-w-2xl mx-auto">
             <h3 className="text-sm font-bold text-[#34D399] mb-3">📊 Auditoria do Motor π</h3>
             <div className="grid grid-cols-2 gap-2 text-sm">
