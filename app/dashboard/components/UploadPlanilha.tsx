@@ -164,8 +164,17 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   // ============================================================
   const isFormatoPermitido = (nome: string) => {
     const ext = nome.split('.').pop()?.toLowerCase();
-    if (ext === "docx" || ext === "txt" || ext === "md") return true;
-    if (plano === "starter") return ext === "xlsx" || ext === "xls" || ext === "csv";
+
+    // TXT/MD são rascunhos financeiros. Rebanho aceita DOCX tabular,
+    // mas não tenta interpretar texto livre como cadastro de animais.
+    if (tipo === "rebanho" && ext === "docx") return true;
+    if ((tipo === "financeiro" || tipo === "auto") && ["docx", "txt", "md"].includes(ext || "")) {
+      return true;
+    }
+
+    if (plano === "starter") {
+      return ext === "xlsx" || ext === "xls" || ext === "csv";
+    }
     return ext === "xlsx" || ext === "xls" || ext === "pdf" || ext === "csv";
   };
 
@@ -694,7 +703,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                     ? ".pdf"
                     : modoOrigem === "csv"
                     ? ".csv"
-                    : ".docx,.txt,.md"
+                    : tipo === "rebanho" ? ".docx" : ".docx,.txt,.md"
                 }
                 className="hidden"
                 id="upload-arquivo"
@@ -720,7 +729,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                   {arquivo ? arquivo.name : `Selecione o arquivo ${modoOrigem.toUpperCase()}`}
                 </p>
                 <p className="text-xs text-[#A7F3D0]/40 mt-1">
-                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : ".docx, .txt, .md"}
+                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : tipo === "rebanho" ? ".docx" : ".docx, .txt, .md"}
                 </p>
               </label>
             </div>
