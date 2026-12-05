@@ -31,6 +31,9 @@ type RespostaPython = {
   duplicidades_verificadas?: boolean;
   avisos_normalizacao?: string[];
   persistence_status?: string;
+  novos_confirmados?: number;
+  ja_existiam?: number;
+  idempotencia_verificada?: boolean;
   inconsistencia: number;
   confianca_ia: number;
   auditoria: {
@@ -266,6 +269,9 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           duplicidades_verificadas: result.duplicidades_verificadas === true,
           avisos_normalizacao: Array.isArray(result.avisos_normalizacao) ? result.avisos_normalizacao : [],
           persistence_status: result.persistence_status || "unknown",
+          novos_confirmados: Number(result.novos_confirmados ?? 0),
+          ja_existiam: Number(result.ja_existiam ?? 0),
+          idempotencia_verificada: result.idempotencia_verificada === true,
           inconsistencia: result.inconsistencia || 0,   // 🔧 Corrigido: backend agora retorna "inconsistencia" (singular)
           confianca_ia: result.confianca_ia || 0,
           auditoria: {
@@ -308,12 +314,32 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         if (triggerDashboardRefresh) triggerDashboardRefresh();  // ⬅️ força atualização do Dashboard
       } else {
         const errorMsg = result.error || result.detail || result.mensagem || "A importação não foi confirmada pelo Supabase.";
+        const persistenceStatus = result.status || result.persistence_status || "failed";
+        const mayHavePersisted =
+          persistenceStatus === "partial" ||
+          persistenceStatus === "unknown" ||
+          result.possivelmente_persistido === true ||
+          result.possibly_persisted === true;
+
         setUploadError(errorMsg);
         setUploadWarnings([
           ...(Array.isArray(result.avisos_normalizacao) ? result.avisos_normalizacao : []),
           ...(Array.isArray(result.erros_validacao) ? result.erros_validacao : []),
         ]);
-        setMensagem(`❌ ${errorMsg}`);
+
+        if (mayHavePersisted) {
+          // Atualiza a tela, mas não marca a operação como concluída.
+          // Em estado desconhecido, nunca incentivar um reenvio automático.
+          if (triggerDashboardRefresh) triggerDashboardRefresh();
+          const confirmed = Number(result.inseridos ?? 0);
+          setMensagem(
+            persistenceStatus === "partial"
+              ? `⚠️ Importação parcial: ${confirmed} registro(s) confirmados. Revise o painel e os avisos antes de uma nova tentativa.`
+              : `⚠️ Resultado de persistência inconclusivo. ${confirmed} registro(s) confirmados antes da falha; o lote pode conter outros. Confira o painel antes de reenviar.`
+          );
+        } else {
+          setMensagem(`❌ ${errorMsg}`);
+        }
         setEtapas(etapasIniciais.map((e) => ({ ...e, status: "erro" })));
         if (onError) onError(errorMsg);
       }
