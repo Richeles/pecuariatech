@@ -25,6 +25,7 @@ type Props = {
   pastagens: Pastagem[];
   loading: boolean;
   onRefresh?: () => void;
+  targetUserId?: string;
 };
 
 function formatNumber(value: unknown, digits = 1) {
@@ -68,7 +69,11 @@ export default function PastagemPiquetesTable({
   pastagens,
   loading,
   onRefresh,
+  targetUserId = "",
 }: Props) {
+  const tenantQuery = targetUserId
+    ? `?user_id=${encodeURIComponent(targetUserId)}`
+    : "";
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -106,7 +111,7 @@ export default function PastagemPiquetesTable({
     setError(null);
 
     try {
-      const res = await fetch(`/api/pastagem/piquetes/${encodeURIComponent(id)}`, {
+      const res = await fetch(`/api/pastagem/piquetes/${encodeURIComponent(id)}${tenantQuery}`, {
         method: "DELETE",
         credentials: "include",
       });
@@ -152,7 +157,7 @@ export default function PastagemPiquetesTable({
           />
 
           <Link
-            href="/dashboard/pastagem/piquetes/novo"
+            href={`/dashboard/pastagem/piquetes/novo${tenantQuery}`}
             className="rounded-xl border border-[#34D399]/30 bg-[#34D399]/10 px-4 py-3 text-center text-sm font-black text-[#34D399] transition hover:bg-[#34D399]/20"
           >
             + Cadastrar
@@ -183,7 +188,7 @@ export default function PastagemPiquetesTable({
           </p>
           {piquetes.length === 0 && (
             <Link
-              href="/dashboard/pastagem/piquetes/novo"
+              href={`/dashboard/pastagem/piquetes/novo${tenantQuery}`}
               className="mt-5 inline-flex rounded-xl bg-[#34D399] px-5 py-3 font-bold text-[#0F2A1A]"
             >
               Cadastrar primeiro piquete
@@ -247,7 +252,7 @@ export default function PastagemPiquetesTable({
                   <td className="p-4">
                     <div className="flex items-center gap-3">
                       <Link
-                        href={`/dashboard/pastagem/${item.id}/editar`}
+                        href={`/dashboard/pastagem/${item.id}/editar${tenantQuery}`}
                         className="font-bold text-[#34D399] hover:text-emerald-200"
                       >
                         Editar

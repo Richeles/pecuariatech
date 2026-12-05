@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, CheckCircle, AlertCircle, MapPin, Leaf, Sprout, Droplet, Sun, Ruler, ArrowLeft } from "lucide-react";
 
@@ -9,9 +9,16 @@ export default function NovoPiquete() {
   const [loading, setLoading] = useState(false);
   const [sucesso, setSucesso] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [targetUserId, setTargetUserId] = useState("");
+
+  useEffect(() => {
+    setTargetUserId(
+      new URLSearchParams(window.location.search).get("user_id") ?? ""
+    );
+  }, []);
 
   const [form, setForm] = useState({
-    user_id: "96a1a441-c0f6-43b2-9cb7-4fadc17fd261",
+    user_id: "",
     nome: "",
     tipo_forragem: "",
     area: "",
@@ -40,6 +47,7 @@ export default function NovoPiquete() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...form,
+          user_id: targetUserId || undefined,
           area: parseFloat(form.area),
           produtividade_estimada: form.produtividade_estimada ? parseFloat(form.produtividade_estimada) : null,
           capacidade_suporte: form.capacidade_suporte ? parseFloat(form.capacidade_suporte) : null,
@@ -48,7 +56,13 @@ export default function NovoPiquete() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Erro ao cadastrar");
       setSucesso(true);
-      setTimeout(() => router.push("/dashboard/pastagem"), 1500);
+      setTimeout(() => {
+        router.push(
+          targetUserId
+            ? `/dashboard/pastagem?user_id=${encodeURIComponent(targetUserId)}`
+            : "/dashboard/pastagem"
+        );
+      }, 1500);
     } catch (err: any) {
       setErro(err.message);
     } finally {

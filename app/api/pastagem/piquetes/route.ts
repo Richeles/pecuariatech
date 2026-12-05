@@ -68,9 +68,10 @@ async function validatePastagem(
   return !error && !!data;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const context = await getPiqueteContext();
+    const requestedUserId = req.nextUrl.searchParams.get("user_id");
+    const context = await getPiqueteContext(req, requestedUserId);
 
     if (context.ok === false) {
       return failure(context.error, context.status);
@@ -117,13 +118,15 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const context = await getPiqueteContext();
+    const body = await req.json();
+    const context = await getPiqueteContext(
+      req,
+      typeof body?.user_id === "string" ? body.user_id : null
+    );
 
     if (context.ok === false) {
       return failure(context.error, context.status);
     }
-
-    const body = await req.json();
 
     const nome = String(body?.nome ?? "").trim();
     const pastagemId = String(body?.pastagem_id ?? "").trim();

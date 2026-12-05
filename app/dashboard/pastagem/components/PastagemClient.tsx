@@ -41,6 +41,7 @@ export default function PastagemClient() {
   const [pastagens, setPastagens] = useState<Pastagem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [targetUserId, setTargetUserId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -49,8 +50,15 @@ export default function PastagemClient() {
       setLoading(true);
       setError(null);
 
+      const selectedUserId =
+        new URLSearchParams(window.location.search).get("user_id") ?? "";
+      setTargetUserId(selectedUserId);
+      const query = selectedUserId
+        ? `?user_id=${encodeURIComponent(selectedUserId)}`
+        : "";
+
       try {
-        const res = await fetch("/api/pastagem/piquetes", {
+        const res = await fetch(`/api/pastagem/piquetes${query}`, {
           cache: "no-store",
           credentials: "include",
         });
@@ -210,7 +218,7 @@ export default function PastagemClient() {
             </span>
 
             <Link
-              href="/dashboard/pastagem/piquetes/novo"
+              href={`/dashboard/pastagem/piquetes/novo${targetUserId ? `?user_id=${encodeURIComponent(targetUserId)}` : ""}`}
               className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#34D399] to-[#10B981] px-5 py-3 font-black text-[#0F2A1A] shadow-lg shadow-[#34D399]/20 transition hover:brightness-110"
             >
               + Novo Piquete
@@ -289,6 +297,7 @@ export default function PastagemClient() {
           pastagens={pastagens}
           loading={loading}
           onRefresh={refresh}
+          targetUserId={targetUserId}
         />
 
         {/* TRIÂNGULO ESPELHADO 360 */}

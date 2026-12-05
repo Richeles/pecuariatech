@@ -15,6 +15,18 @@ type CountMetric = {
   note: string;
 };
 
+type TenantRecordCountMetric = {
+  source: string;
+  status: SourceStatus;
+  totalRecords: number | null;
+  analyzedRecords: number;
+  recordsByUserId: Record<string, number> | null;
+  ownerlessRecords: number | null;
+  complete: boolean;
+  issue?: string;
+  note: string;
+};
+
 type SubscriptionMetric = {
   source: "public.assinaturas";
   status: SourceStatus;
@@ -83,6 +95,8 @@ export type NuraOperationalSnapshot =
       pagamentosGateway: GatewayMetric;
       precosConfigurados: PricingMetric;
       financeiroTitulares: TenantFinanceMetric;
+      pastagensPorCliente: TenantRecordCountMetric;
+      piquetesPorCliente: TenantRecordCountMetric;
       rtv: {
         colaboradoresAtivos: CountMetric;
         carteira: CountMetric;
@@ -118,6 +132,23 @@ function emptyCount(source: string, status: SourceStatus = "unavailable", issue?
   };
 }
 
+function emptyTenantRecordCount(
+  source: string,
+  issue = "tenant_count_unavailable"
+): TenantRecordCountMetric {
+  return {
+    source,
+    status: "unavailable",
+    totalRecords: null,
+    analyzedRecords: 0,
+    recordsByUserId: null,
+    ownerlessRecords: null,
+    complete: false,
+    issue,
+    note: "Contagem por cliente indisponível. Ausência de dados não foi convertida em zero.",
+  };
+}
+
 async function countRows(
   db: any,
   table: string,
@@ -145,6 +176,64 @@ async function countRows(
     };
   } catch {
     return emptyCount(`public.${table}`, "unavailable", "count_runtime_error");
+  }
+}
+
+const TENANT_COUNT_PAGE_SIZE = 1000;
+
+async function countRowsByUserId(
+  db: any,
+  table: "pastagem" | "piquetes"
+): Promise<TenantRecordCountMetric> {
+  const source = `public.${table}`;
+  const recordsByUserId: Record<string, number> = {};
+  let totalRecords = 0;
+  let ownerlessRecords = 0;
+  let offset = 0;
+
+  try {
+    while (true) {
+      const { data, error } = await db
+        .from(table)
+        .select("id,user_id")
+        .order("id", { ascending: true })
+        .range(offset, offset + TENANT_COUNT_PAGE_SIZE - 1);
+
+      if (error) {
+        console.error("[NURA_DIRETORIA][TENANT_COUNT]", table, error.code ?? "query_failed");
+        return emptyTenantRecordCount(source, "tenant_count_query_failed");
+      }
+
+      const rows = (data ?? []) as Array<{ id: string; user_id?: string | null }>;
+      totalRecords += rows.length;
+
+      for (const row of rows) {
+        const userId = typeof row.user_id === "string" ? row.user_id.trim() : "";
+        if (!userId) {
+          ownerlessRecords += 1;
+          continue;
+        }
+        recordsByUserId[userId] = (recordsByUserId[userId] ?? 0) + 1;
+      }
+
+      if (rows.length < TENANT_COUNT_PAGE_SIZE) break;
+      offset += TENANT_COUNT_PAGE_SIZE;
+    }
+
+    const complete = ownerlessRecords === 0;
+    return {
+      source,
+      status: totalRecords === 0 ? "empty" : complete ? "available" : "partial",
+      totalRecords,
+      analyzedRecords: totalRecords,
+      recordsByUserId,
+      ownerlessRecords,
+      complete,
+      ...(complete ? {} : { issue: "records_without_user_id" }),
+      note: "Contagem integral por cliente, paginada e somente para leitura. Nenhum registro foi alterado.",
+    };
+  } catch {
+    return emptyTenantRecordCount(source, "tenant_count_runtime_error");
   }
 }
 
@@ -358,12 +447,14 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       },
       modulos: {
         rebanho: unavailable("public.animais"), engorda: unavailable("public.engorda"),
-        lotesEngorda: unavailable("public.lotes_engorda"), pastagens: unavailable("public.pastagens"),
+        lotesEngorda: unavailable("public.lotes_engorda"), pastagens: unavailable("public.pastagem"),
         piquetes: unavailable("public.piquetes"), itensNutricao: unavailable("public.nutricao_itens"),
         aplicacoesNutricao: unavailable("public.nutricao_aplicacoes"),
         movimentacoesTitulares: unavailable("public.movimentacoes"),
       },
       perfis: unavailable("public.profiles"),
+      pastagensPorCliente: emptyTenantRecordCount("public.pastagem", "supabase_server_config_missing"),
+      piquetesPorCliente: emptyTenantRecordCount("public.piquetes", "supabase_server_config_missing"),
       pagamentosGateway: {
         source: "public.financeiro_logs", status: "unavailable", totalEvents: null,
         analyzedEvents: 0, validatedEvents: null, unvalidatedEvents: null,
@@ -407,7 +498,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       ["rebanho", "animais"],
       ["engorda", "engorda"],
       ["lotesEngorda", "lotes_engorda"],
-      ["pastagens", "pastagens"],
+      ["pastagens", "pastagem"],
       ["piquetes", "piquetes"],
       ["itensNutricao", "nutricao_itens"],
       ["aplicacoesNutricao", "nutricao_aplicacoes"],
@@ -425,6 +516,8 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       carteira,
       atribuicoes,
       comissoes,
+      pastagensPorCliente,
+      piquetesPorCliente,
     ] = await Promise.all([
       readSubscriptions(db),
       readGatewayEvents(db),
@@ -436,6 +529,8 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       countRows(db, "rtv_carteira"),
       countRows(db, "rtv_atribuicoes_vendas"),
       countRows(db, "rtv_comissoes"),
+      countRowsByUserId(db, "pastagem"),
+      countRowsByUserId(db, "piquetes"),
     ]);
 
     const modulos = Object.fromEntries(moduleResults) as Record<string, CountMetric>;
@@ -458,6 +553,14 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
     if (financeiroTitulares.status === "available") {
       alertas.push("Os totais financeiros disponíveis pertencem aos titulares/propriedades clientes, não à contabilidade da PecuariaTech.");
     }
+    for (const [label, metric] of [
+      ["pastagens", pastagensPorCliente],
+      ["piquetes", piquetesPorCliente],
+    ] as const) {
+      if (metric.status === "unavailable" || metric.status === "partial") {
+        alertas.push(`Contagem de ${label} por cliente indisponível ou parcial; não interpretar ausência como zero.`);
+      }
+    }
     alertas.push("Telemetria de erros, latência, navegação, sessões e falhas de autenticação ainda não está conectada.");
 
     return {
@@ -470,6 +573,8 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       pagamentosGateway,
       precosConfigurados,
       financeiroTitulares,
+      pastagensPorCliente,
+      piquetesPorCliente,
       rtv: { colaboradoresAtivos, carteira, atribuicoes, comissoes },
       telemetria: {
         status: "not_connected",
