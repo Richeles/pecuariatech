@@ -412,6 +412,10 @@ export async function POST(req: NextRequest) {
       const cell = wsResumo[XLSX.utils.encode_cell({ r: row, c: 1 })];
       if (cell && typeof cell.v === "number") cell.z = CURRENCY_FORMAT;
     });
+    ["B5", "B6"].forEach((address) => {
+      const cell = wsResumo[address];
+      if (cell && typeof cell.v === "number") cell.z = PERCENT_FORMAT;
+    });
     XLSX.utils.book_append_sheet(workbook, wsResumo, "Resumo");
 
     // ABA 2 – DRE gerencial; não se apresenta como demonstração contábil completa.
