@@ -1,24 +1,44 @@
+import hashlib
 import logging
-from datetime import datetime
+import uuid
+from datetime import datetime, timezone
+
 from supabase_client import supabase
 
 logger = logging.getLogger(__name__)
 
+
 class PersistenceMotor:
     observes = ["canonical_model", "tipo", "user_id", "beneficios"]
+
+    def _confirm_ids(self, table: str, user_id: str, ids: list[str]) -> set[str]:
+        if not ids:
+            return set()
+
+        result = (
+            supabase.table(table)
+            .select("id")
+            .eq("user_id", user_id)
+            .in_("id", ids)
+            .execute()
+        )
+        return {
+            str(row["id"])
+            for row in (result.data or [])
+            if row.get("id")
+        }
 
     def execute(self, center):
         canonical = center.read("canonical_model")
         tipo = center.read("tipo", "financeiro")
         user_id = center.read("user_id")
+        conteudo = center.read("conteudo")
 
         if not canonical or not user_id:
             return
-        if center.read("persistence.status") == "done":
+        if center.read("persistence.status") in {"done", "partial", "unknown"}:
             return
 
-        # O tipo já foi identificado pelo fluxo normal do Motor π.
-        # A autorização é aplicada imediatamente antes do primeiro INSERT.
         beneficios = center.read("beneficios")
         if beneficios is not None:
             beneficio_por_tipo = {
@@ -40,29 +60,13 @@ class PersistenceMotor:
                     tipo,
                     user_id,
                 )
-                center.publish(
-                    "inseridos",
-                    0,
-                    confidence=1.0,
-                    source="persistence",
-                )
-                center.publish(
-                    "erros",
-                    len(canonical),
-                    confidence=1.0,
-                    source="persistence",
-                )
-                center.publish(
-                    "persistence.status",
-                    "blocked",
-                    confidence=1.0,
-                    source="persistence",
-                )
+                center.publish("inseridos", 0, confidence=1.0, source="persistence")
+                center.publish("erros", len(canonical), confidence=1.0, source="persistence")
+                center.publish("persistence.status", "blocked", confidence=1.0, source="persistence")
                 return
 
-        # Persistir apenas em destinos que já correspondem às APIs operacionais vigentes.
-        # Pastagem é uma entidade pai com piquetes relacionados; Engorda possui contrato
-        # diferente de lotes_engorda. Esses dois domínios exigem adaptadores próprios.
+        # Só gravamos em destinos que já correspondem às APIs operacionais.
+        # Pastagem e Engorda precisam de adaptadores que respeitem seus vínculos.
         table_map = {
             "financeiro": "movimentacoes",
             "rebanho": "animais",
@@ -90,54 +94,198 @@ class PersistenceMotor:
             )
             return
 
-        inseridos = 0
-        erros = 0
-        BATCH_SIZE = 100
+        if not isinstance(conteudo, (bytes, bytearray)) or not conteudo:
+            center.publish("inseridos", 0, confidence=1.0, source="persistence")
+            center.publish("erros", len(canonical), confidence=1.0, source="persistence")
+            center.publish("persistence.status", "failed", confidence=1.0, source="persistence")
+            center.publish(
+                "persistence.block_reason",
+                "Não foi possível gerar uma chave idempotente para o arquivo recebido.",
+                confidence=1.0,
+                source="persistence",
+            )
+            return
 
-        # Insere em lotes para evitar timeout
-        for i in range(0, len(canonical), BATCH_SIZE):
-            batch = canonical[i:i + BATCH_SIZE]
-            payload = []
-            for registro in batch:
-                payload.append({
-                    "user_id": user_id,
-                    **registro,
-                    "criado_em": datetime.now().isoformat()
-                })
-            try:
-                response = supabase.table(table).insert(payload).select("id").execute()
-                returned = response.data or []
-                if len(returned) != len(batch):
-                    raise RuntimeError(
-                        f"Persistência sem confirmação integral: esperado={len(batch)}, confirmado={len(returned)}"
+        # A chave usa usuário + módulo + hash do arquivo + posição da linha.
+        # Assim, repetir o mesmo arquivo não cria novos IDs nem duplica registros.
+        file_hash = hashlib.sha256(bytes(conteudo)).hexdigest()
+        payloads = []
+        for index, registro in enumerate(canonical, start=1):
+            stable_id = str(uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                f"pecuariatech:motor-pi:v1:{user_id}:{tipo}:{file_hash}:{index}",
+            ))
+            payloads.append({
+                "id": stable_id,
+                "user_id": user_id,
+                **registro,
+                "criado_em": datetime.now(timezone.utc).isoformat(),
+            })
+
+        expected_ids = [item["id"] for item in payloads]
+        try:
+            existing_ids = self._confirm_ids(table, user_id, expected_ids)
+        except Exception as error:
+            logger.exception("[Persistence] Não foi possível consultar chaves idempotentes: %s", error)
+            center.publish("inseridos", 0, confidence=1.0, source="persistence")
+            center.publish("erros", len(canonical), confidence=1.0, source="persistence")
+            center.publish("persistence.status", "unknown", confidence=1.0, source="persistence")
+            center.publish("persistence.uncertain_count", len(canonical), confidence=1.0, source="persistence")
+            center.publish(
+                "persistence.block_reason",
+                "Não foi possível consultar o estado anterior do lote. Não reenvie automaticamente.",
+                confidence=1.0,
+                source="persistence",
+            )
+            return
+
+        confirmed_ids = set(existing_ids)
+        erro_registros = []
+        uncertain = False
+
+        if tipo == "financeiro":
+            pending = [item for item in payloads if item["id"] not in existing_ids]
+            batch_size = 100
+
+            for offset in range(0, len(pending), batch_size):
+                batch = pending[offset:offset + batch_size]
+                batch_ids = [item["id"] for item in batch]
+                try:
+                    (
+                        supabase.table(table)
+                        .upsert(batch, on_conflict="id", ignore_duplicates=True)
+                        .execute()
                     )
-                inseridos += len(returned)
-            except Exception as e:
-                logger.exception(f"Erro no lote {i}: {e}")
-                # Fallback individual: só contabiliza quando o Supabase devolve o ID criado.
-                for registro in batch:
+                except Exception as error:
+                    logger.exception("[Persistence] Erro no envio do lote %s: %s", offset, error)
+                    # Nunca repetir cegamente: um timeout pode ocorrer após o commit.
                     try:
-                        response = supabase.table(table).insert({
-                            "user_id": user_id,
-                            **registro,
-                            "criado_em": datetime.now().isoformat()
-                        }).select("id").execute()
-                        returned = response.data or []
-                        if len(returned) == 1 and returned[0].get("id"):
-                            inseridos += 1
-                        else:
-                            erros += 1
-                            logger.error("[Persistence] INSERT sem confirmação de ID retornado.")
-                    except Exception as e2:
-                        logger.exception(f"Falha individual: {e2}")
-                        erros += 1
+                        batch_confirmed = self._confirm_ids(table, user_id, batch_ids)
+                        confirmed_ids.update(batch_confirmed)
+                    except Exception:
+                        logger.exception("[Persistence] Falha ao confirmar lote após erro.")
+                        uncertain = True
+                        break
 
-        center.publish("inseridos", inseridos, confidence=1.0, source="persistence")
-        center.publish("erros", erros, confidence=1.0, source="persistence")
-        if inseridos == len(canonical) and erros == 0:
+                    missing = set(batch_ids) - batch_confirmed
+                    if missing:
+                        uncertain = True
+                        center.publish(
+                            "persistence.block_reason",
+                            "O Supabase não confirmou todas as linhas enviadas. O lote pode ter sido parcialmente gravado; não reenvie automaticamente.",
+                            confidence=1.0,
+                            source="persistence",
+                        )
+                        break
+                    continue
+
+                try:
+                    batch_confirmed = self._confirm_ids(table, user_id, batch_ids)
+                    confirmed_ids.update(batch_confirmed)
+                except Exception as error:
+                    logger.exception("[Persistence] Falha ao confirmar lote: %s", error)
+                    uncertain = True
+                    break
+
+                if set(batch_ids) - batch_confirmed:
+                    uncertain = True
+                    center.publish(
+                        "persistence.block_reason",
+                        "O Supabase não confirmou todas as linhas enviadas. Não reenvie automaticamente.",
+                        confidence=1.0,
+                        source="persistence",
+                    )
+                    break
+
+        else:
+            # Animais são enviados individualmente para isolar conflito de brinco:
+            # um brinco já cadastrado não deve cancelar os demais registros válidos.
+            seen_brinco = set()
+            pending = [item for item in payloads if item["id"] not in existing_ids]
+
+            for item in pending:
+                brinco = str(item.get("brinco") or "").strip().casefold()
+                if not brinco:
+                    erro_registros.append("Animal sem brinco foi rejeitado.")
+                    continue
+                if brinco in seen_brinco:
+                    erro_registros.append(f"Brinco repetido no arquivo: {item.get('brinco')}.")
+                    continue
+                seen_brinco.add(brinco)
+
+                try:
+                    (
+                        supabase.table(table)
+                        .upsert(item, on_conflict="id", ignore_duplicates=True)
+                        .execute()
+                    )
+                except Exception as error:
+                    logger.exception("[Persistence] Erro ao gravar animal %s: %s", item.get("brinco"), error)
+                    try:
+                        row_confirmed = self._confirm_ids(table, user_id, [item["id"]])
+                    except Exception:
+                        logger.exception("[Persistence] Falha ao verificar animal após erro.")
+                        uncertain = True
+                        break
+
+                    if item["id"] in row_confirmed:
+                        confirmed_ids.add(item["id"])
+                        continue
+
+                    error_text = str(error).lower()
+                    if "23505" in error_text or "duplicate key" in error_text or "animais_brinco_key" in error_text:
+                        erro_registros.append(
+                            f"Brinco {item.get('brinco')} já cadastrado ou em conflito. Nenhum dado de outro produtor foi exposto."
+                        )
+                        continue
+
+                    uncertain = True
+                    erro_registros.append(
+                        f"Confirmação pendente para o brinco {item.get('brinco')}. Não reenvie automaticamente."
+                    )
+                    break
+
+                try:
+                    row_confirmed = self._confirm_ids(table, user_id, [item["id"]])
+                    if item["id"] in row_confirmed:
+                        confirmed_ids.add(item["id"])
+                    else:
+                        uncertain = True
+                        erro_registros.append(
+                            f"O Supabase não confirmou o cadastro do brinco {item.get('brinco')}."
+                        )
+                        break
+                except Exception as error:
+                    logger.exception("[Persistence] Falha ao confirmar animal: %s", error)
+                    uncertain = True
+                    break
+
+        confirmed_count = len(confirmed_ids)
+        new_confirmed_count = len(confirmed_ids - existing_ids)
+        failed_count = max(0, len(canonical) - confirmed_count)
+        all_confirmed = confirmed_count == len(canonical)
+
+        center.publish("inseridos", confirmed_count, confidence=1.0, source="persistence")
+        center.publish("erros", failed_count, confidence=1.0, source="persistence")
+        center.publish("persistence.reutilizados", len(existing_ids), confidence=1.0, source="persistence")
+        center.publish("persistence.novos_confirmados", new_confirmed_count, confidence=1.0, source="persistence")
+        center.publish("persistence.errors", erro_registros, confidence=1.0, source="persistence")
+
+        if uncertain:
+            status = "unknown"
+        elif all_confirmed and not erro_registros:
             status = "done"
-        elif inseridos > 0:
+        elif confirmed_count > 0:
             status = "partial"
         else:
             status = "failed"
+
         center.publish("persistence.status", status, confidence=1.0, source="persistence")
+
+        if uncertain:
+            center.publish(
+                "persistence.uncertain_count",
+                failed_count,
+                confidence=1.0,
+                source="persistence",
+            )
