@@ -1363,15 +1363,20 @@ async def importar_arquivo(
         quantidade_extraida = 0
         if isinstance(dados_brutos, list):
             quantidade_extraida = len(dados_brutos)
-        elif isinstance(dados_brutos, dict) and info["formato"] == "pdf":
+        elif isinstance(dados_brutos, dict) and info["formato"] in ("pdf", "docx"):
             tabelas = dados_brutos.get("tabelas", [])
             for tabela in tabelas:
                 if tabela and len(tabela) > 1:
                     quantidade_extraida += len(tabela) - 1  # exclui cabeçalho
+            if quantidade_extraida == 0 and info["formato"] == "docx":
+                quantidade_extraida = len(dados_brutos.get("linhas", []))
         elif isinstance(dados_brutos, dict):
-            quantidade_extraida = len(dados_brutos.get("linhas", [])) - 1  # exclui cabeçalho
-            if quantidade_extraida < 0:
-                quantidade_extraida = 0
+            linhas = dados_brutos.get("linhas", [])
+            quantidade_extraida = (
+                max(0, len(linhas) - 1)
+                if info["formato"] == "csv"
+                else len(linhas)
+            )
 
         TraceResonance.emit(
             trace_id=trace_id,
