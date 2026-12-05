@@ -15,7 +15,7 @@ import chardet
 import time
 import hashlib
 import unicodedata
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from supabase_client import supabase
 
 # =========================================================
@@ -1591,43 +1591,243 @@ async def importar_arquivo(
             for row in canonical
             if row.get("data_lancamento")
         )
-        total_receitas = sum(
-            float(row.get("valor", 0) or 0)
-            for row in canonical
-            if row.get("tipo") == "receita"
-        ) if tipo_final == "financeiro" else 0
-        total_despesas = sum(
-            float(row.get("valor", 0) or 0)
-            for row in canonical
-            if row.get("tipo") == "despesa"
-        ) if tipo_final == "financeiro" else 0
-        resultado_financeiro = total_receitas - total_despesas
-        roi = (
-            round((resultado_financeiro / total_despesas) * 100, 2)
-            if total_despesas > 0 else 0
+
+        centavo = Decimal("0.01")
+        zero = Decimal("0.00")
+
+        def decimal_financeiro(value):
+            try:
+                amount = Decimal(str(value if value is not None else "0"))
+                if not amount.is_finite():
+                    return zero
+                return amount.quantize(centavo, rounding=ROUND_HALF_UP)
+            except (InvalidOperation, TypeError, ValueError):
+                return zero
+
+        def decimal_operacional(value):
+            if value is None or str(value).strip() == "":
+                return None
+            try:
+                amount = Decimal(str(value))
+                if not amount.is_finite() or amount < 0:
+                    return None
+                return amount
+            except (InvalidOperation, TypeError, ValueError):
+                return None
+
+        def numero_json(value, casas=2):
+            if value is None:
+                return None
+            quant = Decimal("1").scaleb(-casas)
+            return float(value.quantize(quant, rounding=ROUND_HALF_UP))
+
+        total_receitas_decimal = sum(
+            (
+                decimal_financeiro(row.get("valor"))
+                for row in canonical
+                if row.get("tipo") == "receita"
+            ),
+            zero,
+        ) if tipo_final == "financeiro" else zero
+
+        total_despesas_decimal = sum(
+            (
+                decimal_financeiro(row.get("valor"))
+                for row in canonical
+                if row.get("tipo") == "despesa"
+            ),
+            zero,
+        ) if tipo_final == "financeiro" else zero
+
+        resultado_decimal = total_receitas_decimal - total_despesas_decimal
+        margem_decimal = (
+            (resultado_decimal / total_receitas_decimal * Decimal("100")).quantize(
+                centavo, rounding=ROUND_HALF_UP
+            )
+            if total_receitas_decimal > 0 else None
+        )
+        resultado_sobre_despesas_decimal = (
+            (resultado_decimal / total_despesas_decimal * Decimal("100")).quantize(
+                centavo, rounding=ROUND_HALF_UP
+            )
+            if total_despesas_decimal > 0 else None
         )
 
+        # Mantém os campos numéricos já consumidos pela interface.
+        total_receitas = float(total_receitas_decimal)
+        total_despesas = float(total_despesas_decimal)
+        resultado_financeiro = float(resultado_decimal)
+        roi = numero_json(resultado_sobre_despesas_decimal)
+
         categorias = {}
+        despesas_por_categoria = {}
+        receitas_por_categoria = {}
+        analise_operacional = None
+
         if tipo_final == "financeiro":
+            monthly = {}
+            category_totals = {}
+
             for row in canonical:
+                tipo_lancamento = row.get("tipo")
+                valor_decimal = decimal_financeiro(row.get("valor"))
                 categoria = str(row.get("categoria") or "").strip()
+
                 if categoria:
-                    categorias[categoria] = categorias.get(categoria, 0) + float(row.get("valor", 0) or 0)
+                    categorias[categoria] = categorias.get(categoria, zero) + valor_decimal
+                    if tipo_lancamento == "despesa":
+                        despesas_por_categoria[categoria] = (
+                            despesas_por_categoria.get(categoria, zero) + valor_decimal
+                        )
+                    elif tipo_lancamento == "receita":
+                        receitas_por_categoria[categoria] = (
+                            receitas_por_categoria.get(categoria, zero) + valor_decimal
+                        )
+
+                if tipo_lancamento in ("receita", "despesa") and categoria:
+                    key = (tipo_lancamento, categoria)
+                    category_totals[key] = category_totals.get(key, {"valor": zero, "quantidade": 0})
+                    category_totals[key]["valor"] += valor_decimal
+                    category_totals[key]["quantidade"] += 1
+
+                data_lancamento = str(row.get("data_lancamento") or "")
+                if re.match(r"^\d{4}-\d{2}-\d{2}$", data_lancamento):
+                    mes = data_lancamento[:7]
+                    item_mes = monthly.setdefault(
+                        mes,
+                        {"receitas": zero, "despesas": zero, "quantidade": 0},
+                    )
+                    if tipo_lancamento == "receita":
+                        item_mes["receitas"] += valor_decimal
+                    elif tipo_lancamento == "despesa":
+                        item_mes["despesas"] += valor_decimal
+                    item_mes["quantidade"] += 1
+
+            mensal = []
+            acumulado = zero
+            for mes, valores_mes in sorted(monthly.items()):
+                resultado_mes = valores_mes["receitas"] - valores_mes["despesas"]
+                acumulado += resultado_mes
+                mensal.append({
+                    "mes": mes,
+                    "receitas": numero_json(valores_mes["receitas"]),
+                    "despesas": numero_json(valores_mes["despesas"]),
+                    "resultado": numero_json(resultado_mes),
+                    "acumulado": numero_json(acumulado),
+                    "lancamentos": valores_mes["quantidade"],
+                })
+
+            categorias_analiticas = []
+            for (natureza, nome_categoria), valores_categoria in sorted(
+                category_totals.items(),
+                key=lambda item: (item[0][0], -item[1]["valor"]),
+            ):
+                base = (
+                    total_receitas_decimal
+                    if natureza == "receita"
+                    else total_despesas_decimal
+                )
+                percentual = (
+                    (valores_categoria["valor"] / base * Decimal("100")).quantize(
+                        centavo, rounding=ROUND_HALF_UP
+                    )
+                    if base > 0 else None
+                )
+                categorias_analiticas.append({
+                    "tipo": natureza,
+                    "categoria": nome_categoria,
+                    "valor": numero_json(valores_categoria["valor"]),
+                    "percentual_do_tipo": numero_json(percentual),
+                    "lancamentos": valores_categoria["quantidade"],
+                })
+
+            analise_operacional = {
+                "tipo": "financeiro",
+                "metodo_precisao": "Decimal com arredondamento HALF_UP a centavos",
+                "metricas": {
+                    "receita_total": numero_json(total_receitas_decimal),
+                    "despesa_total": numero_json(total_despesas_decimal),
+                    "resultado": numero_json(resultado_decimal),
+                    "margem_percentual": numero_json(margem_decimal),
+                    "resultado_sobre_despesas_percentual": numero_json(
+                        resultado_sobre_despesas_decimal
+                    ),
+                    "quantidade_lancamentos": len(canonical),
+                    "quantidade_receitas": sum(1 for row in canonical if row.get("tipo") == "receita"),
+                    "quantidade_despesas": sum(1 for row in canonical if row.get("tipo") == "despesa"),
+                },
+                "mensal": mensal,
+                "categorias": categorias_analiticas,
+                "cobertura_categoria_percentual": (
+                    round(
+                        sum(1 for row in canonical if str(row.get("categoria") or "").strip())
+                        / len(canonical) * 100,
+                        2,
+                    )
+                    if canonical else 0
+                ),
+            }
+
+        elif tipo_final == "rebanho":
+            pesos_entrada = [
+                value for value in
+                (decimal_operacional(row.get("peso_entrada")) for row in canonical)
+                if value is not None
+            ]
+            pesos_atuais = [
+                value for value in
+                (decimal_operacional(row.get("peso_atual")) for row in canonical)
+                if value is not None
+            ]
+            gmd_informados = [
+                value for value in
+                (decimal_operacional(row.get("gmd")) for row in canonical)
+                if value is not None
+            ]
+
+            def media_decimal(values):
+                if not values:
+                    return None
+                return (sum(values, Decimal("0")) / Decimal(len(values))).quantize(
+                    centavo, rounding=ROUND_HALF_UP
+                )
+
+            def distribuicao(campo):
+                grupos = {}
+                for row in canonical:
+                    chave = str(row.get(campo) or "(Não informado)").strip()
+                    grupos[chave] = grupos.get(chave, 0) + 1
+                return [
+                    {"categoria": chave, "quantidade": quantidade}
+                    for chave, quantidade in sorted(
+                        grupos.items(), key=lambda item: (-item[1], item[0])
+                    )
+                ]
+
+            analise_operacional = {
+                "tipo": "rebanho",
+                "resumo": {
+                    "animais": len(canonical),
+                    "com_peso_entrada": len(pesos_entrada),
+                    "peso_entrada_medio_kg": numero_json(media_decimal(pesos_entrada)),
+                    "com_peso_atual": len(pesos_atuais),
+                    "peso_atual_medio_kg": numero_json(media_decimal(pesos_atuais)),
+                    "peso_atual_total_informado_kg": numero_json(sum(pesos_atuais, Decimal("0"))),
+                    "com_gmd_informado": len(gmd_informados),
+                    "gmd_medio_informado_kg_dia": numero_json(media_decimal(gmd_informados)),
+                    "gmd_calculado": False,
+                },
+                "distribuicao": {
+                    "lote": distribuicao("lote"),
+                    "raca": distribuicao("raca"),
+                    "sexo": distribuicao("sexo"),
+                },
+                "criterio": "Médias calculadas somente sobre campos existentes; GMD não é inferido sem datas de pesagem.",
+            }
 
         centro_custo = "Não identificado"
         fonte_receita = "Não identificada"
         if tipo_final == "financeiro":
-            despesas_por_categoria = {}
-            receitas_por_categoria = {}
-            for row in canonical:
-                categoria = str(row.get("categoria") or "").strip()
-                valor = float(row.get("valor", 0) or 0)
-                if not categoria:
-                    continue
-                if row.get("tipo") == "despesa":
-                    despesas_por_categoria[categoria] = despesas_por_categoria.get(categoria, 0) + valor
-                elif row.get("tipo") == "receita":
-                    receitas_por_categoria[categoria] = receitas_por_categoria.get(categoria, 0) + valor
             if despesas_por_categoria:
                 centro_custo = max(despesas_por_categoria, key=despesas_por_categoria.get)
             if receitas_por_categoria:
@@ -1646,7 +1846,7 @@ async def importar_arquivo(
             if resultado_financeiro < 0:
                 risco = "Resultado negativo nos registros importados"
                 recomendacao = "Revisar despesas e confirmar a classificação dos lançamentos antes de tomar decisões."
-            elif total_receitas > 0 and (resultado_financeiro / total_receitas) < 0.10:
+            elif margem_decimal is not None and margem_decimal < Decimal("10.00"):
                 risco = "Margem inferior a 10% nos registros importados"
                 recomendacao = "Revisar a composição de receitas e custos; o cálculo considera somente os registros deste arquivo."
             else:
@@ -1696,7 +1896,10 @@ async def importar_arquivo(
                 "despesa_total": round(total_despesas, 2),
                 "lucro": round(resultado_financeiro, 2),
                 "roi": roi,
+                "margem": numero_json(margem_decimal),
+                "resultado_sobre_despesas_percentual": roi,
             },
+            "analise_operacional": analise_operacional,
             "risco": risco,
             "oportunidade": "Não calculada por este importador",
             "centro_custo": centro_custo,
