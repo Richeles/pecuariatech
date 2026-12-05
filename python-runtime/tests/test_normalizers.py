@@ -8,7 +8,7 @@ from decimal import Decimal
 # credentials, network request, query or write is created.
 supabase_stub = types.ModuleType("supabase_client")
 supabase_stub.supabase = None
-sys.modules.setdefault("supabase_client", supabase_stub)
+sys.modules["supabase_client"] = supabase_stub
 
 from main import UniversalImporter
 from core.omega.motors.type_inference import TypeInferenceMotor
