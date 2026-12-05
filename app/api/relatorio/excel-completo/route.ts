@@ -25,16 +25,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json().catch(() => null);
-
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return NextResponse.json(
-        { error: "Corpo da requisição inválido." },
-        { status: 400 }
-      );
-    }
-
-    const dados = (body as Record<string, any>).dados;
+    // Os dados do relatório são consultados no servidor; nenhum KPI enviado
+    // pelo navegador é aceito como fonte contábil.
     const userId = operationalAccess.userId;
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -60,11 +52,19 @@ export async function POST(req: NextRequest) {
     // ============================================================
 
     // Financeiro resumido
-    const { data: financeiro } = await supabase
+    const { data: financeiro, error: financeiroError } = await supabase
       .from("vw_financeiro_resumo")
       .select("*")
       .eq("user_id", userId)
       .maybeSingle();
+
+    if (financeiroError) {
+      console.error("[Relatório][Resumo Financeiro]", financeiroError);
+      return NextResponse.json(
+        { error: "Não foi possível consultar o resumo financeiro." },
+        { status: 500 }
+      );
+    }
 
     // Movimentações: mesma fonte unificada utilizada pelas APIs e dashboards.
     const { data: movimentacoes, error: movimentacoesError } = await supabase
@@ -101,17 +101,29 @@ export async function POST(req: NextRequest) {
       rebanho = data ?? [];
     }
 
-    // Vacinas
-    const { data: vacinas } = await supabase
-      .from("vacinas")
-      .select("*")
-      .eq("user_id", userId);
+    // Dados auxiliares do Rebanho só são incluídos quando o benefício está ativo.
+    let vacinas: any[] = [];
+    let silagem: any[] = [];
+    if (rebanhoAccess.allowed) {
+      const [vacinasResult, silagemResult] = await Promise.all([
+        supabase.from("vacinas").select("*").eq("user_id", userId),
+        supabase.from("silagem").select("*").eq("user_id", userId),
+      ]);
 
-    // Silagem
-    const { data: silagem } = await supabase
-      .from("silagem")
-      .select("*")
-      .eq("user_id", userId);
+      if (vacinasResult.error || silagemResult.error) {
+        console.error("[Relatório][Dados do Rebanho]", {
+          vacinas: vacinasResult.error,
+          silagem: silagemResult.error,
+        });
+        return NextResponse.json(
+          { error: "Não foi possível consultar os dados complementares do Rebanho." },
+          { status: 500 }
+        );
+      }
+
+      vacinas = vacinasResult.data ?? [];
+      silagem = silagemResult.data ?? [];
+    }
 
     // Contas
     const { data: contas } = await supabase
@@ -144,13 +156,13 @@ export async function POST(req: NextRequest) {
       ["Despesas", despesaReal],
       ["Resultado", resultadoReal],
       ["Margem", `${margemReal.toFixed(2)}%`],
-      ["ROI sobre despesas", `${roiReal.toFixed(2)}%`],
+      ["Resultado / Despesas", `${roiReal.toFixed(2)}%`],
       ["EBITDA", "N/D — cálculo contábil não disponível nesta fonte"],
       ["Score π", "N/D — não calculado pelo exportador"],
       ["Capital Score", "N/D — não calculado pelo exportador"],
       ["GMD", "Consultar aba Rebanho"],
       ["Lotação", "N/D — requer consolidação de Pastagem"],
-      ["Risco", resultadoReal < 0 ? "Resultado negativo" : "Sem alerta pelo saldo agregado"],
+      ["Leitura do saldo", resultadoReal < 0 ? "Resultado negativo no agregado" : "Resultado não negativo no agregado"],
       ["Exportação Rebanho", rebanhoAccess.allowed ? "Incluída" : "Não incluída: benefício Rebanho inativo"],
     ];
     const wsResumo = XLSX.utils.aoa_to_sheet(resumo);
@@ -162,11 +174,11 @@ export async function POST(req: NextRequest) {
       ["DESCRIÇÃO", "VALOR (R$)"],
       ["Receita Bruta", financeiro?.receita_bruta || 0],
       ["(-) Custos Operacionais", financeiro?.custo_operacional || 0],
-      ["(=) EBITDA", financeiro?.ebitda || 0],
-      ["(-) Depreciação", financeiro?.depreciacao || 0],
-      ["(=) EBIT", financeiro?.ebit || 0],
-      ["(-) Juros", financeiro?.juros || 0],
-      ["(=) Lucro Líquido", financeiro?.lucro_liquido || 0],
+      ["(=) EBITDA", "N/D — não disponível na view financeira atual"],
+      ["(-) Depreciação", "N/D"],
+      ["(=) EBIT", "N/D"],
+      ["(-) Juros", "N/D"],
+      ["(=) Resultado Líquido", financeiro?.lucro_liquido ?? financeiro?.lucro ?? 0],
     ];
     const wsDre = XLSX.utils.aoa_to_sheet(dre);
     wsDre["!cols"] = [{ wch: 35 }, { wch: 20 }];
