@@ -54,14 +54,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // O importador é acessado pela área Financeiro; benefício essencial transversal.
-    if (status.beneficios.financeiro !== true) {
-      return NextResponse.json(
-        { error: "Financeiro não disponível para este acesso." },
-        { status: 403 }
-      );
-    }
-
     // Segredo interno compartilhado somente entre Vercel e Motor π.
     // Fallback mantém compatibilidade com o segredo já usado pelo eixo ESR.
     const internalToken =
@@ -119,6 +111,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Tipo de importação inválido." },
         { status: 400 }
+      );
+    }
+
+    // Gate explícito por domínio. Em modo "auto", o Motor π identifica o módulo
+    // e o PersistenceMotor revalida o benefício antes de qualquer INSERT.
+    const beneficioPorTipo: Record<string, string> = {
+      financeiro: "financeiro",
+      rebanho: "rebanho",
+      pastagem: "pastagem",
+      engorda: "engorda_base",
+    };
+    const beneficioRequerido = beneficioPorTipo[tipo];
+
+    if (
+      beneficioRequerido &&
+      status.beneficios[beneficioRequerido as keyof typeof status.beneficios] !== true
+    ) {
+      return NextResponse.json(
+        { error: `O plano atual não inclui importação para o módulo ${tipo}.` },
+        { status: 403 }
       );
     }
 
