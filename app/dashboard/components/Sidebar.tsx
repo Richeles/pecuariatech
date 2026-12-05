@@ -63,9 +63,9 @@ export default function Sidebar({
   useEffect(() => {
     // O layout já validou o Admin Master no servidor.
     // Não consultar a API RTV para uma identidade administrativa.
-    if (initialIsAdmin) {
-      setIsAdmin(true);
-      setIsRtv(false);
+    if (initialIsAdmin || initialIsRtv) {
+      setIsAdmin(initialIsAdmin);
+      setIsRtv(initialIsRtv);
       return;
     }
 
@@ -123,7 +123,7 @@ export default function Sidebar({
     return () => {
       mounted = false;
     };
-  }, [initialIsAdmin]);
+  }, [initialIsAdmin, initialIsRtv]);
 
   useEffect(() => {
     setMobileOpen(false);
