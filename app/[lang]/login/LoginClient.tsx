@@ -35,6 +35,26 @@ function getSafeInternalNextUrl(value: string | null): string | null {
   }
 }
 
+function getSafeRtvNextUrl(
+  value: string | null,
+  locale: string
+): string | null {
+  const safeUrl = getSafeInternalNextUrl(value);
+  if (!safeUrl) return null;
+
+  try {
+    const target = new URL(safeUrl, window.location.origin);
+    const rtvRoot = `/${locale}/dashboard/rtv`;
+
+    return target.pathname === rtvRoot ||
+      target.pathname.startsWith(`${rtvRoot}/`)
+      ? safeUrl
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function LoginClient() {
   const router = useRouter();
 
@@ -230,72 +250,62 @@ export default function LoginClient() {
         status
       );
 
-      /* =========================================
-         RESPEITA NEXT URL
-      ========================================= */
-
+      // A identidade define quais destinos internos são permitidos.
+      // Admin Master tem precedência e não consulta o endpoint RTV.
       const safeNextUrl = getSafeInternalNextUrl(nextUrl);
 
-      if (safeNextUrl) {
-        console.log(
-          "[LOGIN_NEXT_URL]",
-          safeNextUrl
-        );
-
-        window.location.href = safeNextUrl;
-        return;
-      }
-
-      /* =========================================
-         USUÁRIO COM ASSINATURA ATIVA
-      ========================================= */
-
-// ESR_RTV_ROLE_CHECK
-      // Admin Master já foi reconhecido pelo status e não deve
-      // consultar o endpoint RTV nem gerar um 403 esperado.
-      // Colaborador RTV ativo continua independente da assinatura.
-      let rtvAuthorized = false;
-
-      if (status?.is_admin !== true) {
-        try {
-          const rtvResponse = await fetch("/api/rtv/me", {
-            method: "GET",
-            credentials: "include",
-            cache: "no-store",
-            headers: { Accept: "application/json" },
-          });
-
-          const rtvPayload = await rtvResponse.json().catch(() => null);
-
-          rtvAuthorized =
-            rtvResponse.ok && rtvPayload?.is_rtv === true;
-        } catch (rtvError) {
-          console.warn(
-            "[LOGIN][RTV] Não foi possível validar o vínculo.",
-            rtvError
-          );
+      if (status?.is_admin === true) {
+        if (safeNextUrl) {
+          window.location.href = safeNextUrl;
+          return;
         }
-      }
 
-      if (rtvAuthorized) {
-        window.location.href =
-          locale === "es"
-            ? "/es/dashboard/rtv"
-            : "/pt/dashboard/rtv";
-
-        return;
-      }
-      if (status?.ativo) {
         router.push(
           locale === "es"
             ? "/es/dashboard"
             : "/pt/dashboard"
         );
-      } else {
-        /* =======================================
-           USUÁRIO SEM ASSINATURA ATIVA
-        ======================================= */
+        router.refresh();
+        return;
+      }
 
+      // RTV é classificado antes de aceitar o destino solicitado.
+      // Um next operacional não pode retirar o colaborador do Dashboard RTV.
+      let rtvAuthorized = false;
+
+      try {
+        const rtvResponse = await fetch("/api/rtv/me", {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+
+        const rtvPayload = await rtvResponse.json().catch(() => null);
+
+        rtvAuthorized =
+          rtvResponse.ok && rtvPayload?.is_rtv === true;
+      } catch (rtvError) {
+        console.warn(
+          "[LOGIN][RTV] Não foi possível validar o vínculo.",
+          rtvError
+        );
+      }
+
+      if (rtvAuthorized) {
+        const rtvNextUrl = getSafeRtvNextUrl(nextUrl, locale);
+
+        window.location.href =
+          rtvNextUrl ||
+          (locale === "es"
+            ? "/es/dashboard/rtv"
+            : "/pt/dashboard/rtv");
+
+        return;
+      }
+
+      // Produtor sem plano ativo precisa primeiro regularizar o plano.
+      if (!status?.ativo) {
         console.warn(
           "[LOGIN] Usuário sem assinatura ativa"
         );
@@ -305,8 +315,24 @@ export default function LoginClient() {
             ? "/es/planos"
             : "/pt/planos"
         );
+        router.refresh();
+        return;
       }
 
+      if (safeNextUrl) {
+        console.log(
+          "[LOGIN_NEXT_URL]",
+          safeNextUrl
+        );
+        window.location.href = safeNextUrl;
+        return;
+      }
+
+      router.push(
+        locale === "es"
+          ? "/es/dashboard"
+          : "/pt/dashboard"
+      );
       router.refresh();
     } catch (err) {
       console.error(
