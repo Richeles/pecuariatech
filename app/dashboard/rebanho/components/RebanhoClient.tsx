@@ -256,9 +256,6 @@ export default function RebanhoClient() {
           </div>
         </div>
 
-        {/* IMPORTAÇÃO DIRETA PARA A API OFICIAL DO REBANHO */}
-        <UploadPlanilha tipo="rebanho" />
-
         {/* IMPORTAÇÃO DIRETA PARA O MOTOR π E A FONTE OFICIAL ANIMAIS */}
         <UploadPlanilha tipo="rebanho" />
 
