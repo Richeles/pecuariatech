@@ -1,21 +1,59 @@
 // app/api/relatorio/excel-completo/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import * as XLSX from "xlsx";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { user_id, dados } = body;
+    const operationalAccess = await requireNonRtvOperationalAccess();
 
-    if (!user_id) {
-      return NextResponse.json({ error: "user_id é obrigatório" }, { status: 400 });
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { error: operationalAccess.reason },
+        { status: operationalAccess.status }
+      );
     }
 
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
+    const benefitAccess = await requireBenefitSSR("financeiro_profissional", req);
+
+    if (!benefitAccess.allowed) {
+      return NextResponse.json(
+        { error: benefitAccess.reason },
+        { status: benefitAccess.httpStatus }
+      );
+    }
+
+    const body = await req.json().catch(() => null);
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { error: "Corpo da requisição inválido." },
+        { status: 400 }
+      );
+    }
+
+    const dados = (body as Record<string, any>).dados;
+    const userId = operationalAccess.userId;
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    if (!supabaseUrl || !serviceRoleKey) {
+      return NextResponse.json(
+        { error: "Serviço de exportação indisponível." },
+        { status: 503 }
+      );
+    }
+
+    const supabase = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
 
     // ============================================================
     // BUSCAR DADOS REAIS (ou usar os recebidos)
@@ -25,39 +63,39 @@ export async function POST(req: NextRequest) {
     const { data: financeiro } = await supabase
       .from("vw_financeiro_resumo")
       .select("*")
-      .eq("user_id", user_id)
+      .eq("user_id", userId)
       .maybeSingle();
 
     // Movimentações
     const { data: movimentacoes } = await supabase
       .from("movimentacoes")
       .select("*")
-      .eq("user_id", user_id)
+      .eq("user_id", userId)
       .order("data_lancamento", { ascending: true });
 
     // Rebanho
     const { data: rebanho } = await supabase
       .from("rebanho")
       .select("*")
-      .eq("user_id", user_id);
+      .eq("user_id", userId);
 
     // Vacinas
     const { data: vacinas } = await supabase
       .from("vacinas")
       .select("*")
-      .eq("user_id", user_id);
+      .eq("user_id", userId);
 
     // Silagem
     const { data: silagem } = await supabase
       .from("silagem")
       .select("*")
-      .eq("user_id", user_id);
+      .eq("user_id", userId);
 
     // Contas
     const { data: contas } = await supabase
       .from("contas")
       .select("*")
-      .eq("user_id", user_id)
+      .eq("user_id", userId)
       .order("vencimento", { ascending: true });
 
     // ============================================================

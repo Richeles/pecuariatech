@@ -1,534 +1,406 @@
 // =========================================================
-// PecuariaTech
-// API — Assinatura Status
-// Next.js 16
-// Equação Y + Regra Z + Triângulo 360
+// PECUARIATECH — STATUS CANÔNICO DE ACESSO
+// ESR + Triângulo Espelhado 360°
+// Fonte de identidade: Supabase Auth
+// Fontes de entitlement: assinaturas, concessões e trial
+// Leitura privilegiada somente no servidor, sempre filtrada por auth.uid().
 // =========================================================
 
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { createClient } from "@supabase/supabase-js";
 
-import {
-  createServerClient,
-} from "@supabase/ssr";
+import { createSupabaseServer } from "@/app/lib/supabase-server";
+import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
-export const dynamic =
-  "force-dynamic";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-/* =========================================================
-   BENEFÍCIOS
-========================================================= */
+type FonteEntitlement = "assinatura" | "concessao_gratuita" | "trial";
 
-function getBeneficios(
-  nivel: number
-) {
+type Entitlement = {
+  plano: string;
+  origem: FonteEntitlement;
+  expires_at: string | null;
+  desconto_percentual: number;
+};
 
-  // =====================================================
-  // MASTER
-  // =====================================================
+type PlanoCatalogo = {
+  codigo: string;
+  nivel_ordem: number;
+};
 
+const CACHE_HEADERS = {
+  "Cache-Control": "private, no-store, no-cache, must-revalidate",
+};
+
+const ALIASES: Record<string, string> = {
+  pro: "profissional",
+  enterprise: "empresarial",
+  dominus: "premium_dominus",
+};
+
+function normalizarPlano(valor: unknown): string {
+  const codigo = String(valor ?? "").trim().toLowerCase();
+  return ALIASES[codigo] ?? codigo;
+}
+
+function dataLocalBrasil(): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Campo_Grande",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function diasRestantes(expiracao: string | null): number {
+  if (!expiracao) return 0;
+
+  const agora = Date.now();
+  const dataFim = /^\d{4}-\d{2}-\d{2}$/.test(expiracao)
+    ? new Date(`${expiracao}T23:59:59.999-04:00`).getTime()
+    : new Date(expiracao).getTime();
+
+  if (!Number.isFinite(dataFim) || dataFim <= agora) return 0;
+
+  return Math.ceil((dataFim - agora) / (1000 * 60 * 60 * 24));
+}
+
+function beneficiosDoNivel(nivel: number) {
   if (nivel >= 999) {
-
     return {
-
       all: true,
-
-      // CORE
       rebanho: true,
       pastagem: true,
       financeiro: true,
-
-      // PREMIUM
+      financeiro_profissional: true,
+      financeiro_ultra: true,
       cfo: true,
       cfo_ultra: true,
-
-      // IA
       motor_pi: true,
-
-      // ULTRA
+      engorda_base: true,
       engorda_ultra: true,
-
-      // ENTERPRISE
       multiusuario: true,
       esg: true,
     };
   }
 
-  // =====================================================
-  // PLANOS NORMAIS
-  // =====================================================
-
   return {
-
-    // CORE
+    all: false,
     rebanho: true,
     pastagem: true,
-
-    // FINANCEIRO
-    financeiro:
-      nivel >= 2,
-
-    // PREMIUM
-    cfo:
-      nivel >= 3,
-
-    cfo_ultra:
-      nivel >= 3,
-
-    motor_pi:
-      nivel >= 3,
-
-    // ULTRA
-    engorda_ultra:
-      nivel >= 3,
-
-    // ENTERPRISE
-    multiusuario:
-      nivel >= 4,
-
-    esg:
-      nivel >= 3,
+    engorda_base: nivel >= 2,
+    // Financeiro essencial integra todos os planos ativos.
+    // Profundidade profissional e ultra permanece diferenciada por nível.
+    financeiro: nivel >= 1,
+    financeiro_profissional: nivel >= 2,
+    financeiro_ultra: nivel >= 3,
+    cfo: nivel >= 3,
+    cfo_ultra: nivel >= 3,
+    motor_pi: nivel >= 3,
+    engorda_ultra: nivel >= 3,
+    multiusuario: nivel >= 4,
+    esg: nivel >= 3,
   };
 }
 
-/* =========================================================
-   GET
-========================================================= */
+function respostaInativa(reason: string, status = 200) {
+  return NextResponse.json(
+    {
+      ativo: false,
+      plano: "starter",
+      nivel: 0,
+      expires_at: null,
+      dias_restantes: 0,
+      beneficios: {
+        all: false,
+        rebanho: false,
+        pastagem: false,
+        financeiro: false,
+        financeiro_profissional: false,
+        financeiro_ultra: false,
+        cfo: false,
+        cfo_ultra: false,
+        motor_pi: false,
+        engorda_base: false,
+        engorda_ultra: false,
+        multiusuario: false,
+        esg: false,
+      },
+      is_admin: false,
+      assinatura_paga_ativa: false,
+      origem: null,
+      desconto_percentual: 0,
+      reason,
+    },
+    { status, headers: CACHE_HEADERS }
+  );
+}
+
+function respostaAtiva(
+  plano: string,
+  nivel: number,
+  entitlement: Entitlement,
+  assinaturaPagaAtiva: boolean
+) {
+  return NextResponse.json(
+    {
+      ativo: true,
+      plano,
+      nivel,
+      beneficios: beneficiosDoNivel(nivel),
+      is_admin: false,
+      assinatura_paga_ativa: assinaturaPagaAtiva,
+      expires_at: entitlement.expires_at,
+      dias_restantes: diasRestantes(entitlement.expires_at),
+      origem: entitlement.origem,
+      desconto_percentual: entitlement.desconto_percentual,
+      reason: entitlement.origem,
+    },
+    { status: 200, headers: CACHE_HEADERS }
+  );
+}
+
+function respostaMaster() {
+  return NextResponse.json(
+    {
+      ativo: true,
+      plano: "master",
+      nivel: 999,
+      beneficios: beneficiosDoNivel(999),
+      is_admin: true,
+      assinatura_paga_ativa: false,
+      expires_at: null,
+      dias_restantes: 365,
+      origem: "admin_master",
+      desconto_percentual: 0,
+      reason: "admin_override",
+    },
+    { status: 200, headers: CACHE_HEADERS }
+  );
+}
+
+function criarClienteLeituraPrivilegiada() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !serviceRoleKey) return null;
+
+  return createClient(url, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
 
 export async function GET() {
-
   try {
-
-    console.log(
-      "🔥 /api/assinaturas/status"
-    );
-
-    // =====================================================
-    // COOKIES SSR
-    // =====================================================
-
-    const cookieStore =
-      await cookies();
-
-    // =====================================================
-    // SUPABASE SSR
-    // =====================================================
-
-    const supabase =
-      createServerClient(
-
-        process.env
-          .NEXT_PUBLIC_SUPABASE_URL!,
-
-        process.env
-          .NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-
-        {
-          cookies: {
-
-            getAll() {
-
-              return cookieStore
-                .getAll()
-                .map((cookie) => ({
-
-                  name:
-                    cookie.name,
-
-                  value:
-                    cookie.value,
-                }));
-            },
-
-            setAll(
-              cookiesToSet
-            ) {
-
-              cookiesToSet.forEach(
-
-                ({
-                  name,
-                  value,
-                  options,
-                }) => {
-
-                  try {
-
-                    cookieStore.set(
-                      name,
-                      value,
-                      options
-                    );
-
-                  } catch {}
-                }
-              );
-            },
-          },
-        }
-      );
-
-    // =====================================================
-    // USER
-    // =====================================================
-
+    // Z: a sessão é sempre validada antes de qualquer consulta privilegiada.
+    const authClient = await createSupabaseServer();
     const {
-
       data: { user },
+      error: authError,
+    } = await authClient.auth.getUser();
 
-      error: userError,
-
-    } =
-      await supabase.auth
-        .getUser();
-
-    console.log(
-      "👤 USER:",
-      user?.email
-    );
-
-    // =====================================================
-    // USER ERROR
-    // =====================================================
-
-    if (userError) {
-
-      console.error(
-        "❌ USER ERROR:",
-        userError
-      );
-
-      return NextResponse.json({
-
-        ativo: false,
-
-        reason:
-          "user_error",
+    if (authError) {
+      console.error("[PLAN_STATUS][AUTH]", {
+        code: authError.code,
+        status: authError.status,
       });
+      return respostaInativa("user_error", 401);
     }
 
-    // =====================================================
-    // SEM SESSÃO
-    // =====================================================
+    if (!user) return respostaInativa("no_session", 401);
 
-    if (!user) {
+    // Admin Master é reconhecido exclusivamente pela autorização server-side
+    // baseada em admin_users; e-mail isolado não concede privilégios.
 
-      return NextResponse.json({
+    const adminAuthorization = await requireAdminMaster();
 
-        ativo: false,
+    if (adminAuthorization.authorized) return respostaMaster();
 
-        reason:
-          "no_session",
-      });
+    if (adminAuthorization.status === 401) {
+      return respostaInativa("no_session", 401);
     }
 
-    // =====================================================
-    // MASTER EMAIL
-    // =====================================================
-
-    if (
-      user.email ===
-      "pecuariatech2026@gmail.com"
-    ) {
-
-      console.log(
-        "🟢 MASTER EMAIL"
-      );
-
-      return NextResponse.json({
-
-        ativo: true,
-
-        plano: "master",
-
-        nivel: 999,
-
-        beneficios:
-          getBeneficios(999),
-
-        is_admin: true,
-
-        expires_at: null,
-
-        dias_restantes: 365, // dias restantes para admin (valor simbólico)
-
-        reason:
-          "admin_email_override",
-      });
+    if (adminAuthorization.status === 500) {
+      console.error("[PLAN_STATUS][ADMIN]", "admin_authorization_unavailable");
+      return respostaInativa("admin_authorization_unavailable", 503);
     }
 
-    // =====================================================
-    // ADMIN USERS
-    // =====================================================
+    const service = criarClienteLeituraPrivilegiada();
 
-    const {
-
-      data: admin,
-
-      error: adminError,
-
-    } =
-      await supabase
-        .from("admin_users")
-        .select(`
-          user_id,
-          role,
-          ativo,
-          is_active
-        `)
-        .eq(
-          "user_id",
-          user.id
-        )
-        .eq(
-          "role",
-          "master"
-        )
-        .or(
-          "ativo.eq.true,is_active.eq.true"
-        )
-        .maybeSingle();
-
-    if (adminError) {
-
-      console.error(
-        "❌ ADMIN ERROR:",
-        adminError
-      );
+    if (!service) {
+      console.error("[PLAN_STATUS]", "supabase_server_config_missing");
+      return respostaInativa("supabase_server_config_missing", 503);
     }
 
-    // =====================================================
-    // MASTER OVERRIDE
-    // =====================================================
+    const agora = new Date().toISOString();
+    const hoje = dataLocalBrasil();
 
-    if (admin) {
-
-      console.log(
-        "🟢 ADMIN OVERRIDE"
-      );
-
-      return NextResponse.json({
-
-        ativo: true,
-
-        plano: "master",
-
-        nivel: 999,
-
-        beneficios:
-          getBeneficios(999),
-
-        is_admin: true,
-
-        expires_at: null,
-
-        dias_restantes: 365,
-
-        reason:
-          "admin_override",
-      });
-    }
-
-    // =====================================================
-    // ASSINATURA
-    // =====================================================
-
-    const {
-
-      data: assinatura,
-
-      error,
-
-    } =
-      await supabase
-        .from("assinaturas")
-        .select(`
-          plano,
-          nivel,
-          status,
-          expires_at,
-          atualizado_em
-        `)
-        .eq(
-          "user_id",
-          user.id
-        )
-        .order(
-          "atualizado_em",
-          {
-            ascending: false,
-          }
-        )
+    // Y: essas tabelas não possuem políticas SELECT para authenticated.
+    // A Service Role fica exclusivamente no servidor e cada leitura é
+    // limitada ao user.id que acabou de ser validado pelo Supabase Auth.
+    const [concessaoResult, assinaturaResult, trialResult] = await Promise.all([
+      service
+        .from("promocoes_concessoes")
+        .select("plano,desconto,data_inicio,data_fim,ativo")
+        .eq("user_id", user.id)
+        .eq("ativo", true)
+        .lte("data_inicio", agora)
+        .gt("data_fim", agora)
+        .order("data_fim", { ascending: false })
         .limit(1)
-        .maybeSingle();
+        .maybeSingle(),
 
-    console.log(
-      "📦 ASSINATURA:",
-      assinatura
+      service
+        .from("assinaturas")
+        .select("plano,status,data_inicio,data_fim,atualizado_em")
+        .eq("user_id", user.id)
+        .in("status", ["ativo", "ativa"])
+        .lte("data_inicio", hoje)
+        .gte("data_fim", hoje)
+        .order("atualizado_em", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+
+      service
+        .from("assinaturas_trial")
+        .select("started_at,expires_at,status")
+        .eq("user_id", user.id)
+        .eq("status", "ativo")
+        .lte("started_at", agora)
+        .gt("expires_at", agora)
+        .order("expires_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+
+    const sourceError =
+      concessaoResult.error ??
+      assinaturaResult.error ??
+      trialResult.error;
+
+    if (sourceError) {
+      console.error("[PLAN_STATUS][SOURCES]", {
+        code: sourceError.code,
+        message: sourceError.message,
+      });
+      return respostaInativa("subscription_source_unavailable", 503);
+    }
+
+    const entitlements: Entitlement[] = [];
+
+    if (concessaoResult.data) {
+      entitlements.push({
+        plano: normalizarPlano(concessaoResult.data.plano),
+        origem: "concessao_gratuita",
+        expires_at: concessaoResult.data.data_fim,
+        desconto_percentual: Number(concessaoResult.data.desconto) || 100,
+      });
+    }
+
+    if (assinaturaResult.data) {
+      entitlements.push({
+        plano: normalizarPlano(assinaturaResult.data.plano),
+        origem: "assinatura",
+        expires_at: assinaturaResult.data.data_fim,
+        desconto_percentual: 0,
+      });
+    }
+
+    // O schema atual do trial não armazena plano. Até existir um plano
+    // escolhido no registro, o trial concede somente o nível Básico.
+    if (trialResult.data) {
+      entitlements.push({
+        plano: "basico",
+        origem: "trial",
+        expires_at: trialResult.data.expires_at,
+        desconto_percentual: 100,
+      });
+    }
+
+    if (entitlements.length === 0) {
+      return respostaInativa("no_active_entitlement");
+    }
+
+    const planCodes = Array.from(
+      new Set(entitlements.map((item) => item.plano))
     );
 
-    // =====================================================
-    // ERRO
-    // =====================================================
+    const { data: catalogo, error: catalogError } = await service
+      .from("planos")
+      .select("codigo,nivel_ordem,ativo")
+      .in("codigo", planCodes)
+      .eq("ativo", true);
 
-    if (error) {
-
-      console.error(
-        "❌ ASSINATURA ERROR:",
-        error
-      );
-
-      return NextResponse.json({
-
-        ativo: false,
-
-        reason:
-          "internal_error",
-      });
+    if (catalogError) {
+      console.error("[PLAN_STATUS][CATALOG]", catalogError.code);
+      return respostaInativa("plan_catalog_unavailable", 503);
     }
 
-    // =====================================================
-    // SEM ASSINATURA
-    // =====================================================
+    const levels = new Map<string, number>();
 
-    const isAtiva =
-
-      assinatura?.status ===
-        "ativa"
-
-      ||
-
-      assinatura?.status ===
-        "ativo";
-
-    if (
-      !assinatura
-      ||
-      !isAtiva
-    ) {
-
-      return NextResponse.json({
-
-        ativo: false,
-
-        reason:
-          "no_subscription",
-
-        plano: "starter",      // fallback para quem não tem assinatura
-        dias_restantes: 0,
-      });
+    for (const item of (catalogo ?? []) as PlanoCatalogo[]) {
+      levels.set(item.codigo, Number(item.nivel_ordem));
     }
 
-    // =====================================================
-    // NÍVEL CANÔNICO
-    // =====================================================
+    const validEntitlements = entitlements
+      .map((item) => ({
+        ...item,
+        nivel: levels.get(item.plano) ?? 0,
+      }))
+      .filter((item) => item.nivel > 0);
 
-    let nivel = 1;
-
-    const plano =
-      String(
-        assinatura.plano || ""
-      ).toLowerCase();
-
-    switch (plano) {
-
-      case "basico":
-
-        nivel = 1;
-        break;
-
-      case "pro":
-
-      case "profissional":
-
-        nivel = 2;
-        break;
-
-      case "ultra":
-
-        nivel = 3;
-        break;
-
-      case "enterprise":
-
-      case "empresarial":
-
-      case "premium_dominus":
-
-        nivel = 4;
-        break;
-
-      case "master":
-
-        nivel = 999;
-        break;
-
-      default:
-
-        nivel = 1;
+    if (validEntitlements.length !== entitlements.length) {
+      console.error("[PLAN_STATUS][CATALOG]", "active_plan_missing_from_catalog");
+      return respostaInativa("plan_catalog_entry_missing", 503);
     }
 
-    // =====================================================
-    // BENEFÍCIOS
-    // =====================================================
+    // Não reduz um plano pago quando existe uma concessão simultânea
+    // de nível inferior. Uma concessão de nível superior, aprovada pelo
+    // Admin Master, libera o nível concedido enquanto estiver vigente.
+    validEntitlements.sort((a, b) => {
+      if (b.nivel !== a.nivel) return b.nivel - a.nivel;
 
-    const beneficios =
-      getBeneficios(
-        nivel
-      );
+      const expiryA = a.expires_at
+        ? new Date(a.expires_at).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      const expiryB = b.expires_at
+        ? new Date(b.expires_at).getTime()
+        : Number.MAX_SAFE_INTEGER;
 
-    // =====================================================
-    // DIAS RESTANTES
-    // =====================================================
+      if (expiryB !== expiryA) return expiryB - expiryA;
 
-    let diasRestantes = 0;
-    if (assinatura.expires_at) {
-      const hoje = new Date();
-      const expiresAt = new Date(assinatura.expires_at);
-      if (expiresAt > hoje) {
-        diasRestantes = Math.max(0, Math.ceil((expiresAt.getTime() - hoje.getTime()) / (1000 * 60 * 60 * 24)));
-      }
-    }
+      const priority = {
+        assinatura: 0,
+        concessao_gratuita: 1,
+        trial: 2,
+      } satisfies Record<FonteEntitlement, number>;
 
-    // =====================================================
-    // RESPONSE
-    // =====================================================
-
-    return NextResponse.json({
-
-      ativo: true,
-
-      plano:
-        assinatura.plano,
-
-      nivel,
-
-      beneficios,
-
-      is_admin: false,
-
-      expires_at:
-        assinatura.expires_at
-        ?? null,
-
-      dias_restantes: diasRestantes,
-
-      reason: "ok",
+      return priority[a.origem] - priority[b.origem];
     });
 
-  } catch (err) {
+    const selected = validEntitlements[0];
 
+    return respostaAtiva(
+      selected.plano,
+      selected.nivel,
+      selected,
+      entitlements.some((item) => item.origem === "assinatura")
+    );
+  } catch (error) {
     console.error(
-      "💥 ERRO CRÍTICO:",
-      err
+      "[PLAN_STATUS][UNHANDLED]",
+      error instanceof Error ? error.message : "unknown_error"
     );
-
-    return NextResponse.json({
-
-      ativo: false,
-
-      reason:
-        "internal_error",
-    });
+    return respostaInativa("subscription_status_unavailable", 503);
   }
 }

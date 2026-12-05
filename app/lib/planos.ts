@@ -24,6 +24,7 @@ export function getModulesForPlan(plano?: string | null): string[] {
     case "empresarial":
       return [...base, "/engorda", "/cfo", "/planilha-operacional", "/linha-do-tempo", "/equipes", "/multi"];
     case "dominus":
+    case "premium_dominus":
       return [
         ...base,
         "/engorda",

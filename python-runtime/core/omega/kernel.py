@@ -103,6 +103,14 @@ class OmegaKernel:
             source="kernel",
         )
 
+        beneficios = kwargs.get("beneficios")
+        if isinstance(beneficios, dict):
+            self.center.publish(
+                "beneficios",
+                beneficios,
+                source="kernel",
+            )
+
         # =================================================
         # Ω ORIGINAL — Runtime
         # =================================================
