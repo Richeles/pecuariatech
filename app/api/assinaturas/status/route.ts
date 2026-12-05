@@ -219,10 +219,8 @@ export async function GET() {
 
     if (!user) return respostaInativa("no_session", 401);
 
-    // Preserva o override master legado e a fonte administrativa central.
-    if (user.email?.toLowerCase() === "pecuariatech2026@gmail.com") {
-      return respostaMaster();
-    }
+    // Admin Master é reconhecido exclusivamente pela autorização server-side
+    // baseada em admin_users; e-mail isolado não concede privilégios.
 
     const adminAuthorization = await requireAdminMaster();
 
@@ -382,8 +380,8 @@ export async function GET() {
       if (expiryB !== expiryA) return expiryB - expiryA;
 
       const priority = {
-        concessao_gratuita: 0,
-        assinatura: 1,
+        assinatura: 0,
+        concessao_gratuita: 1,
         trial: 2,
       } satisfies Record<FonteEntitlement, number>;
 
