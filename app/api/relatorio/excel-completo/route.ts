@@ -23,34 +23,6 @@ async function fetchAllPages<T>(
   return { data: allRows, error: null };
 }
 
-async function fetchOwnedAnimalHistory(
-  supabase: any,
-  table: "animal_alimentacao" | "animal_tratamentos",
-  animalIds: string[],
-  dateColumn: "data_inicio" | "data_aplicacao"
-): Promise<{ data: any[]; error: any }> {
-  const allRows: any[] = [];
-  const idBatchSize = 100;
-
-  for (let offset = 0; offset < animalIds.length; offset += idBatchSize) {
-    const ids = animalIds.slice(offset, offset + idBatchSize);
-    const result = await fetchAllPages<any>((from, to) =>
-      supabase
-        .from(table)
-        .select("*")
-        .in("animal_id", ids)
-        .order(dateColumn, { ascending: true })
-        .order("id", { ascending: true })
-        .range(from, to)
-    );
-
-    if (result.error) return { data: allRows, error: result.error };
-    allRows.push(...result.data);
-  }
-
-  return { data: allRows, error: null };
-}
-
 export async function POST(req: NextRequest) {
   try {
     const operationalAccess = await requireNonRtvOperationalAccess();
@@ -164,30 +136,8 @@ export async function POST(req: NextRequest) {
       rebanho = animalsResult.data;
     }
 
-    // Histórico filho é consultado somente pelos IDs dos animais do produtor autenticado.
-    let alimentacaoAnimal: any[] = [];
-    let tratamentosAnimal: any[] = [];
-    if (rebanhoAccess.allowed && rebanho.length > 0) {
-      const animalIds = rebanho.map((animal: any) => animal.id).filter(Boolean);
-      const [alimentacaoResult, tratamentosResult] = await Promise.all([
-        fetchOwnedAnimalHistory(supabase, "animal_alimentacao", animalIds, "data_inicio"),
-        fetchOwnedAnimalHistory(supabase, "animal_tratamentos", animalIds, "data_aplicacao"),
-      ]);
-
-      if (alimentacaoResult.error || tratamentosResult.error) {
-        console.error("[Relatório][Histórico do Rebanho]", {
-          alimentacao: alimentacaoResult.error,
-          tratamentos: tratamentosResult.error,
-        });
-        return NextResponse.json(
-          { error: "Não foi possível consultar o histórico dos animais." },
-          { status: 500 }
-        );
-      }
-
-      alimentacaoAnimal = alimentacaoResult.data;
-      tratamentosAnimal = tratamentosResult.data;
-    }
+    // Dados complementares sem user_id/FK não são exportados até existir
+    // contrato explícito de ownership nas APIs que os gravam.
 
     // A tabela oficial animais já contém data_vacina.
     // O schema público atual não possui relações vacinas/silagem;
@@ -337,50 +287,6 @@ export async function POST(req: NextRequest) {
         { wch: 19 }, { wch: 19 }, { wch: 16 }, { wch: 15 }, { wch: 20 },
       ];
       XLSX.utils.book_append_sheet(workbook, wsReb, "Rebanho");
-    }
-
-    // ABA – Alimentação dos animais: acessada somente pelos animal_id já autorizados.
-    if (alimentacaoAnimal.length > 0) {
-      const brincoPorAnimal = new Map<string, string>(
-        rebanho.map((animal: any) => [
-          String(animal.id),
-          String(animal.brinco || "—"),
-        ] as [string, string])
-      );
-      const rows = [
-        ["BRINCO", "TIPO DE ALIMENTAÇÃO", "DESCRIÇÃO", "DATA INÍCIO", "DATA FIM"],
-        ...alimentacaoAnimal.map((item: any) => [
-          brincoPorAnimal.get(String(item.animal_id)) || "—",
-          item.tipo_alimentacao || "—",
-          item.descricao || "—",
-          item.data_inicio ? new Date(`${item.data_inicio}T00:00:00`).toLocaleDateString("pt-BR") : "—",
-          item.data_fim ? new Date(`${item.data_fim}T00:00:00`).toLocaleDateString("pt-BR") : "—",
-        ]),
-      ];
-      const wsAlimentacao = XLSX.utils.aoa_to_sheet(rows);
-      wsAlimentacao["!cols"] = [
-        { wch: 16 }, { wch: 24 }, { wch: 42 }, { wch: 16 }, { wch: 16 },
-      ];
-      XLSX.utils.book_append_sheet(workbook, wsAlimentacao, "Alimentação");
-    }
-
-    // ABA – Tratamentos e vacinas registrados no histórico oficial do animal.
-    if (tratamentosAnimal.length > 0) {
-      const brincoPorAnimal = new Map(
-        rebanho.map((animal: any) => [String(animal.id), animal.brinco || "—"])
-      );
-      const rows = [
-        ["BRINCO", "TIPO", "DESCRIÇÃO", "DATA DE APLICAÇÃO"],
-        ...tratamentosAnimal.map((item: any) => [
-          brincoPorAnimal.get(String(item.animal_id)) || "—",
-          item.tipo || "—",
-          item.descricao || "—",
-          item.data_aplicacao ? new Date(`${item.data_aplicacao}T00:00:00`).toLocaleDateString("pt-BR") : "—",
-        ]),
-      ];
-      const wsTratamentos = XLSX.utils.aoa_to_sheet(rows);
-      wsTratamentos["!cols"] = [{ wch: 16 }, { wch: 20 }, { wch: 42 }, { wch: 20 }];
-      XLSX.utils.book_append_sheet(workbook, wsTratamentos, "Tratamentos");
     }
 
     const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
