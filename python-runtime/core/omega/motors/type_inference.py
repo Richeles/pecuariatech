@@ -83,6 +83,7 @@ class TypeInferenceMotor:
         financeiro_data = {"data", "datalancamento", "datamovimento", "date", "datacontabil"}
         financeiro_valor = {"valor", "valortotal", "total", "amount", "montante"}
         financeiro_historico = {"descricao", "historico", "lancamento", "description", "memo"}
+        financeiro_tipo = {"tipo", "natureza", "movimento", "tipomovimento", "operacao"}
         financeiro_debito_credito = {"debito", "credito", "entrada", "saida"}
 
         for colunas in cabecalhos:
@@ -102,7 +103,7 @@ class TypeInferenceMotor:
             tem_historico = bool(financeiro_historico & colunas)
             tem_debito_credito = bool(financeiro_debito_credito & colunas)
 
-            if tem_data and tem_valor and (tem_historico or tem_debito_credito):
+            if tem_data and tem_valor and (tem_historico or tem_debito_credito or bool(financeiro_tipo & colunas)):
                 return "financeiro"
 
         if formato in ("pdf", "text") and cls._inferir_financeiro_por_texto(dados_brutos):
