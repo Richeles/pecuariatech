@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     // Z: identidade e classificação RTV vêm do servidor, nunca do FormData.
     const operationalAccess = await requireNonRtvOperationalAccess();
 
-    if (!operationalAccess.allowed) {
+    if (operationalAccess.allowed === false) {
       return NextResponse.json(
         { error: operationalAccess.reason },
         { status: operationalAccess.status }
