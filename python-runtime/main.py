@@ -779,141 +779,157 @@ class UniversalImporter:
             "erros": erros
         }
 
-    # --- REBANHO (com logs detalhados e separador detectado) ---
+    # --- REBANHO: normalização tabular com valores/datas brasileiros ---
     @staticmethod
-    def normalizar_rebanho(dados_brutos, formato: str) -> list:
+    def _numero_operacional(valor):
+        if valor is None or str(valor).strip() == "":
+            return None
+        parsed = UniversalImporter._valor_financeiro(valor)
+        return float(parsed) if parsed is not None else None
+
+    @staticmethod
+    def normalizar_rebanho(dados_brutos, formato: str) -> tuple:
         resultados = []
+        avisos = []
+        linhas_brutas = []
+
         if formato == "csv" and isinstance(dados_brutos, dict):
-            linhas = dados_brutos.get('linhas', [])
-            separador = dados_brutos.get('separador', ',')
-            logger.info(f"[Rebanho] CSV recebido: {len(linhas)} linhas, separador='{separador}'")
+            linhas = dados_brutos.get("linhas", [])
+            separador = dados_brutos.get("separador", ",")
             if not linhas:
-                logger.warning("[Rebanho] CSV vazio")
-                return []
+                return [], ["CSV do Rebanho sem cabeçalho ou linhas."]
             try:
-                for i, linha in enumerate(linhas[:3]):
-                    logger.info(f"[Rebanho] Linha {i}: {linha}")
                 reader = csv.reader(linhas, delimiter=separador)
-                cabecalho = [c.strip().lower() for c in next(reader)]
-                logger.info(f"[Rebanho] Cabeçalho: {cabecalho}")
-                for idx, row in enumerate(reader):
-                    if len(row) < len(cabecalho):
-                        logger.warning(f"[Rebanho] Linha {idx} ignorada (colunas insuficientes): {row}")
-                        continue
-                    try:
-                        brinco = row[cabecalho.index("brinco")].strip() if "brinco" in cabecalho else ""
-                        peso_entrada = float(row[cabecalho.index("peso_entrada")].strip() or 0) if "peso_entrada" in cabecalho else 0
-                        if brinco and peso_entrada > 0:
-                            resultados.append({
-                                "brinco": brinco,
-                                "lote": row[cabecalho.index("lote")].strip() if "lote" in cabecalho else "",
-                                "sexo": row[cabecalho.index("sexo")].strip() if "sexo" in cabecalho else "",
-                                "raca": row[cabecalho.index("raca")].strip() if "raca" in cabecalho else "",
-                                "peso_entrada": peso_entrada,
-                                "peso_atual": float(row[cabecalho.index("peso_atual")].strip() or 0) if "peso_atual" in cabecalho else 0,
-                                "gmd": float(row[cabecalho.index("gmd")].strip() or 0) if "gmd" in cabecalho else 0,
-                                "data_vacina": (row[cabecalho.index("data_vacina")].strip() or None) if "data_vacina" in cabecalho else None,
-                                "piquete_atual": row[cabecalho.index("piquete_atual")].strip() if "piquete_atual" in cabecalho else ""
-                            })
-                        else:
-                            logger.debug(f"[Rebanho] Linha {idx} ignorada (brinco ou peso inválido): {row}")
-                    except ValueError as ve:
-                        logger.warning(f"[Rebanho] Linha {idx} valor inválido: {row} | Erro: {ve}")
-                    except Exception as e:
-                        logger.exception(f"[Rebanho] Linha {idx} erro: {row} | Erro: {e}")
-                logger.info(f"[Rebanho] Extraídos {len(resultados)} animais válidos")
-            except Exception as e:
-                logger.exception(f"[Rebanho] Erro ao processar CSV: {e}")
+                cabecalho = [str(c or "").strip() for c in next(reader)]
+                linhas_brutas = [
+                    dict(zip(cabecalho, row))
+                    for row in reader
+                    if row and any(str(value).strip() for value in row)
+                ]
+            except (csv.Error, StopIteration, TypeError) as error:
+                return [], [f"CSV do Rebanho inválido: {error}."]
 
-        # =========================================================
-        # 🔥 Processa tabelas extraídas do PDF
-        # =========================================================
-        elif formato == "pdf":
-            tabelas = dados_brutos.get("tabelas", []) if isinstance(dados_brutos, dict) else []
-            if not tabelas:
-                logger.warning("[Rebanho] PDF sem tabelas extraídas")
-                return []
-
-            tabela_rebanho = None
+        elif formato == "pdf" and isinstance(dados_brutos, dict):
+            tabelas = dados_brutos.get("tabelas", [])
+            tabela_encontrada = False
             for tabela in tabelas:
                 if not tabela or len(tabela) < 2:
                     continue
-                cabecalho_teste = [str(c or "").strip().lower() for c in tabela[0]]
-                if "brinco" in cabecalho_teste and "peso_entrada" in cabecalho_teste:
-                    tabela_rebanho = tabela
-                    break
+                cabecalho = [str(c or "").strip() for c in tabela[0]]
+                cabecalho_norm = {
+                    UniversalImporter._chave_financeira(c)
+                    for c in cabecalho
+                }
+                if not {"brinco", "pesoentrada"}.issubset(cabecalho_norm):
+                    continue
+                tabela_encontrada = True
+                for row in tabela[1:]:
+                    if row and any(str(value or "").strip() for value in row):
+                        linhas_brutas.append(dict(zip(cabecalho, row)))
+            if not tabela_encontrada:
+                return [], ["PDF não contém tabela estruturada compatível com Rebanho."]
 
-            if tabela_rebanho is None:
-                logger.warning("[Rebanho] Nenhuma tabela PDF compatível com rebanho encontrada")
-                return []
+        elif formato == "docx" and isinstance(dados_brutos, list):
+            linhas_brutas = dados_brutos
 
-            cabecalho = [str(c or "").strip().lower() for c in tabela_rebanho[0]]
-            logger.info(f"[Rebanho] Cabeçalho PDF: {cabecalho}")
-
-            def texto_coluna(row, nome):
-                if nome not in cabecalho:
-                    return ""
-                idx = cabecalho.index(nome)
-                return str(row[idx] if idx < len(row) and row[idx] is not None else "").strip()
-
-            def numero_coluna(row, nome):
-                valor = texto_coluna(row, nome)
-                if not valor:
-                    return 0.0
-                valor = valor.replace("R$", "").strip()
-                if "," in valor:
-                    valor = valor.replace(".", "").replace(",", ".")
-                else:
-                    valor = valor.replace(" ", "")
-                try:
-                    return float(valor)
-                except ValueError:
-                    return 0.0
-
-            for row in tabela_rebanho[1:]:
-                try:
-                    brinco = texto_coluna(row, "brinco")
-                    peso_entrada = numero_coluna(row, "peso_entrada")
-                    if not brinco or peso_entrada <= 0:
-                        continue
-                    resultados.append({
-                        "brinco": brinco,
-                        "lote": texto_coluna(row, "lote"),
-                        "sexo": texto_coluna(row, "sexo"),
-                        "raca": texto_coluna(row, "raca"),
-                        "peso_entrada": peso_entrada,
-                        "peso_atual": numero_coluna(row, "peso_atual"),
-                        "gmd": numero_coluna(row, "gmd"),
-                        "data_vacina": texto_coluna(row, "data_vacina") or None,
-                        "piquete_atual": texto_coluna(row, "piquete_atual"),
-                    })
-                except Exception as e:
-                    logger.warning(f"[Rebanho] Erro na linha PDF: {row} | {e}")
-            logger.info(f"[Rebanho] Extraídos {len(resultados)} animais do PDF")
-            return resultados
+        elif formato == "excel" and isinstance(dados_brutos, list):
+            linhas_brutas = dados_brutos
 
         else:
-            # Excel
-            for row in dados_brutos:
-                try:
-                    brinco = str(row.get("brinco") or "").strip()
-                    peso_entrada = float(row.get("peso_entrada") or 0)
-                    if brinco and peso_entrada > 0:
-                        resultados.append({
-                            "brinco": brinco,
-                            "lote": str(row.get("lote") or "").strip(),
-                            "sexo": str(row.get("sexo") or "").strip(),
-                            "raca": str(row.get("raca") or "").strip(),
-                            "peso_entrada": peso_entrada,
-                            "peso_atual": float(row.get("peso_atual") or 0),
-                            "gmd": float(row.get("gmd") or 0),
-                            "data_vacina": str(row.get("data_vacina") or "").strip() or None,
-                            "piquete_atual": str(row.get("piquete_atual") or "").strip()
-                        })
-                except Exception as e:
-                    logger.exception(f"[Rebanho] Erro na linha: {e}")
-            logger.info(f"[Rebanho] Extraídos {len(resultados)} animais (Excel)")
-        return resultados
+            return [], [f"Formato {formato} não possui adaptador de leitura para Rebanho."]
+
+        aliases = {
+            "brinco": ("brinco", "tag", "identificacao", "identificador"),
+            "lote": ("lote", "loteanimal", "identificacaolote"),
+            "sexo": ("sexo", "sex"),
+            "raca": ("raca", "racabovina", "breed"),
+            "peso_entrada": ("pesoentrada", "pesoinicial", "pesoentradakg", "pesoinicialkg"),
+            "peso_atual": ("pesoatual", "pesoatualkg", "peso"),
+            "gmd": ("gmd", "ganhomediario", "ganhomediariodiario"),
+            "data_vacina": ("datavacina", "ultimavacina", "dataultimavacina"),
+            "piquete_atual": ("piqueteatual", "piquete", "pastagematual"),
+        }
+
+        def limpar_texto(valor):
+            if valor is None:
+                return ""
+            try:
+                if pd.isna(valor):
+                    return ""
+            except (TypeError, ValueError):
+                pass
+            return str(valor).strip()
+
+        def obter(campos, nome):
+            for alias in aliases[nome]:
+                value = campos.get(alias)
+                if value is not None and limpar_texto(value) != "":
+                    return value
+            return None
+
+        for idx, row in enumerate(linhas_brutas, start=2):
+            if not isinstance(row, dict):
+                avisos.append(f"Linha {idx}: registro do Rebanho em formato inválido.")
+                continue
+
+            campos = {
+                UniversalImporter._chave_financeira(key): value
+                for key, value in row.items()
+                if key is not None
+            }
+
+            brinco = limpar_texto(obter(campos, "brinco"))
+            if not brinco:
+                avisos.append(f"Linha {idx}: brinco ausente.")
+                continue
+
+            peso_entrada_raw = obter(campos, "peso_entrada")
+            peso_entrada = UniversalImporter._numero_operacional(peso_entrada_raw)
+            if peso_entrada is None or peso_entrada <= 0:
+                avisos.append(f"Linha {idx}: peso de entrada ausente ou inválido para o brinco {brinco}.")
+                continue
+
+            peso_atual_raw = obter(campos, "peso_atual")
+            peso_atual = UniversalImporter._numero_operacional(peso_atual_raw)
+            if peso_atual_raw is not None and peso_atual is None:
+                avisos.append(f"Linha {idx}: peso atual inválido para o brinco {brinco}.")
+                continue
+
+            gmd_raw = obter(campos, "gmd")
+            gmd = UniversalImporter._numero_operacional(gmd_raw)
+            if gmd_raw is not None and gmd is None:
+                avisos.append(f"Linha {idx}: GMD inválido para o brinco {brinco}.")
+                continue
+
+            data_vacina_raw = obter(campos, "data_vacina")
+            data_vacina = None
+            if data_vacina_raw is not None:
+                data_vacina = UniversalImporter._data_financeira(data_vacina_raw)
+                if not data_vacina:
+                    avisos.append(f"Linha {idx}: data da vacina inválida para o brinco {brinco}.")
+                    continue
+
+            resultados.append({
+                "brinco": brinco[:120],
+                "lote": limpar_texto(obter(campos, "lote"))[:120],
+                "sexo": limpar_texto(obter(campos, "sexo"))[:30],
+                "raca": limpar_texto(obter(campos, "raca"))[:120],
+                "peso_entrada": peso_entrada,
+                "peso_atual": peso_atual if peso_atual is not None else peso_entrada,
+                "gmd": gmd if gmd is not None else 0,
+                "data_vacina": data_vacina,
+                "piquete_atual": limpar_texto(obter(campos, "piquete_atual"))[:120],
+            })
+
+        if not resultados and not avisos:
+            avisos.append("Nenhum animal válido foi reconhecido no documento.")
+
+        logger.info(
+            "[Rebanho] Normalização concluída: %s animais válidos, %s avisos.",
+            len(resultados),
+            len(avisos),
+        )
+        return resultados, avisos
 
     @staticmethod
     def validar_rebanho(animais: list) -> tuple:
