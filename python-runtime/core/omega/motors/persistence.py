@@ -12,21 +12,27 @@ class PersistenceMotor:
     observes = ["canonical_model", "tipo", "user_id", "beneficios"]
 
     def _confirm_ids(self, table: str, user_id: str, ids: list[str]) -> set[str]:
+        confirmed: set[str] = set()
         if not ids:
-            return set()
+            return confirmed
 
-        result = (
-            supabase.table(table)
-            .select("id")
-            .eq("user_id", user_id)
-            .in_("id", ids)
-            .execute()
-        )
-        return {
-            str(row["id"])
-            for row in (result.data or [])
-            if row.get("id")
-        }
+        # Evita o limite padrão de linhas do PostgREST ao confirmar arquivos grandes.
+        for offset in range(0, len(ids), 100):
+            batch_ids = ids[offset:offset + 100]
+            result = (
+                supabase.table(table)
+                .select("id")
+                .eq("user_id", user_id)
+                .in_("id", batch_ids)
+                .execute()
+            )
+            confirmed.update(
+                str(row["id"])
+                for row in (result.data or [])
+                if row.get("id")
+            )
+
+        return confirmed
 
     def execute(self, center):
         canonical = center.read("canonical_model")
