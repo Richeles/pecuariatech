@@ -388,12 +388,25 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
             <p className="text-xs text-yellow-400/70">🧠 IA Cognitiva auxiliou na interpretação (Equação Z).</p>
           )}
           {resposta.inseridos > 0 && (
-            <p className="text-xs text-green-400/70">✅ {resposta.inseridos} registros persistidos na Equação Y.</p>
+            <p className="text-xs text-green-400/70">✅ {resposta.inseridos} registros confirmados na Equação Y.</p>
           )}
           {resposta.erros > 0 && (
             <p className="text-xs text-red-400/70">⚠️ {resposta.erros} registros ignorados.</p>
           )}
         </div>
+
+        {resposta.idempotencia_verificada && (
+          <div className="max-w-2xl mx-auto grid grid-cols-2 gap-3">
+            <div className="rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/40 p-3 text-center">
+              <div className="text-xl font-bold text-[#34D399]">{resposta.novos_confirmados ?? 0}</div>
+              <div className="text-xs text-[#A7F3D0]/60">Novos confirmados</div>
+            </div>
+            <div className="rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/40 p-3 text-center">
+              <div className="text-xl font-bold text-[#A7F3D0]">{resposta.ja_existiam ?? 0}</div>
+              <div className="text-xs text-[#A7F3D0]/60">Já existiam deste arquivo</div>
+            </div>
+          </div>
+        )}
 
         {resposta.avisos_normalizacao && resposta.avisos_normalizacao.length > 0 && (
           <div className="max-w-2xl mx-auto rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-left">
