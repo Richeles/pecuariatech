@@ -1,9 +1,115 @@
+import csv
 import logging
+import re
+import unicodedata
 
 logger = logging.getLogger(__name__)
 
+
 class TypeInferenceMotor:
     observes = ["dados_brutos", "formato", "tipo_fornecido"]
+
+    @staticmethod
+    def _normalizar_coluna(value) -> str:
+        text = unicodedata.normalize("NFKD", str(value or ""))
+        text = text.encode("ascii", "ignore").decode("ascii").lower()
+        return re.sub(r"[^a-z0-9]", "", text)
+
+    @classmethod
+    def _cabecalhos(cls, dados_brutos, formato: str) -> list[set[str]]:
+        cabecalhos = []
+
+        if formato == "csv" and isinstance(dados_brutos, dict):
+            linhas = dados_brutos.get("linhas", [])
+            separador = dados_brutos.get("separador", ",")
+            if linhas:
+                try:
+                    cabecalho = next(csv.reader([linhas[0]], delimiter=separador))
+                    cabecalhos.append({cls._normalizar_coluna(c) for c in cabecalho})
+                except (csv.Error, TypeError, StopIteration):
+                    logger.warning("[TypeInference] Cabeçalho CSV inválido.")
+
+        elif formato in ("excel", "docx") and isinstance(dados_brutos, list) and dados_brutos:
+            if isinstance(dados_brutos[0], dict):
+                cabecalhos.append({
+                    cls._normalizar_coluna(c)
+                    for c in dados_brutos[0].keys()
+                })
+
+        elif formato == "pdf" and isinstance(dados_brutos, dict):
+            for tabela in dados_brutos.get("tabelas", []):
+                if tabela and len(tabela) >= 2:
+                    cabecalhos.append({
+                        cls._normalizar_coluna(c)
+                        for c in tabela[0]
+                    })
+
+        elif formato == "text" and isinstance(dados_brutos, dict):
+            for linha in dados_brutos.get("linhas", [])[:20]:
+                for separador in (";", "\t", ","):
+                    if separador in linha:
+                        campos = next(csv.reader([linha], delimiter=separador))
+                        candidatos = {cls._normalizar_coluna(c) for c in campos}
+                        if len(candidatos) >= 2:
+                            cabecalhos.append(candidatos)
+                            break
+
+        return cabecalhos
+
+    @staticmethod
+    def _inferir_financeiro_por_texto(dados_brutos) -> bool:
+        if not isinstance(dados_brutos, dict):
+            return False
+
+        linhas = dados_brutos.get("linhas", [])[:30]
+        texto = " ".join(str(linha) for linha in linhas).lower()
+        tem_data = bool(re.search(r"\b\d{2}[/-]\d{2}[/-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b", texto))
+        tem_valor = bool(re.search(r"(?:r\$\s*)?-?\d[\d.,]*", texto))
+        termos = (
+            "venda", "compra", "receita", "despesa", "debito", "débito",
+            "credito", "crédito", "pagamento", "recebimento", "saldo", "boleto",
+        )
+        tem_natureza = any(term in texto for term in termos)
+        return tem_data and tem_valor and tem_natureza
+
+    @classmethod
+    def _inferir(cls, dados_brutos, formato: str) -> str:
+        cabecalhos = cls._cabecalhos(dados_brutos, formato)
+
+        pastagem_kw = {"piquete", "areaha", "lotacaoua", "forragem"}
+        rebanho_kw = {"brinco", "lote", "sexo", "raca", "pesoentrada"}
+        engorda_kw = {"lote", "pesoinicial", "pesoatual", "gmd"}
+
+        financeiro_data = {"data", "datalancamento", "datamovimento", "date", "datacontabil"}
+        financeiro_valor = {"valor", "valortotal", "total", "amount", "montante"}
+        financeiro_historico = {"descricao", "historico", "lancamento", "description", "memo"}
+        financeiro_debito_credito = {"debito", "credito", "entrada", "saida"}
+
+        for colunas in cabecalhos:
+            match_pastagem = len(pastagem_kw & colunas)
+            match_rebanho = len(rebanho_kw & colunas)
+            match_engorda = len(engorda_kw & colunas)
+
+            if match_pastagem >= 3:
+                return "pastagem"
+            if {"brinco", "pesoentrada"}.issubset(colunas) and match_rebanho >= 2:
+                return "rebanho"
+            if {"lote", "pesoinicial", "pesoatual"}.issubset(colunas) and match_engorda >= 3:
+                return "engorda"
+
+            tem_data = bool(financeiro_data & colunas)
+            tem_valor = bool(financeiro_valor & colunas)
+            tem_historico = bool(financeiro_historico & colunas)
+            tem_debito_credito = bool(financeiro_debito_credito & colunas)
+
+            if tem_data and tem_valor and (tem_historico or tem_debito_credito):
+                return "financeiro"
+
+        if formato in ("pdf", "text") and cls._inferir_financeiro_por_texto(dados_brutos):
+            return "financeiro"
+
+        # Não transformar formato desconhecido em Financeiro por padrão.
+        return "unknown"
 
     def execute(self, center):
         tipo_fornecido = center.read("tipo_fornecido", "auto")
@@ -18,70 +124,7 @@ class TypeInferenceMotor:
             return
 
         tipo = self._inferir(dados, formato)
-        logger.info(f"[TypeInference] Tipo inferido: {tipo}")
+        logger.info("[TypeInference] Tipo inferido: %s", tipo)
         if center.read("tipo") != tipo:
-            center.publish("tipo", tipo, confidence=0.98, source="type_inference")
-
-    def _inferir(self, dados_brutos, formato: str) -> str:
-        cabecalho = []
-        if formato == "csv":
-            if isinstance(dados_brutos, dict) and dados_brutos.get("linhas"):
-                linhas = dados_brutos["linhas"]
-                separador = dados_brutos.get("separador", ",")
-                cabecalho = [c.strip().lower() for c in linhas[0].split(separador)]
-            else:
-                logger.warning("[TypeInference] CSV sem linhas interpretáveis")
-                return "financeiro"
-        elif formato in ("excel", "docx"):
-            if isinstance(dados_brutos, list) and dados_brutos:
-                cabecalho = [c.lower() for c in dados_brutos[0].keys()]
-        else:
-            return "financeiro"
-
-        logger.info(f"[TypeInference] Cabeçalho encontrado: {cabecalho}")
-
-        # Verificação flexível: normaliza removendo acentos e espaços extras
-        def normalizar(s):
-            import unicodedata
-            s = unicodedata.normalize('NFKD', s).encode('ASCII', 'ignore').decode('ASCII')
-            return s.replace(" ", "")
-
-        col_norm = [normalizar(c) for c in cabecalho]
-
-        # Conjuntos de palavras-chave para cada domínio (normalizadas)
-        pastagem_kw = ["piquete", "area_ha", "lotacao_ua", "forragem"]  # sem espaços e acentos
-        rebanho_kw = ["brinco", "lote", "sexo", "raca", "peso_entrada"]
-        engorda_kw = ["lote", "peso_inicial", "peso_atual", "gmd"]
-
-        # Calcula quantos termos de cada domínio aparecem
-        count_pastagem = sum(1 for kw in pastagem_kw if any(kw in col for col in col_norm))
-        count_rebanho = sum(1 for kw in rebanho_kw if any(kw in col for col in col_norm))
-        count_engorda = sum(1 for kw in engorda_kw if any(kw in col for col in col_norm))
-
-        logger.info(f"[TypeInference] Match pastagem: {count_pastagem}/4, rebanho: {count_rebanho}/5, engorda: {count_engorda}/4")
-
-        # Se ao menos 3 de 4 casarem para pastagem, assume pastagem
-        if count_pastagem >= 3:
-            return "pastagem"
-        if count_rebanho >= 4:  # 4 de 5
-            return "rebanho"
-        if count_engorda >= 3:
-            return "engorda"
-
-        # Fallback: inspeciona a primeira linha de dados (se houver) para palavras-chave
-        if formato == "csv" and isinstance(dados_brutos, dict) and dados_brutos.get("linhas"):
-            if len(dados_brutos["linhas"]) > 1:
-                primeira_linha = dados_brutos["linhas"][1].lower()
-                if "piquete" in primeira_linha and "area" in primeira_linha:
-                    logger.info("[TypeInference] Fallback: conteúdo sugere pastagem")
-                    return "pastagem"
-                if "brinco" in primeira_linha:
-                    return "rebanho"
-        elif formato == "excel" and isinstance(dados_brutos, list) and dados_brutos:
-            sample = str(dados_brutos[0]).lower()
-            if "piquete" in sample:
-                return "pastagem"
-            if "brinco" in sample:
-                return "rebanho"
-
-        return "financeiro"
+            confidence = 0.98 if tipo != "unknown" else 1.0
+            center.publish("tipo", tipo, confidence=confidence, source="type_inference")
