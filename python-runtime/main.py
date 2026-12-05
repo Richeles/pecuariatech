@@ -188,6 +188,15 @@ class UniversalImporter:
                 return {"formato": "excel", "extensao": ext, "valido": True, "engine": "xlrd"}
             else:
                 return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo .xls esperado, mas extensão é ." + ext}
+        elif assinatura == 'zip' and ext == 'docx':
+            try:
+                from docx import Document
+                Document(io.BytesIO(conteudo))
+                return {"formato": "docx", "extensao": ext, "valido": True}
+            except ImportError:
+                return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "python-docx não instalado"}
+            except Exception:
+                return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo DOCX inválido"}
         elif assinatura == 'zip':
             try:
                 import openpyxl
@@ -211,8 +220,14 @@ class UniversalImporter:
                     return {"formato": "excel", "extensao": ext, "valido": True, "engine": "xlrd"}
             elif ext == 'pdf':
                 return {"formato": "pdf", "extensao": ext, "valido": True}
-            elif ext in ('csv', 'txt'):
+            elif ext == 'csv':
                 return {"formato": "csv", "extensao": ext, "valido": True}
+            elif ext in ('txt', 'md'):
+                try:
+                    conteudo.decode('utf-8-sig')
+                    return {"formato": "text", "extensao": ext, "valido": True}
+                except UnicodeDecodeError:
+                    return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Texto não está em UTF-8 válido"}
             return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo não reconhecido"}
 
     @staticmethod
@@ -230,6 +245,47 @@ class UniversalImporter:
                 except:
                     df = pd.read_excel(io.BytesIO(conteudo), engine='xlrd')
                 return df.to_dict(orient='records')
+
+        elif formato == "docx":
+            try:
+                from docx import Document
+                document = Document(io.BytesIO(conteudo))
+                registros = []
+                for table in document.tables:
+                    if len(table.rows) < 2:
+                        continue
+                    cabecalho = [cell.text.strip() for cell in table.rows[0].cells]
+                    for row in table.rows[1:]:
+                        values = [cell.text.strip() for cell in row.cells]
+                        if any(values):
+                            registros.append(dict(zip(cabecalho, values)))
+                if registros:
+                    return registros
+
+                linhas = [p.text.strip() for p in document.paragraphs if p.text.strip()]
+                return {
+                    "texto": "\\n".join(linhas),
+                    "linhas": linhas,
+                    "tabelas": [],
+                }
+            except ImportError:
+                raise Exception("python-docx não instalado")
+            except Exception as error:
+                raise Exception(f"Falha ao ler documento DOCX: {error}")
+
+        elif formato == "text":
+            encoding = chardet.detect(conteudo)['encoding'] or 'utf-8'
+            texto = None
+            for enc in [encoding, 'utf-8-sig', 'utf-8', 'latin1', 'cp1252']:
+                try:
+                    texto = conteudo.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if texto is None:
+                raise Exception("Não foi possível decodificar o rascunho textual")
+            linhas = [line.strip() for line in texto.splitlines() if line.strip()]
+            return {"texto": texto, "linhas": linhas, "tabelas": []}
 
         # =========================================================
         # 🔥 Leitor PDF corrigido (extrai tabelas)
