@@ -6,7 +6,7 @@ import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import * as XLSX from "xlsx";
 
 async function fetchAllPages<T>(
-  fetchPage: (from: number, to: number) => Promise<{ data: T[] | null; error: any }>
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>
 ): Promise<{ data: T[]; error: any }> {
   const allRows: T[] = [];
   const pageSize = 500;
@@ -136,33 +136,9 @@ export async function POST(req: NextRequest) {
       rebanho = animalsResult.data;
     }
 
-    // Dados auxiliares do Rebanho só são incluídos quando o benefício está ativo.
-    let vacinas: any[] = [];
-    let silagem: any[] = [];
-    if (rebanhoAccess.allowed) {
-      const [vacinasResult, silagemResult] = await Promise.all([
-        fetchAllPages<any>((from, to) =>
-          supabase.from("vacinas").select("*").eq("user_id", userId).order("id").range(from, to)
-        ),
-        fetchAllPages<any>((from, to) =>
-          supabase.from("silagem").select("*").eq("user_id", userId).order("id").range(from, to)
-        ),
-      ]);
-
-      if (vacinasResult.error || silagemResult.error) {
-        console.error("[Relatório][Dados do Rebanho]", {
-          vacinas: vacinasResult.error,
-          silagem: silagemResult.error,
-        });
-        return NextResponse.json(
-          { error: "Não foi possível consultar os dados complementares do Rebanho." },
-          { status: 500 }
-        );
-      }
-
-      vacinas = vacinasResult.data;
-      silagem = silagemResult.data;
-    }
+    // A tabela oficial animais já contém data_vacina.
+    // O schema público atual não possui relações vacinas/silagem;
+    // não consultar tabelas inexistentes nem criar estruturas paralelas.
 
     // Contas
     const contasResult = await fetchAllPages<any>((from, to) =>
@@ -308,40 +284,6 @@ export async function POST(req: NextRequest) {
         { wch: 19 }, { wch: 19 }, { wch: 16 }, { wch: 15 }, { wch: 20 },
       ];
       XLSX.utils.book_append_sheet(workbook, wsReb, "Rebanho");
-    }
-
-    // ABA 7 – Vacinas
-    if (vacinas) {
-      const vac = [
-        ["DATA", "PRODUTO", "TIPO", "LOTE", "QUANTIDADE", "CUSTO (R$)"],
-        ...vacinas.map((v: any) => [
-          new Date(v.data_aplicacao).toLocaleDateString("pt-BR"),
-          v.produto,
-          v.tipo,
-          v.lote || "-",
-          v.quantidade,
-          v.custo_unitario || 0,
-        ]),
-      ];
-      const wsVac = XLSX.utils.aoa_to_sheet(vac);
-      wsVac["!cols"] = [{ wch: 15 }, { wch: 30 }, { wch: 20 }, { wch: 15 }, { wch: 12 }, { wch: 20 }];
-      XLSX.utils.book_append_sheet(workbook, wsVac, "Vacinas");
-    }
-
-    // ABA 8 – Silagem
-    if (silagem) {
-      const sil = [
-        ["DATA", "TIPO", "QUANTIDADE (ton)", "VALOR (R$)"],
-        ...silagem.map((s: any) => [
-          new Date(s.data_producao).toLocaleDateString("pt-BR"),
-          s.tipo,
-          s.quantidade,
-          s.valor,
-        ]),
-      ];
-      const wsSil = XLSX.utils.aoa_to_sheet(sil);
-      wsSil["!cols"] = [{ wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 20 }];
-      XLSX.utils.book_append_sheet(workbook, wsSil, "Silagem");
     }
 
     const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
