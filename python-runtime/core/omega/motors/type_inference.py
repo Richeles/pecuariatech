@@ -94,7 +94,8 @@ class TypeInferenceMotor:
             "datacontabil", "datapagamento",
         }
         financeiro_valor = {
-            "valor", "valortotal", "valorr", "valorbruto", "valorliquido",
+            "valor", "valortotal", "valorr", "valorrs", "valorbrl",
+            "valorreais", "valorbruto", "valorliquido",
             "total", "amount", "montante", "debito", "debitos", "valordebito",
             "credito", "creditos", "valorcredito", "entrada", "entradas",
             "saida", "saidas", "debit", "credit",
