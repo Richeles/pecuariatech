@@ -548,7 +548,8 @@ class UniversalImporter:
             tipo_raw = tipo_raw or "receita"
         else:
             amount = UniversalImporter._valor_financeiro(pick(
-                "valor", "valortotal", "total", "amount", "montante", "valorr"
+                "valor", "valortotal", "total", "amount", "montante",
+                "valorr", "valorrs", "valorbrl", "valorreais"
             ))
 
         if not descricao and categoria:
