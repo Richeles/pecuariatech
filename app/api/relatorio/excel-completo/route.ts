@@ -9,7 +9,7 @@ export async function POST(req: NextRequest) {
   try {
     const operationalAccess = await requireNonRtvOperationalAccess();
 
-    if (!operationalAccess.allowed) {
+    if (operationalAccess.allowed === false) {
       return NextResponse.json(
         { error: operationalAccess.reason },
         { status: operationalAccess.status }
