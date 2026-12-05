@@ -1352,98 +1352,235 @@ async def importar_arquivo(
         erros = facts.get("erros", {}).get("value", 0)
         proj = resultado_omega["projection"]
 
-        # Monta relatório de resposta (formato completo para front-end)
+        # O retorno só é considerado concluído depois de confirmar
+        # canonicalização e persistência efetiva.
         canonical = kernel.center.read("canonical_model") or []
+        persistence_status = kernel.center.read("persistence.status", "pending")
+        normalization_warnings = kernel.center.read("normalization.errors", []) or []
+        validation_errors = kernel.center.read("validation.errors", []) or []
+
+        if not canonical:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "not_normalized",
+                    "error": "Nenhum lançamento válido foi reconhecido. Revise datas, valores, descrições e a classificação de receitas/despesas.",
+                    "arquivo": file.filename,
+                    "formato": info["formato"].upper(),
+                    "linhas_extraidas": quantidade_extraida,
+                    "avisos_normalizacao": normalization_warnings,
+                    "trace_id": trace_id,
+                },
+                status_code=422,
+            )
+
+        if persistence_status != "done" or inseridos <= 0:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "not_persisted",
+                    "error": "A persistência não foi confirmada pelo Supabase. Nenhuma importação foi declarada como concluída.",
+                    "inseridos": inseridos,
+                    "erros": erros,
+                    "total_validado": len(canonical),
+                    "persistence_status": persistence_status,
+                    "trace_id": trace_id,
+                },
+                status_code=422,
+            )
+
+        if erros > 0 or inseridos != len(canonical):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "partial",
+                    "error": f"Importação parcial: {inseridos} de {len(canonical)} registros confirmados. Não reenvie o arquivo sem revisar os registros já gravados.",
+                    "inseridos": inseridos,
+                    "erros": erros,
+                    "total_validado": len(canonical),
+                    "persistence_status": persistence_status,
+                    "avisos_normalizacao": normalization_warnings,
+                    "trace_id": trace_id,
+                },
+                status_code=207,
+            )
 
         # RESONÂNCIA: NORMALIZAÇÃO
         TraceResonance.emit(
             trace_id=trace_id,
             stage="NORMALIZACAO",
-            status="RESONANDO" if canonical else "FALHA_CONVERSAO",
+            status="RESONANDO",
             count=len(canonical),
             data=canonical,
         )
 
         # RESONÂNCIA: CANONICAL MODEL
-        canonical_check = kernel.center.read("canonical_model") or []
         TraceResonance.emit(
             trace_id=trace_id,
             stage="CANONICAL_MODEL",
-            status="RESONANDO" if canonical_check else "FALHA_CONVERSAO",
-            count=len(canonical_check),
-            data=canonical_check,
+            status="RESONANDO",
+            count=len(canonical),
+            data=canonical,
         )
 
-        # RESONÂNCIA: PERSISTÊNCIA RESULTADO (baseado nos fatos do Ω)
+        # RESONÂNCIA: PERSISTÊNCIA RESULTADO
         TraceResonance.emit(
             trace_id=trace_id,
             stage="PERSISTENCIA_RESULTADO",
-            status="PERSISTENCIA_OK" if inseridos > 0 else "PERSISTENCIA_NAO_CONFIRMADA",
+            status="PERSISTENCIA_OK",
             count=inseridos,
-            extra={
-                "erros": erros,
-                "total_enviado": len(canonical_check),
-            },
+            extra={"erros": erros, "total_enviado": len(canonical)},
         )
 
-        # ⚡ CORREÇÃO: elapsed movido para ANTES do relatorio
         elapsed = round(time.time() - start_time, 2)
+        validation_score = float(kernel.center.read("validation.score", 0.0) or 0.0)
+        validation_percent = round(max(0.0, min(1.0, validation_score)) * 100, 2)
+        persisted_percent = round((inseridos / len(canonical)) * 100, 2) if canonical else 0
+
+        datas = sorted(
+            str(row.get("data_lancamento"))
+            for row in canonical
+            if row.get("data_lancamento")
+        )
+        total_receitas = sum(
+            float(row.get("valor", 0) or 0)
+            for row in canonical
+            if row.get("tipo") == "receita"
+        ) if tipo_final == "financeiro" else 0
+        total_despesas = sum(
+            float(row.get("valor", 0) or 0)
+            for row in canonical
+            if row.get("tipo") == "despesa"
+        ) if tipo_final == "financeiro" else 0
+        resultado_financeiro = total_receitas - total_despesas
+        roi = (
+            round((resultado_financeiro / total_despesas) * 100, 2)
+            if total_despesas > 0 else 0
+        )
+
+        categorias = {}
+        if tipo_final == "financeiro":
+            for row in canonical:
+                categoria = str(row.get("categoria") or "").strip()
+                if categoria:
+                    categorias[categoria] = categorias.get(categoria, 0) + float(row.get("valor", 0) or 0)
+
+        centro_custo = "Não identificado"
+        fonte_receita = "Não identificada"
+        if tipo_final == "financeiro":
+            despesas_por_categoria = {}
+            receitas_por_categoria = {}
+            for row in canonical:
+                categoria = str(row.get("categoria") or "").strip()
+                valor = float(row.get("valor", 0) or 0)
+                if not categoria:
+                    continue
+                if row.get("tipo") == "despesa":
+                    despesas_por_categoria[categoria] = despesas_por_categoria.get(categoria, 0) + valor
+                elif row.get("tipo") == "receita":
+                    receitas_por_categoria[categoria] = receitas_por_categoria.get(categoria, 0) + valor
+            if despesas_por_categoria:
+                centro_custo = max(despesas_por_categoria, key=despesas_por_categoria.get)
+            if receitas_por_categoria:
+                fonte_receita = max(receitas_por_categoria, key=receitas_por_categoria.get)
+
+        qualidade_extracao = (
+            round(min(100.0, (len(canonical) / quantidade_extraida) * 100), 2)
+            if quantidade_extraida > 0 else None
+        )
+        cobertura_categoria = (
+            round(sum(1 for row in canonical if str(row.get("categoria") or "").strip()) / len(canonical) * 100, 2)
+            if canonical and tipo_final == "financeiro" else None
+        )
+
+        if tipo_final == "financeiro":
+            if resultado_financeiro < 0:
+                risco = "Resultado negativo nos registros importados"
+                recomendacao = "Revisar despesas e confirmar a classificação dos lançamentos antes de tomar decisões."
+            elif total_receitas > 0 and (resultado_financeiro / total_receitas) < 0.10:
+                risco = "Margem inferior a 10% nos registros importados"
+                recomendacao = "Revisar a composição de receitas e custos; o cálculo considera somente os registros deste arquivo."
+            else:
+                risco = "Resultado positivo nos registros importados"
+                recomendacao = "Conferir a conciliação com extratos e documentos de origem antes de usar os indicadores."
+        else:
+            risco = "Não avaliado para este módulo"
+            recomendacao = "Revise os registros importados no dashboard do módulo."
+
+        modulo_destino = {
+            "financeiro": "financeiro",
+            "rebanho": "rebanho",
+            "pastagem": "pastagem",
+            "engorda": "engorda",
+        }.get(tipo_final, "desconhecido")
 
         relatorio = {
-            "mensagem": f"✅ Dados de {tipo_final} importados com sucesso!",
+            "ok": True,
+            "status": "completed",
+            "mensagem": f"✅ {inseridos} registros de {tipo_final} persistidos e confirmados.",
             "arquivo": file.filename,
             "formato": info["formato"].upper(),
             "tamanho": f"{tamanho} bytes",
-            "planilhas_encontradas": 1,
+            "planilhas_encontradas": 1 if info["formato"] == "excel" else 0,
             "lancamentos_estimados": len(canonical),
-            "periodo_inicio": "—",
-            "periodo_fim": "—",
-            "documento_tipo": "Planilha",
-            "confianca_documento": 95,
-            "indice_implantacao": 85,
-            "confiabilidade": 90,
-            "qualidade_documento": 88,
-            "cobertura_financeira": 80,
+            "periodo_inicio": datas[0] if datas else "Não informado",
+            "periodo_fim": datas[-1] if datas else "Não informado",
+            "documento_tipo": f"Dados de {tipo_final}",
+            "confianca_documento": validation_percent,
+            "indice_implantacao": persisted_percent,
+            "confiabilidade": validation_percent,
+            "qualidade_documento": qualidade_extracao if qualidade_extracao is not None else 0,
+            "cobertura_financeira": cobertura_categoria if cobertura_categoria is not None else 0,
             "tempo_processamento": f"{elapsed}s",
-            "receitas": sum(1 for r in canonical if r.get("tipo") == "receita") if tipo_final == "financeiro" else 0,
-            "despesas": sum(1 for r in canonical if r.get("tipo") == "despesa") if tipo_final == "financeiro" else 0,
-            "categorias": len(set(r.get("categoria", "") for r in canonical)),
-            "duplicidades": 0,
-            "inconsistencia": erros,
+            "receitas": sum(1 for row in canonical if row.get("tipo") == "receita") if tipo_final == "financeiro" else 0,
+            "despesas": sum(1 for row in canonical if row.get("tipo") == "despesa") if tipo_final == "financeiro" else 0,
+            "categorias": len(categorias),
+            "duplicidades": None,
+            "duplicidades_verificadas": False,
+            "inconsistencia": len(normalization_warnings) + len(validation_errors),
+            "avisos_normalizacao": normalization_warnings,
+            "erros_validacao": validation_errors,
             "confianca_ia": 0,
             "auditoria": {
-                "receita_total": sum(r.get("valor", 0) for r in canonical if r.get("tipo") == "receita") if tipo_final == "financeiro" else 0,
-                "despesa_total": sum(r.get("valor", 0) for r in canonical if r.get("tipo") == "despesa") if tipo_final == "financeiro" else 0,
-                "lucro": 0,
-                "roi": 0,
+                "receita_total": round(total_receitas, 2),
+                "despesa_total": round(total_despesas, 2),
+                "lucro": round(resultado_financeiro, 2),
+                "roi": roi,
             },
-            "risco": "Baixo",
-            "oportunidade": "Aumentar margem",
-            "centro_custo": "Alimentação",
-            "fonte_receita": "Venda de bovinos",
-            "recomendacao": "Otimizar custos operacionais.",
+            "risco": risco,
+            "oportunidade": "Não calculada por este importador",
+            "centro_custo": centro_custo,
+            "fonte_receita": fonte_receita,
+            "recomendacao": recomendacao,
             "modulos": {
                 "financeiro": tipo_final == "financeiro",
-                "dashboard": True,
-                "views": True,
+                "dashboard": tipo_final == "financeiro",
+                "views": tipo_final == "financeiro",
                 "motor_pi": True,
-                "linha_tempo": True,
-                "planilha_operacional": True,
-                "especialistas": True
+                "linha_tempo": False,
+                "planilha_operacional": False,
+                "especialistas": False,
             },
-            "especialistas": ["CFO Inteligente", "Veterinário Digital"],
-            "proximas_acoes": ["Abrir Dashboard Financeiro", "Ver recomendações do CFO"],
+            "especialistas": [],
+            "proximas_acoes": [
+                {
+                    "financeiro": "Abrir Dashboard Financeiro",
+                    "rebanho": "Abrir Dashboard Rebanho",
+                    "pastagem": "Abrir Dashboard Pastagem",
+                    "engorda": "Abrir Dashboard Engorda",
+                }.get(tipo_final, "Revisar registros importados")
+            ],
             "ia_usada": False,
             "inseridos": inseridos,
             "erros": erros,
+            "persistence_status": persistence_status,
             "projection": proj,
-            # === RESONÂNCIA: mapa transversal temporário ===
             "trace_id": trace_id,
             "ressonancia": {
                 "upload": 1,
                 "extracao": quantidade_extraida,
                 "normalizacao": len(canonical),
-                "canonical_model": len(canonical_check),
+                "canonical_model": len(canonical),
                 "persistencia_real": inseridos,
                 "erros": erros,
             },
