@@ -199,6 +199,17 @@ export async function POST(req: NextRequest) {
             payload.error ??
             payload.detail ??
             "Falha no processamento do Motor π.",
+          status: payload.status ?? "failed",
+          module: payload.module ?? null,
+          avisos_normalizacao: Array.isArray(payload.avisos_normalizacao)
+            ? payload.avisos_normalizacao
+            : [],
+          erros_validacao: Array.isArray(payload.erros_validacao)
+            ? payload.erros_validacao
+            : [],
+          inseridos: Number(payload.inseridos ?? 0),
+          erros: Number(payload.erros ?? 0),
+          trace_id: payload.trace_id ?? null,
           request_id: requestId,
         },
         { status: statusCode }
