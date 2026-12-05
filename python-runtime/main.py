@@ -609,9 +609,9 @@ class UniversalImporter:
                     # no histórico. Não transforma automaticamente todo valor positivo em receita.
                     for linha in dados_brutos.get("linhas", []):
                         texto = str(linha or "").strip()
-                        valor_match = re.search(r"(?:R\\$\\s*)?\\(?-?\\d[\\d.,]*\\)?-?\\s*$", texto)
+                        valor_match = re.search(r"(?:R\$\s*)?\(?-?\d[\d.,]*\)?-?\s*$", texto)
                         data_match = re.search(
-                            r"(?<!\\d)(\\d{2}[/-]\\d{2}[/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})(?!\\d)",
+                            r"(?<!\d)(\d{2}[/-]\d{2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})(?!\d)",
                             texto,
                         )
                         if not valor_match or not data_match:
