@@ -505,7 +505,14 @@ class UniversalImporter:
         def pick(*aliases):
             for alias in aliases:
                 value = valores.get(alias)
-                if value is not None and str(value).strip() != "":
+                if value is None:
+                    continue
+                try:
+                    if pd.isna(value):
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                if str(value).strip() not in {"", "nan", "NaT", "None"}:
                     return value
             return None
 
@@ -903,7 +910,7 @@ class UniversalImporter:
 
             data_vacina_raw = obter(campos, "data_vacina")
             data_vacina = None
-            if data_vacina_raw is not None:
+            if limpar_texto(data_vacina_raw):
                 data_vacina = UniversalImporter._data_financeira(data_vacina_raw)
                 if not data_vacina:
                     avisos.append(f"Linha {idx}: data da vacina inválida para o brinco {brinco}.")
@@ -915,8 +922,8 @@ class UniversalImporter:
                 "sexo": limpar_texto(obter(campos, "sexo"))[:30],
                 "raca": limpar_texto(obter(campos, "raca"))[:120],
                 "peso_entrada": peso_entrada,
-                "peso_atual": peso_atual if peso_atual is not None else peso_entrada,
-                "gmd": gmd if gmd is not None else 0,
+                "peso_atual": peso_atual,
+                "gmd": gmd,
                 "data_vacina": data_vacina,
                 "piquete_atual": limpar_texto(obter(campos, "piquete_atual"))[:120],
             })
