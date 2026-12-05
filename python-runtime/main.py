@@ -1586,6 +1586,7 @@ async def importar_arquivo(
             "periodo_inicio": datas[0] if datas else "Não informado",
             "periodo_fim": datas[-1] if datas else "Não informado",
             "documento_tipo": f"Dados de {tipo_final}",
+            "modulo_importado": tipo_final,
             "confianca_documento": validation_percent,
             "indice_implantacao": persisted_percent,
             "confiabilidade": validation_percent,
