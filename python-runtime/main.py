@@ -8,12 +8,14 @@ import secrets
 import pandas as pd
 import io
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import uuid
 import csv
 import chardet
 import time
 import hashlib
+import unicodedata
+from decimal import Decimal, InvalidOperation
 from supabase_client import supabase
 
 # =========================================================
@@ -301,71 +303,296 @@ class UniversalImporter:
 
     # --- FINANCEIRO ---
     @staticmethod
-    def normalizar_financeiro(dados_brutos, formato: str) -> list:
+    def _chave_financeira(value) -> str:
+        text = unicodedata.normalize("NFKD", str(value or ""))
+        text = text.encode("ascii", "ignore").decode("ascii").lower()
+        return re.sub(r"[^a-z0-9]", "", text)
+
+    @staticmethod
+    def _valor_financeiro(value):
+        if value is None:
+            return None
+        try:
+            if pd.isna(value):
+                return None
+        except (TypeError, ValueError):
+            pass
+
+        if isinstance(value, (int, float, Decimal)):
+            try:
+                amount = Decimal(str(value))
+                return amount if amount.is_finite() else None
+            except InvalidOperation:
+                return None
+
+        raw = str(value).strip()
+        if not raw:
+            return None
+
+        negative = (
+            raw.startswith("(") and raw.endswith(")")
+        ) or raw.endswith("-") or raw.startswith("-")
+        raw = raw.replace("R$", "").replace("BRL", "").replace(" ", "")
+        raw = re.sub(r"[^0-9,.-]", "", raw)
+        raw = raw.strip("()")
+
+        if not raw or raw in {"-", ".", ","}:
+            return None
+
+        if "," in raw and "." in raw:
+            if raw.rfind(",") > raw.rfind("."):
+                raw = raw.replace(".", "").replace(",", ".")
+            else:
+                raw = raw.replace(",", "")
+        elif "," in raw:
+            parts = raw.split(",")
+            if len(parts) == 2 and len(parts[1]) in (1, 2):
+                raw = parts[0].replace(".", "") + "." + parts[1]
+            else:
+                raw = raw.replace(",", "")
+        elif "." in raw:
+            parts = raw.split(".")
+            if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3):
+                raw = raw.replace(".", "")
+
+        try:
+            amount = Decimal(raw)
+            if not amount.is_finite():
+                return None
+            return -abs(amount) if negative else amount
+        except InvalidOperation:
+            return None
+
+    @staticmethod
+    def _data_financeira(value):
+        if value is None:
+            return None
+        try:
+            if pd.isna(value):
+                return None
+        except (TypeError, ValueError):
+            pass
+
+        if hasattr(value, "to_pydatetime"):
+            value = value.to_pydatetime()
+        if isinstance(value, datetime):
+            return value.strftime("%Y-%m-%d")
+        if isinstance(value, (int, float)) and 1 <= float(value) <= 100000:
+            try:
+                return (datetime(1899, 12, 30) + timedelta(days=float(value))).strftime("%Y-%m-%d")
+            except (OverflowError, ValueError):
+                return None
+
+        raw = str(value).strip()
+        if not raw:
+            return None
+        if re.match(r"^\d{4}-\d{2}-\d{2}", raw):
+            candidate = raw[:10]
+            try:
+                return datetime.strptime(candidate, "%Y-%m-%d").strftime("%Y-%m-%d")
+            except ValueError:
+                return None
+
+        for fmt in (
+            "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
+            "%d/%m/%y", "%d-%m-%y",
+            "%Y/%m/%d", "%Y.%m.%d",
+        ):
+            try:
+                return datetime.strptime(raw[:10], fmt).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        return None
+
+    @staticmethod
+    def _tipo_financeiro(tipo_raw, descricao, valor):
+        texto = UniversalImporter._chave_financeira(tipo_raw)
+        historico = UniversalImporter._chave_financeira(descricao)
+
+        if texto in {"c", "credito", "credit"} or any(
+            token in texto for token in ("receita", "entrada", "venda", "credito")
+        ):
+            return "receita"
+        if texto in {"d", "debito", "debit"} or any(
+            token in texto for token in ("despesa", "saida", "custo", "pagamento", "compra", "debito")
+        ):
+            return "despesa"
+
+        if valor is not None and valor < 0:
+            return "despesa"
+
+        if any(token in historico for token in (
+            "venda", "recebimento", "receita", "credito", "deposito"
+        )):
+            return "receita"
+        if any(token in historico for token in (
+            "compra", "pagamento", "despesa", "custo", "debito", "boleto", "combustivel"
+        )):
+            return "despesa"
+        return None
+
+    @staticmethod
+    def _normalizar_linha_financeira(row, linha_numero):
+        if not isinstance(row, dict):
+            return None, f"Linha {linha_numero}: formato de linha inválido."
+
+        valores = {
+            UniversalImporter._chave_financeira(k): v
+            for k, v in row.items()
+            if k is not None
+        }
+
+        def pick(*aliases):
+            for alias in aliases:
+                value = valores.get(alias)
+                if value is not None and str(value).strip() != "":
+                    return value
+            return None
+
+        descricao = pick(
+            "descricao", "historico", "lancamento", "estabelecimento",
+            "memo", "description", "fornecedor", "favorecido"
+        )
+        categoria = pick(
+            "categoria", "categoriafinanceira", "conta", "planocontas",
+            "grupo", "classificacao"
+        )
+        data = UniversalImporter._data_financeira(pick(
+            "datalancamento", "data", "datamovimento", "date",
+            "dt", "datacontabil", "datapagamento"
+        ))
+
+        debito = UniversalImporter._valor_financeiro(pick(
+            "debito", "debitos", "valordebito", "saida", "saidas", "debit"
+        ))
+        credito = UniversalImporter._valor_financeiro(pick(
+            "credito", "creditos", "valorcredito", "entrada", "entradas", "credit"
+        ))
+
+        tipo_raw = pick("tipo", "natureza", "movimento", "tipomovimento", "operacao", "debitocredito")
+        amount = None
+        if debito is not None and abs(debito) > 0 and credito is not None and abs(credito) > 0:
+            return None, f"Linha {linha_numero}: débito e crédito preenchidos simultaneamente."
+        if debito is not None and abs(debito) > 0:
+            amount = abs(debito)
+            tipo_raw = tipo_raw or "despesa"
+        elif credito is not None and abs(credito) > 0:
+            amount = abs(credito)
+            tipo_raw = tipo_raw or "receita"
+        else:
+            amount = UniversalImporter._valor_financeiro(pick(
+                "valor", "valortotal", "total", "amount", "montante", "valorr"
+            ))
+
+        if not descricao and categoria:
+            descricao = categoria
+        descricao = str(descricao or "").strip()
+        if not descricao:
+            return None, f"Linha {linha_numero}: descrição ausente."
+        if amount is None or amount == 0:
+            return None, f"Linha {linha_numero}: valor ausente ou inválido."
+        if not data:
+            return None, f"Linha {linha_numero}: data ausente ou inválida."
+
+        tipo = UniversalImporter._tipo_financeiro(tipo_raw, descricao, amount)
+        if not tipo:
+            return None, f"Linha {linha_numero}: não foi possível distinguir receita de despesa."
+        if tipo == "receita" and amount < 0:
+            return None, f"Linha {linha_numero}: receita com valor negativo; revisar classificação."
+
+        return {
+            "descricao": descricao[:500],
+            "tipo": tipo,
+            "valor": float(abs(amount)),
+            "categoria": str(categoria or "").strip()[:150],
+            "data_lancamento": data,
+        }, None
+
+    @staticmethod
+    def normalizar_financeiro(dados_brutos, formato: str) -> tuple:
         resultados = []
+        avisos = []
+
+        linhas_brutas = []
         if formato == "excel":
-            for idx, row in enumerate(dados_brutos):
-                try:
-                    desc = row.get('descricao') or row.get('historico') or row.get('nome') or "Sem descrição"
-                    tipo_raw = str(row.get('tipo') or row.get('categoria') or '').lower()
-                    tipo = 'receita' if 'receita' in tipo_raw or 'entrada' in tipo_raw else 'despesa'
-                    valor = float(str(row.get('valor', 0)).replace(',', '.').replace('R$', '').strip()) or 0.0
-                    data = row.get('data_lancamento') or row.get('data') or datetime.now().strftime("%Y-%m-%d")
-                    if valor > 0:
-                        resultados.append({
-                            "descricao": str(desc).strip(),
-                            "tipo": tipo,
-                            "valor": abs(valor),
-                            "categoria": str(row.get('categoria', '')).strip(),
-                            "data_lancamento": str(data)
-                        })
-                except (ValueError, KeyError, TypeError) as e:
-                    logger.exception(f"[Financeiro] Erro na linha {idx}: {row} | Erro: {e}")
-                    continue
-        elif formato == "pdf":
-            linhas = dados_brutos.get('linhas', [])
-            for idx, linha in enumerate(linhas):
-                try:
-                    match = re.search(r'(\d+[.,]?\d*)\s*$', linha)
-                    if match:
-                        valor = float(match.group(1).replace(',', '.'))
-                        desc = linha[:match.start()].strip()
-                        if desc and valor > 0:
-                            resultados.append({
-                                "descricao": desc,
-                                "tipo": "receita" if valor > 0 else "despesa",
-                                "valor": abs(valor),
-                                "categoria": "",
-                                "data_lancamento": datetime.now().strftime("%Y-%m-%d")
-                            })
-                except (ValueError, IndexError) as e:
-                    logger.exception(f"[Financeiro PDF] Erro na linha {idx}: {linha} | Erro: {e}")
-                    continue
+            if isinstance(dados_brutos, list):
+                linhas_brutas = dados_brutos
+            else:
+                return [], ["Planilha Excel sem registros tabulares."]
         elif formato == "csv":
-            linhas = dados_brutos.get('linhas', [])
-            separador = dados_brutos.get('separador', ',')
+            linhas = dados_brutos.get("linhas", []) if isinstance(dados_brutos, dict) else []
+            separador = dados_brutos.get("separador", ",") if isinstance(dados_brutos, dict) else ","
             if not linhas:
-                return []
-            cabecalho = [c.strip().lower() for c in linhas[0].split(separador)]
-            for idx, linha in enumerate(linhas[1:]):
-                try:
-                    colunas = linha.split(separador)
-                    if len(colunas) >= 3:
-                        desc = colunas[0].strip()
-                        tipo = 'receita' if 'receita' in colunas[1].lower() else 'despesa'
-                        valor = float(colunas[2].replace(',', '.'))
-                        if valor > 0:
-                            resultados.append({
-                                "descricao": desc,
-                                "tipo": tipo,
-                                "valor": abs(valor),
-                                "categoria": "",
-                                "data_lancamento": datetime.now().strftime("%Y-%m-%d")
-                            })
-                except (ValueError, IndexError) as e:
-                    logger.exception(f"[Financeiro CSV] Erro na linha {idx+1}: {linha} | Erro: {e}")
+                return [], ["CSV sem cabeçalho ou linhas."]
+            try:
+                reader = csv.reader(linhas, delimiter=separador)
+                cabecalho = [str(c or "").strip() for c in next(reader)]
+                linhas_brutas = [
+                    dict(zip(cabecalho, row))
+                    for row in reader
+                    if row and any(str(value).strip() for value in row)
+                ]
+            except (csv.Error, StopIteration, TypeError) as error:
+                return [], [f"CSV inválido: {error}."]
+        elif formato == "pdf":
+            tabelas = dados_brutos.get("tabelas", []) if isinstance(dados_brutos, dict) else []
+            for tabela in tabelas:
+                if not tabela or len(tabela) < 2:
                     continue
-        return resultados
+                cabecalho = [str(c or "").strip() for c in tabela[0]]
+                for row in tabela[1:]:
+                    if row and any(str(value or "").strip() for value in row):
+                        linhas_brutas.append(dict(zip(cabecalho, row)))
+
+            if not linhas_brutas and isinstance(dados_brutos, dict):
+                # Fallback textual conservador: exige data, valor e tipo inferível
+                # no histórico. Não transforma automaticamente todo valor positivo em receita.
+                for linha in dados_brutos.get("linhas", []):
+                    texto = str(linha or "").strip()
+                    valor_match = re.search(r"(?:R\$\s*)?\(?-?\d[\d.,]*\)?-?\s*$", texto)
+                    data_match = re.search(
+                        r"(?<!\d)(\d{2}[/-]\d{2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})(?!\d)",
+                        texto,
+                    )
+                    if not valor_match or not data_match:
+                        avisos.append("Linha PDF ignorada: data ou valor não identificados.")
+                        continue
+                    descricao = texto[:valor_match.start()].strip()
+                    valor = UniversalImporter._valor_financeiro(valor_match.group(0))
+                    data = UniversalImporter._data_financeira(data_match.group(1))
+                    tipo = UniversalImporter._tipo_financeiro(None, descricao, valor)
+                    if not descricao or valor is None or not data or not tipo:
+                        avisos.append("Linha PDF ignorada: classificação financeira ambígua.")
+                        continue
+                    if tipo == "receita" and valor < 0:
+                        avisos.append("Linha PDF ignorada: receita com valor negativo.")
+                        continue
+                    linhas_brutas.append({
+                        "descricao": descricao,
+                        "tipo": tipo,
+                        "valor": abs(valor),
+                        "data_lancamento": data,
+                        "categoria": "",
+                    })
+        else:
+            return [], [f"Formato financeiro não suportado: {formato}."]
+
+        for idx, row in enumerate(linhas_brutas, start=2):
+            registro, aviso = UniversalImporter._normalizar_linha_financeira(row, idx)
+            if registro:
+                resultados.append(registro)
+            elif aviso:
+                avisos.append(aviso)
+
+        if not resultados and not avisos:
+            avisos.append("Nenhum lançamento financeiro válido foi reconhecido.")
+
+        logger.info(
+            "[Financeiro] Normalização concluída: %s válidos, %s avisos.",
+            len(resultados),
+            len(avisos),
+        )
+        return resultados, avisos
 
     @staticmethod
     def validar_financeiro(movimentacoes: list) -> tuple:
