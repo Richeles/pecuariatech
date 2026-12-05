@@ -109,9 +109,11 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
       case "empresarial":
       case "business":
         return { codigo: "master", exibicao: "Empresarial" };
+      case "premium_dominus":
+      case "premium dominus 360°":
       case "dominus":
       case "dominus 360°":
-        return { codigo: "dominus", exibicao: "Dominus 360°" };
+        return { codigo: "dominus", exibicao: "Premium Dominus 360°" };
       default:
         return { codigo: "starter", exibicao: "Básico" };
     }
@@ -123,49 +125,28 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   useEffect(() => {
     const fetchPlano = async () => {
       try {
-        // 🔁 Tentar via API primeiro
-        const res = await fetch("/api/assinaturas/status");
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.plano) {
-            const mapeado = mapearPlano(data.plano);
-            setPlano(mapeado.codigo);
-            setNomePlano(mapeado.exibicao);
-            return;
-          }
+        // A exibição usa somente o status central, que incorpora
+        // assinatura, concessão gratuita, desconto, trial e Admin Master.
+        const response = await fetch("/api/assinaturas/status", {
+          cache: "no-store",
+        });
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        if (data?.ativo !== true || !data?.plano) return;
+
+        // Admin Master possui acesso integral, não deve ser exibido como Ultra.
+        if (data?.is_admin === true) {
+          setPlano("dominus");
+          setNomePlano("Admin Master");
+          return;
         }
 
-        // ⚡ Fallback de sessão (igual ao upload)
-        const supabase = (await import("@/app/lib/supabase-browser")).createClient();
-        let user = null;
-
-        const { data } = await supabase.auth.getUser();
-        user = data?.user ?? null;
-
-        if (!user) {
-          const { data: { session } } = await supabase.auth.getSession();
-          user = session?.user ?? null;
-        }
-
-        if (!user) {
-          await new Promise((resolve) => setTimeout(resolve, 300));
-          const { data } = await supabase.auth.getUser();
-          user = data?.user ?? null;
-        }
-
-        if (user) {
-          const { data } = await supabase
-            .from("assinaturas")
-            .select("plano")
-            .eq("user_id", user.id)
-            .maybeSingle();
-
-          if (data?.plano) {
-            const mapeado = mapearPlano(data.plano);
-            setPlano(mapeado.codigo);
-            setNomePlano(mapeado.exibicao);
-          }
-        }
+        const mapeado = mapearPlano(data.plano);
+        setPlano(mapeado.codigo);
+        setNomePlano(mapeado.exibicao);
       } catch (error) {
         console.error("Erro ao buscar plano:", error);
       }
@@ -218,67 +199,15 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
     setEtapas(etapasIniciais);
 
     try {
-      // -------------------------------------------------------
-      // OBTENÇÃO RESILIENTE DO USUÁRIO (fallback de sessão)
-      // -------------------------------------------------------
-      const supabase = (await import("@/app/lib/supabase-browser")).createClient();
-      let user = null;
-
-      try {
-        const { data } = await supabase.auth.getUser();
-        user = data?.user ?? null;
-
-        // fallback pela sessão
-        if (!user) {
-          const { data: { session } } = await supabase.auth.getSession();
-          user = session?.user ?? null;
-        }
-
-        // pequena espera caso o cookie ainda esteja sendo restaurado
-        if (!user) {
-          await new Promise((resolve) => setTimeout(resolve, 300));
-          const { data } = await supabase.auth.getUser();
-          user = data?.user ?? null;
-        }
-
-        if (!user) {
-          const apiRes = await fetch("/api/auth/session", {
-            cache: "no-store",
-          });
-
-          if (apiRes.ok) {
-            const data = await apiRes.json();
-            user = data?.user ?? null;
-          }
-        }
-      } catch (err) {
-        console.error("❌ Erro ao obter usuário do Supabase:", err);
-      }
-
-      if (!user?.id) {
-        console.warn("⚠️ Nenhum usuário encontrado após fallback de sessão.");
-        setUploadError("Usuário não autenticado.");
-        setMensagem("❌ Sua sessão expirou. Faça login novamente.");
-        setEtapas(etapasIniciais.map((e) => ({ ...e, status: "erro" })));
-        setLoading(false);
-        return;
-      }
-
-      const finalUserId = user.id;
+      // A identidade e os benefícios são validados pelo gateway server-side.
       const finalTipo = tipo || "auto";
-      const finalPlano = plano || "starter";
-
       const formData = new FormData();
       formData.append("file", arquivo);
       formData.append("tipo", finalTipo);
-      formData.append("user_id", finalUserId);
-      formData.append("plano", finalPlano);
 
-      console.log("📤 Enviando FormData:", {
+      console.log("📤 Enviando arquivo ao gateway autenticado:", {
         file: arquivo.name,
         tipo: finalTipo,
-        userId: finalUserId,
-        plano: finalPlano,
       });
 
       const res = await fetch("/api/upload-arquivo", {
