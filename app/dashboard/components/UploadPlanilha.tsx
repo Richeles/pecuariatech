@@ -40,8 +40,11 @@ type RespostaPython = {
     receita_total: number;
     despesa_total: number;
     lucro: number;
-    roi: number;
+    roi: number | null;
+    margem?: number | null;
+    resultado_sobre_despesas_percentual?: number | null;
   };
+  analise_operacional?: any;
   risco: string;
   oportunidade: string;
   centro_custo: string;
@@ -283,8 +286,12 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
             receita_total: result.auditoria?.receita_total || 0,
             despesa_total: result.auditoria?.despesa_total || 0,
             lucro: result.auditoria?.lucro || 0,
-            roi: result.auditoria?.roi || 0,
+            roi: result.auditoria?.roi ?? null,
+            margem: result.auditoria?.margem ?? null,
+            resultado_sobre_despesas_percentual:
+              result.auditoria?.resultado_sobre_despesas_percentual ?? result.auditoria?.roi ?? null,
           },
+          analise_operacional: result.analise_operacional ?? undefined,
           risco: result.risco || "—",
           oportunidade: result.oportunidade || "—",
           centro_custo: result.centro_custo || "—",
@@ -504,6 +511,21 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           </>
         )}
 
+            {moduloAtual === "rebanho" && resposta.analise_operacional?.tipo === "rebanho" && (
+              <div className="max-w-2xl mx-auto rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/40 p-4 text-left">
+                <h3 className="text-sm font-bold text-[#34D399] mb-3">Indicadores zootécnicos calculados</h3>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div><span className="text-[#A7F3D0]/60">Animais analisados</span><p className="text-white font-semibold">{resposta.analise_operacional.resumo.animais}</p></div>
+                  <div><span className="text-[#A7F3D0]/60">Peso atual médio</span><p className="text-white font-semibold">{resposta.analise_operacional.resumo.peso_atual_medio_kg == null ? "N/D" : resposta.analise_operacional.resumo.peso_atual_medio_kg + " kg"}</p></div>
+                  <div><span className="text-[#A7F3D0]/60">Peso de entrada médio</span><p className="text-white font-semibold">{resposta.analise_operacional.resumo.peso_entrada_medio_kg == null ? "N/D" : resposta.analise_operacional.resumo.peso_entrada_medio_kg + " kg"}</p></div>
+                  <div><span className="text-[#A7F3D0]/60">GMD médio informado</span><p className="text-white font-semibold">{resposta.analise_operacional.resumo.gmd_medio_informado_kg_dia == null ? "N/D" : resposta.analise_operacional.resumo.gmd_medio_informado_kg_dia + " kg/dia"}</p></div>
+                </div>
+                <p className="mt-3 text-xs text-[#A7F3D0]/50">
+                  Pesos e GMD consideram somente registros preenchidos. GMD não é estimado sem datas confiáveis de pesagem.
+                </p>
+              </div>
+            )}
+
         {/* ESPECIALISTAS */}
         {especialistas.length > 0 && (
           <div className="max-w-2xl mx-auto">
@@ -547,8 +569,16 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                 <span className="text-green-400 font-medium">R$ {auditoria.lucro.toLocaleString()}</span>
               </div>
               <div className="flex justify-between border-b border-[#34D399]/10 py-1">
-                <span className="text-[#A7F3D0]/60">ROI</span>
-                <span className="text-[#34D399] font-medium">{auditoria.roi}%</span>
+                <span className="text-[#A7F3D0]/60">Resultado / despesas</span>
+                <span className="text-[#34D399] font-medium">
+                  {auditoria.roi === null ? "N/D" : auditoria.roi + "%"}
+                </span>
+              </div>
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
+                <span className="text-[#A7F3D0]/60">Margem sobre receita</span>
+                <span className="text-[#34D399] font-medium">
+                  {auditoria.margem == null ? "N/D" : auditoria.margem + "%"}
+                </span>
               </div>
               <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
                 <span className="text-[#A7F3D0]/60">Maior risco</span>
@@ -571,6 +601,27 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
               <p className="text-xs text-[#A7F3D0]/80">💡 Recomendação do CFO (Equação Z)</p>
               <p className="text-sm text-white font-medium">{resposta.recomendacao}</p>
             </div>
+            {resposta.analise_operacional?.tipo === "financeiro" && (
+              <div className="mt-4 border-t border-[#34D399]/10 pt-4">
+                <h4 className="text-xs font-bold text-[#34D399] mb-2">Consolidação analítica do Python</h4>
+                <div className="text-xs text-[#A7F3D0]/70 mb-3">
+                  {resposta.analise_operacional.mensal?.length ?? 0} período(s) mensal(is) •
+                  {resposta.analise_operacional.categorias?.length ?? 0} grupo(s) de categoria •
+                  cobertura por categoria: {resposta.analise_operacional.cobertura_categoria_percentual ?? 0}%
+                </div>
+                {Array.isArray(resposta.analise_operacional.categorias) &&
+                  resposta.analise_operacional.categorias.length > 0 && (
+                    <div className="space-y-1">
+                      {resposta.analise_operacional.categorias.slice(0, 6).map((item: any, index: number) => (
+                        <div key={item.tipo + item.categoria + index} className="flex justify-between gap-3 text-xs border-b border-[#34D399]/10 py-1">
+                          <span className="text-[#A7F3D0]/70">{item.tipo} • {item.categoria}</span>
+                          <span className="text-white">R$ {Number(item.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+              </div>
+            )}
           </div>
   
   
