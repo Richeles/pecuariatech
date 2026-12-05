@@ -1432,10 +1432,24 @@ async def importar_arquivo(
             )
 
         facts = resultado_omega["facts"]
-        tipo_final = facts.get("tipo", {}).get("value", "financeiro")
+        tipo_final = facts.get("tipo", {}).get("value", "unknown")
         inseridos = facts.get("inseridos", {}).get("value", 0)
         erros = facts.get("erros", {}).get("value", 0)
         proj = resultado_omega["projection"]
+
+        if tipo_final == "unknown":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "type_unresolved",
+                    "error": "O formato foi lido, mas o módulo de destino não pôde ser identificado com segurança. Selecione Financeiro ou Rebanho manualmente e confira os cabeçalhos.",
+                    "arquivo": file.filename,
+                    "formato": info["formato"].upper(),
+                    "avisos_normalizacao": kernel.center.read("normalization.errors", []) or [],
+                    "trace_id": trace_id,
+                },
+                status_code=422,
+            )
 
         # O retorno só é considerado concluído depois de confirmar
         # canonicalização e persistência efetiva.
