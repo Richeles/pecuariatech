@@ -1427,6 +1427,9 @@ async def importar_arquivo(
         persistence_status = kernel.center.read("persistence.status", "pending")
         normalization_warnings = kernel.center.read("normalization.errors", []) or []
         validation_errors = kernel.center.read("validation.errors", []) or []
+        persistence_errors = kernel.center.read("persistence.errors", []) or []
+        novos_confirmados = int(kernel.center.read("persistence.novos_confirmados", 0) or 0)
+        ja_existiam = int(kernel.center.read("persistence.reutilizados", 0) or 0)
 
         if persistence_status == "adapter_required":
             return JSONResponse(
@@ -1443,6 +1446,24 @@ async def importar_arquivo(
                     "trace_id": trace_id,
                 },
                 status_code=409,
+            )
+
+        if persistence_status == "unknown":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "unknown",
+                    "error": "O Motor π não conseguiu confirmar o resultado completo no Supabase. Parte ou todo o lote pode ter sido gravado; consulte o módulo antes de reenviar o arquivo.",
+                    "possibly_persisted": True,
+                    "reenvio_automatico": False,
+                    "inseridos": inseridos,
+                    "novos_confirmados": novos_confirmados,
+                    "ja_existiam": ja_existiam,
+                    "erros": erros,
+                    "erros_validacao": validation_errors + persistence_errors,
+                    "trace_id": trace_id,
+                },
+                status_code=503,
             )
 
         if not canonical:
@@ -1481,11 +1502,15 @@ async def importar_arquivo(
                     "ok": False,
                     "status": "partial",
                     "error": f"Importação parcial: {inseridos} de {len(canonical)} registros confirmados. Não reenvie o arquivo sem revisar os registros já gravados.",
+                    "module": tipo_final,
                     "inseridos": inseridos,
+                    "novos_confirmados": novos_confirmados,
+                    "ja_existiam": ja_existiam,
                     "erros": erros,
                     "total_validado": len(canonical),
                     "persistence_status": persistence_status,
                     "avisos_normalizacao": normalization_warnings,
+                    "erros_validacao": validation_errors + persistence_errors,
                     "trace_id": trace_id,
                 },
                 status_code=207,
@@ -1659,7 +1684,11 @@ async def importar_arquivo(
             ],
             "ia_usada": False,
             "inseridos": inseridos,
+            "novos_confirmados": novos_confirmados,
+            "ja_existiam": ja_existiam,
+            "idempotencia_verificada": True,
             "erros": erros,
+            "erros_validacao": validation_errors + persistence_errors,
             "persistence_status": persistence_status,
             "projection": proj,
             "trace_id": trace_id,
