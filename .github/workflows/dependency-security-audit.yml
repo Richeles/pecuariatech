@@ -1,0 +1,78 @@
+name: Dependency Security Audit
+
+on:
+  push:
+    branches:
+      - fix/importacao-motor-pi-financeiro-safe-20261205
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  npm-audit:
+    name: npm audit report
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Generate full npm audit report
+        id: audit
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > npm-audit.json
+          audit_exit=$?
+          echo "audit_exit=$audit_exit" >> "$GITHUB_OUTPUT"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
+          const meta = report.metadata?.vulnerabilities || {};
+          const entries = Object.entries(report.vulnerabilities || {});
+          const summary = {
+            total: meta.total ?? entries.length,
+            critical: meta.critical ?? 0,
+            high: meta.high ?? 0,
+            moderate: meta.moderate ?? 0,
+            low: meta.low ?? 0,
+            info: meta.info ?? 0,
+            packages: entries.map(([name, item]) => ({
+              name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              installed: item.installedVersion,
+              fixAvailable: item.fixAvailable
+            }))
+          };
+          fs.writeFileSync('npm-audit-summary.json', JSON.stringify(summary, null, 2));
+          console.log(JSON.stringify(summary, null, 2));
+          NODE
+
+      - name: Upload audit details
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: |
+            npm-audit.json
+            npm-audit-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Fail when critical or high vulnerabilities remain
+        if: steps.audit.outputs.audit_exit == '1'
+        run: |
+          node -e "const r=require('./npm-audit-summary.json'); if (r.critical > 0 || r.high > 0) process.exit(1)"
