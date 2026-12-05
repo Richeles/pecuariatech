@@ -206,6 +206,10 @@ class UniversalImporter:
                 return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "openpyxl não instalado"}
             except:
                 return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo ZIP não é XLSX válido"}
+        elif ext in ('txt', 'md'):
+            # A extensão explícita prevalece sobre vírgulas/ponto e vírgula no texto.
+            # O leitor tenta UTF-8, Latin-1 e CP-1252 antes da normalização.
+            return {"formato": "text", "extensao": ext, "valido": True}
         elif assinatura == 'csv':
             return {"formato": "csv", "extensao": ext, "valido": True}
         else:
