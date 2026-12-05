@@ -1,7 +1,10 @@
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Header
 from fastapi.responses import Response, JSONResponse
 from dotenv import load_dotenv
+import json
 import logging
+import os
+import secrets
 import pandas as pd
 import io
 import re
@@ -965,8 +968,60 @@ async def importar_arquivo(
     file: UploadFile = File(...),
     user_id: str = Form(...),
     tipo: str = Form("auto"),
-    plano: str = Form("starter")
+    plano: str = Form("starter"),
+    beneficios: str = Form(...),
+    nivel: int = Form(1),
+    x_pi_internal_token: str | None = Header(default=None),
 ):
+    expected_token = (
+        os.getenv("MOTOR_PI_INTERNAL_TOKEN")
+        or os.getenv("ESR_INTERNAL_TOKEN")
+    )
+
+    if not expected_token:
+        return JSONResponse(
+            {"error": "Autenticação interna do Motor π não configurada."},
+            status_code=503,
+        )
+
+    if not x_pi_internal_token or not secrets.compare_digest(
+        x_pi_internal_token,
+        expected_token,
+    ):
+        return JSONResponse(
+            {"error": "Autenticação interna inválida."},
+            status_code=401,
+        )
+
+    try:
+        user_id = str(uuid.UUID(user_id))
+    except (ValueError, TypeError, AttributeError):
+        return JSONResponse(
+            {"error": "Identidade de usuário inválida."},
+            status_code=400,
+        )
+
+    tipo = (tipo or "auto").strip().lower()
+    if tipo not in {"auto", "financeiro", "rebanho", "pastagem", "engorda"}:
+        return JSONResponse(
+            {"error": "Tipo de importação inválido."},
+            status_code=400,
+        )
+
+    try:
+        beneficios_data = json.loads(beneficios)
+    except (json.JSONDecodeError, TypeError):
+        return JSONResponse(
+            {"error": "Benefícios de acesso inválidos."},
+            status_code=400,
+        )
+
+    if not isinstance(beneficios_data, dict) or nivel < 1:
+        return JSONResponse(
+            {"error": "Contexto de autorização inválido."},
+            status_code=400,
+        )
+
     # === RESONÂNCIA: trace_id único para este upload ===
     trace_id = f"TRACE-{tipo.upper()}-{uuid.uuid4().hex[:8]}"
     request_id = uuid.uuid4().hex[:8]
@@ -1003,7 +1058,14 @@ async def importar_arquivo(
 
         info = UniversalImporter.detectar(file.filename, conteudo)
         if info["formato"] == "unknown" or not info.get("valido"):
-            return JSONResponse({"error": f"Formato não reconhecido", "request_id": request_id}, status_code=400)
+            return JSONResponse({"error": "Formato não reconhecido", "request_id": request_id}, status_code=400)
+
+        # Mantém a restrição já exibida no componente: PDF a partir do Profissional.
+        if info["formato"] == "pdf" and nivel < 2:
+            return JSONResponse(
+                {"error": "Importação de PDF não disponível neste nível."},
+                status_code=403,
+            )
 
         engine = info.get("engine")
         dados_brutos = UniversalImporter.ler(conteudo, info["formato"], engine=engine)
@@ -1041,8 +1103,21 @@ async def importar_arquivo(
             formato=info["formato"],
             filename=file.filename,
             dados_brutos=dados_brutos,
-            tipo=tipo  # "auto" aciona inferência automática
+            tipo=tipo,  # "auto" continua acionando o TypeInferenceMotor existente
+            beneficios=beneficios_data,
         )
+
+        # PersistenceMotor bloqueia o INSERT se o módulo identificado
+        # não estiver incluído nos benefícios autenticados pelo gateway.
+        if kernel.center.read("persistence.status") == "blocked":
+            tipo_bloqueado = kernel.center.read("tipo", "desconhecido")
+            return JSONResponse(
+                {
+                    "error": "O plano não inclui importação para o módulo identificado.",
+                    "module": tipo_bloqueado,
+                },
+                status_code=403,
+            )
 
         facts = resultado_omega["facts"]
         tipo_final = facts.get("tipo", {}).get("value", "financeiro")

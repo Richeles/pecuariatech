@@ -65,10 +65,23 @@ export default function FinanceiroClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          user_id: data?.user_id || "96a1a441-c0f6-43b2-9cb7-4fadc17fd261",
           dados: data,
         }),
       });
+      if (!res.ok) {
+        const payload = await res.json().catch(() => null);
+        throw new Error(
+          payload?.error ||
+          payload?.message ||
+          "Falha ao gerar o relatório financeiro."
+        );
+      }
+
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.includes("spreadsheetml")) {
+        throw new Error("O servidor retornou um arquivo inválido.");
+      }
+
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -77,7 +90,11 @@ export default function FinanceiroClient() {
       a.click();
     } catch (error) {
       console.error("Erro ao exportar:", error);
-      alert("Erro ao gerar relatório. Tente novamente.");
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Erro ao gerar relatório. Tente novamente."
+      );
     }
   };
 

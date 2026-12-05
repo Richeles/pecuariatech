@@ -5,7 +5,7 @@ from supabase_client import supabase
 logger = logging.getLogger(__name__)
 
 class PersistenceMotor:
-    observes = ["canonical_model", "tipo", "user_id"]
+    observes = ["canonical_model", "tipo", "user_id", "beneficios"]
 
     def execute(self, center):
         canonical = center.read("canonical_model")
@@ -16,6 +16,49 @@ class PersistenceMotor:
             return
         if center.read("persistence.status") == "done":
             return
+
+        # O tipo já foi identificado pelo fluxo normal do Motor π.
+        # A autorização é aplicada imediatamente antes do primeiro INSERT.
+        beneficios = center.read("beneficios")
+        if beneficios is not None:
+            beneficio_por_tipo = {
+                "financeiro": "financeiro",
+                "rebanho": "rebanho",
+                "pastagem": "pastagem",
+                "engorda": "engorda_base",
+            }
+            beneficio_requerido = beneficio_por_tipo.get(tipo)
+            autorizado = (
+                isinstance(beneficios, dict)
+                and beneficio_requerido is not None
+                and beneficios.get(beneficio_requerido) is True
+            )
+
+            if not autorizado:
+                logger.warning(
+                    "Importação bloqueada pelo Plan Gate: tipo=%s user_id=%s",
+                    tipo,
+                    user_id,
+                )
+                center.publish(
+                    "inseridos",
+                    0,
+                    confidence=1.0,
+                    source="persistence",
+                )
+                center.publish(
+                    "erros",
+                    len(canonical),
+                    confidence=1.0,
+                    source="persistence",
+                )
+                center.publish(
+                    "persistence.status",
+                    "blocked",
+                    confidence=1.0,
+                    source="persistence",
+                )
+                return
 
         table_map = {
             "financeiro": "movimentacoes",
