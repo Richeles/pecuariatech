@@ -2,34 +2,73 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+
 class NormalizerMotor:
     observes = ["dados_brutos", "tipo", "formato"]
 
+    @staticmethod
+    def _linhas_esperadas(dados, formato):
+        if isinstance(dados, list):
+            return len(dados)
+
+        if not isinstance(dados, dict):
+            return 0
+
+        if formato == "csv":
+            return max(0, len(dados.get("linhas", [])) - 1)
+
+        if formato == "pdf":
+            return sum(
+                max(0, len(table) - 1)
+                for table in dados.get("tabelas", [])
+                if table
+            )
+
+        if formato in ("docx", "text"):
+            return len(dados.get("linhas", []))
+
+        return 0
+
     def execute(self, center):
         dados = center.read("dados_brutos")
-        tipo = center.read("tipo", "financeiro")
+        tipo = center.read("tipo", "unknown")
         formato = center.read("formato", "csv")
+
         if not dados:
             return
 
         normalizado = self._normalizar(dados, formato, tipo)
         avisos = []
 
-        # O normalizador financeiro retorna (registros, avisos).
-        # Os demais módulos preservam o contrato original de lista.
         if isinstance(normalizado, tuple) and len(normalizado) == 2:
             canonical, avisos = normalizado
+        else:
+            canonical = normalizado
+
+        if tipo == "rebanho":
+            esperadas = self._linhas_esperadas(dados, formato)
+            ignoradas = max(0, esperadas - len(canonical or []))
+            if ignoradas:
+                avisos.append(
+                    f"{ignoradas} linha(s) do Rebanho não foram convertidas. "
+                    "Confira brinco, peso de entrada, cabeçalhos e formato das datas."
+                )
+
+        if avisos:
             center.publish(
                 "normalization.errors",
                 avisos,
                 confidence=1.0,
                 source="normalizer",
             )
-        else:
-            canonical = normalizado
 
         if canonical:
-            center.publish("canonical_model", canonical, confidence=0.95, source="normalizer")
+            center.publish(
+                "canonical_model",
+                canonical,
+                confidence=0.95,
+                source="normalizer",
+            )
         else:
             center.publish(
                 "normalization.status",
@@ -39,14 +78,20 @@ class NormalizerMotor:
             )
 
     def _normalizar(self, dados_brutos, formato, tipo):
-        # Usa os normalizadores reais do UniversalImporter (import local para evitar circular)
         from main import UniversalImporter
 
+        if tipo == "unknown":
+            return [], [
+                "Não foi possível identificar o módulo com segurança. "
+                "Selecione Financeiro ou Rebanho manualmente antes de importar."
+            ]
         if tipo == "pastagem":
             return UniversalImporter.normalizar_pastagem(dados_brutos, formato)
-        elif tipo == "rebanho":
+        if tipo == "rebanho":
             return UniversalImporter.normalizar_rebanho(dados_brutos, formato)
-        elif tipo == "engorda":
+        if tipo == "engorda":
             return UniversalImporter.normalizar_engorda(dados_brutos, formato)
-        else:
+        if tipo == "financeiro":
             return UniversalImporter.normalizar_financeiro(dados_brutos, formato)
+
+        return [], [f"Módulo não suportado pelo normalizador: {tipo}."]
