@@ -48,6 +48,26 @@ function criarClienteAdmin() {
   });
 }
 
+function obterNomeUsuario(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object") return null;
+
+  const valores = metadata as Record<string, unknown>;
+  const candidatos = [
+    valores.pecuaria_nome,
+    valores.nome,
+    valores.full_name,
+    valores.name,
+    valores.display_name,
+  ];
+
+  const nome = candidatos.find(
+    (valor): valor is string =>
+      typeof valor === "string" && valor.trim().length > 0
+  );
+
+  return nome ? nome.trim().slice(0, 120) : null;
+}
+
 /*
  * GET
  * Lista usuários somente para o Admin Master.
@@ -80,6 +100,7 @@ export async function GET() {
 
     const usuarios = data.users.map((usuario) => ({
       id: usuario.id,
+      nome: obterNomeUsuario(usuario.user_metadata),
       email: usuario.email ?? null,
       created_at: usuario.created_at,
     }));

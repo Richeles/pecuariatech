@@ -9,6 +9,7 @@ import {
 
 type Usuario = {
   id: string;
+  nome?: string | null;
   email: string | null;
   created_at: string;
 };
@@ -131,12 +132,12 @@ export default function ConcessaoUsuarioClient() {
     if (!termo) return usuarios;
 
     return usuarios.filter((usuario) => {
+      const nome = usuario.nome ?? "";
       const email = usuario.email ?? "";
       const identificador = usuario.id;
 
-      return (
-        email.toLocaleLowerCase("pt-BR").includes(termo) ||
-        identificador.toLocaleLowerCase("pt-BR").includes(termo)
+      return [nome, email, identificador].some((valor) =>
+        valor.toLocaleLowerCase("pt-BR").includes(termo)
       );
     });
   }, [usuarios, busca]);
@@ -196,7 +197,7 @@ export default function ConcessaoUsuarioClient() {
   }
 
   return (
-    <section className="rounded-xl border border-emerald-300 bg-white p-6 shadow-sm">
+    <section className="rounded-xl border border-emerald-300 bg-white p-6 text-[#173222] shadow-sm">
       <div className="mb-5">
         <p className="text-xs font-bold uppercase tracking-widest text-emerald-700">
           Acesso gratuito individual
@@ -218,7 +219,7 @@ export default function ConcessaoUsuarioClient() {
             htmlFor="concessao-busca"
             className="mb-2 block text-sm font-semibold text-gray-700"
           >
-            Localizar usuário por e-mail ou UUID
+            Localizar produtor por nome, e-mail ou UUID
           </label>
 
           <input
@@ -229,9 +230,9 @@ export default function ConcessaoUsuarioClient() {
               setBusca(event.target.value);
               setUserId("");
             }}
-            placeholder="Digite o e-mail ou UUID do usuário"
+            placeholder="Digite o nome, e-mail ou UUID do produtor"
             disabled={carregandoUsuarios || salvando}
-            className="w-full rounded-lg border border-gray-300 bg-white p-3 text-sm"
+            className="w-full rounded-lg border border-gray-300 bg-white p-3 text-sm text-[#173222] placeholder:text-gray-500 caret-[#173222] outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
           />
         </div>
 
@@ -249,7 +250,7 @@ export default function ConcessaoUsuarioClient() {
             onChange={(event) => setUserId(event.target.value)}
             required
             disabled={carregandoUsuarios || salvando}
-            className="w-full rounded-lg border border-gray-300 bg-white p-3 text-sm"
+            className="w-full rounded-lg border border-gray-300 bg-white p-3 text-sm text-[#173222] outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 [color-scheme:light]"
           >
             <option value="">
               {carregandoUsuarios
@@ -259,7 +260,7 @@ export default function ConcessaoUsuarioClient() {
 
             {usuariosFiltrados.map((usuario) => (
               <option key={usuario.id} value={usuario.id}>
-                {usuario.email ?? "Sem e-mail"} — {usuario.id.slice(0, 8)}
+                {usuario.nome ? `${usuario.nome} — ` : ""}{usuario.email ?? "Sem e-mail"} — {usuario.id.slice(0, 8)}
               </option>
             ))}
           </select>
