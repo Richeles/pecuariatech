@@ -32,7 +32,7 @@ class TypeInferenceMotor:
             else:
                 logger.warning("[TypeInference] CSV sem linhas interpretáveis")
                 return "financeiro"
-        elif formato == "excel":
+        elif formato in ("excel", "docx"):
             if isinstance(dados_brutos, list) and dados_brutos:
                 cabecalho = [c.lower() for c in dados_brutos[0].keys()]
         else:
