@@ -376,59 +376,82 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           </div>
         )}
 
-        {/* ÍNDICES DE IMPLANTAÇÃO */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-2xl mx-auto">
-          <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
-            <div className="text-2xl font-bold text-[#34D399]">{resposta.indice_implantacao}%</div>
-            <div className="text-xs text-[#A7F3D0]/60">Implantação</div>
-          </div>
-          <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
-            <div className="text-2xl font-bold text-[#34D399]">{resposta.confiabilidade}%</div>
-            <div className="text-xs text-[#A7F3D0]/60">Confiabilidade</div>
-          </div>
-          <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
-            <div className="text-2xl font-bold text-[#34D399]">{resposta.qualidade_documento}%</div>
-            <div className="text-xs text-[#A7F3D0]/60">Qualidade Doc.</div>
-          </div>
-          <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
-            <div className="text-2xl font-bold text-[#34D399]">{resposta.cobertura_financeira}%</div>
-            <div className="text-xs text-[#A7F3D0]/60">Cobertura Fin.</div>
-          </div>
-        </div>
-
-        {/* MÓDULOS IMPLANTADOS */}
-        <div className="max-w-2xl mx-auto">
-          <p className="text-xs font-bold text-[#A7F3D0]/40 uppercase tracking-wider mb-2 text-center">Módulos Atualizados</p>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            {[
-              { key: "financeiro", label: "Financeiro" },
-              { key: "dashboard", label: "Dashboard HUB" },
-              { key: "views", label: "Views (Y)" },
-              { key: "motor_pi", label: "Motor π" },
-              { key: "linha_tempo", label: "Linha do Tempo" },
-              { key: "planilha_operacional", label: "Planilha Operacional" },
-              { key: "especialistas", label: "Especialistas", colSpan: true },
-            ].map((item) => (
-              <div
-                key={item.key}
-                className={`bg-[#0F2A1A]/30 rounded-lg p-3 flex items-center gap-2 ${
-                  item.colSpan ? "col-span-2 justify-center" : ""
-                }`}
-              >
-                <span
-                  className={
-                    modulos[item.key as keyof typeof modulos]
-                      ? "text-green-400"
-                      : "text-yellow-400"
-                  }
-                >
-                  {modulos[item.key as keyof typeof modulos] ? "✓" : "⏳"}
-                </span>
-                <span className="text-xs text-[#A7F3D0]/80">{item.label}</span>
+        {moduloAtual === "financeiro" ? (
+          <>
+            {/* INDICADORES FINANCEIROS DO ARQUIVO */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-2xl mx-auto">
+              <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
+                <div className="text-2xl font-bold text-[#34D399]">{resposta.confiabilidade}%</div>
+                <div className="text-xs text-[#A7F3D0]/60">Validação</div>
               </div>
-            ))}
-          </div>
-        </div>
+              <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
+                <div className="text-2xl font-bold text-[#34D399]">{resposta.lancamentos_estimados}</div>
+                <div className="text-xs text-[#A7F3D0]/60">Registros reconhecidos</div>
+              </div>
+              <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
+                <div className="text-2xl font-bold text-[#34D399]">{resposta.inseridos}</div>
+                <div className="text-xs text-[#A7F3D0]/60">Persistidos</div>
+              </div>
+              <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
+                <div className="text-2xl font-bold text-[#34D399]">{resposta.categorias}</div>
+                <div className="text-xs text-[#A7F3D0]/60">Categorias</div>
+              </div>
+            </div>
+
+            {/* MÓDULOS FINANCEIROS ATUALIZADOS */}
+            <div className="max-w-2xl mx-auto">
+              <p className="text-xs font-bold text-[#A7F3D0]/40 uppercase tracking-wider mb-2 text-center">Módulos atualizados</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                {[
+                  { key: "financeiro", label: "Financeiro" },
+                  { key: "dashboard", label: "Dashboard HUB" },
+                  { key: "views", label: "Views (Y)" },
+                  { key: "motor_pi", label: "Motor π" },
+                  { key: "linha_tempo", label: "Linha do Tempo" },
+                  { key: "planilha_operacional", label: "Planilha Operacional" },
+                  { key: "especialistas", label: "Especialistas", colSpan: true },
+                ].map((item) => (
+                  <div
+                    key={item.key}
+                    className={`bg-[#0F2A1A]/30 rounded-lg p-3 flex items-center gap-2 ${item.colSpan ? "col-span-2 justify-center" : ""}`}
+                  >
+                    <span className={modulos[item.key as keyof typeof modulos] ? "text-green-400" : "text-yellow-400"}>
+                      {modulos[item.key as keyof typeof modulos] ? "✓" : "⏳"}
+                    </span>
+                    <span className="text-xs text-[#A7F3D0]/80">{item.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* RESULTADO OPERACIONAL — SEM INDICADORES FINANCEIROS ARTIFICIAIS */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-2xl mx-auto">
+              {[
+                { label: "Reconhecidos", value: resposta.lancamentos_estimados },
+                { label: "Persistidos", value: resposta.inseridos },
+                { label: "Validação", value: `${resposta.confiabilidade}%` },
+                { label: "Avisos", value: resposta.avisos_normalizacao?.length ?? 0 },
+              ].map((item) => (
+                <div key={item.label} className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
+                  <div className="text-2xl font-bold text-[#34D399]">{item.value}</div>
+                  <div className="text-xs text-[#A7F3D0]/60">{item.label}</div>
+                </div>
+              ))}
+            </div>
+            <div className="max-w-2xl mx-auto grid grid-cols-2 gap-2">
+              <div className="bg-[#0F2A1A]/30 rounded-lg p-3 flex items-center gap-2">
+                <span className="text-green-400">✓</span>
+                <span className="text-xs text-[#A7F3D0]/80">{destinoModulo.label} — fonte de dados oficial</span>
+              </div>
+              <div className="bg-[#0F2A1A]/30 rounded-lg p-3 flex items-center gap-2">
+                <span className="text-green-400">✓</span>
+                <span className="text-xs text-[#A7F3D0]/80">Motor π — persistência confirmada</span>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* ESPECIALISTAS */}
         {especialistas.length > 0 && (
