@@ -337,6 +337,25 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           )}
         </div>
 
+        {resposta.avisos_normalizacao && resposta.avisos_normalizacao.length > 0 && (
+          <div className="max-w-2xl mx-auto rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-left">
+            <p className="text-sm font-bold text-amber-200">
+              {resposta.avisos_normalizacao.length} linha(s) precisam de revisão
+            </p>
+            <p className="mt-1 text-xs text-amber-100/70">
+              Esses registros não foram persistidos. Corrija o arquivo antes de tentar importá-los novamente.
+            </p>
+            <ul className="mt-2 space-y-1 text-xs text-amber-100/80">
+              {resposta.avisos_normalizacao.slice(0, 8).map((aviso, index) => (
+                <li key={index}>• {aviso}</li>
+              ))}
+              {resposta.avisos_normalizacao.length > 8 && (
+                <li>• Mais {resposta.avisos_normalizacao.length - 8} aviso(s) não exibido(s).</li>
+              )}
+            </ul>
+          </div>
+        )}
+
         {/* ÍNDICES DE IMPLANTAÇÃO */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-2xl mx-auto">
           <div className="bg-[#0F2A1A]/30 rounded-xl p-3 text-center border border-[#34D399]/10">
