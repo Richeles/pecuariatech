@@ -83,23 +83,39 @@ class PersistenceMotor:
                     "criado_em": datetime.now().isoformat()
                 })
             try:
-                supabase.table(table).insert(payload).execute()
-                inseridos += len(batch)
+                response = supabase.table(table).insert(payload).select("id").execute()
+                returned = response.data or []
+                if len(returned) != len(batch):
+                    raise RuntimeError(
+                        f"Persistência sem confirmação integral: esperado={len(batch)}, confirmado={len(returned)}"
+                    )
+                inseridos += len(returned)
             except Exception as e:
                 logger.exception(f"Erro no lote {i}: {e}")
-                # Fallback: tenta inserir um a um no lote problemático
+                # Fallback individual: só contabiliza quando o Supabase devolve o ID criado.
                 for registro in batch:
                     try:
-                        supabase.table(table).insert({
+                        response = supabase.table(table).insert({
                             "user_id": user_id,
                             **registro,
                             "criado_em": datetime.now().isoformat()
-                        }).execute()
-                        inseridos += 1
+                        }).select("id").execute()
+                        returned = response.data or []
+                        if len(returned) == 1 and returned[0].get("id"):
+                            inseridos += 1
+                        else:
+                            erros += 1
+                            logger.error("[Persistence] INSERT sem confirmação de ID retornado.")
                     except Exception as e2:
                         logger.exception(f"Falha individual: {e2}")
                         erros += 1
 
         center.publish("inseridos", inseridos, confidence=1.0, source="persistence")
         center.publish("erros", erros, confidence=1.0, source="persistence")
-        center.publish("persistence.status", "done", confidence=1.0, source="persistence")
+        if inseridos == len(canonical) and erros == 0:
+            status = "done"
+        elif inseridos > 0:
+            status = "partial"
+        else:
+            status = "failed"
+        center.publish("persistence.status", status, confidence=1.0, source="persistence")
