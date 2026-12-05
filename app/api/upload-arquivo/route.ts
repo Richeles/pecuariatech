@@ -1,216 +1,226 @@
-// app/api/upload-arquivo/route.ts
-
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { getStatusPlanoSSR } from "@/app/lib/getStatusPlanoSSR";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const TIMEOUT_MS = 60000;
+const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
 const PYTHON_API_URL =
   process.env.PYTHON_API_URL ||
   "https://pecuariatech-motor-pi.onrender.com";
 
-console.log("==========================================");
-console.log("✅ API Upload carregada");
-console.log("Runtime:", runtime);
-console.log("Python:", PYTHON_API_URL);
-console.log("==========================================");
+const TIPOS_PERMITIDOS = new Set([
+  "auto",
+  "financeiro",
+  "rebanho",
+  "pastagem",
+  "engorda",
+]);
 
 export async function POST(req: NextRequest) {
-  const requestId = randomUUID().substring(0, 8);
-  const start = Date.now();
-
-  console.log(``);
-  console.log(`==============================`);
-  console.log(`[${requestId}] NOVO UPLOAD`);
-  console.log(`==============================`);
+  const requestId = randomUUID().slice(0, 8);
+  const startedAt = Date.now();
 
   try {
-    if (!PYTHON_API_URL) {
-      console.error(`[${requestId}] PYTHON_API_URL não configurada`);
+    // Z: identidade e classificação RTV vêm do servidor, nunca do FormData.
+    const operationalAccess = await requireNonRtvOperationalAccess();
 
+    if (!operationalAccess.allowed) {
       return NextResponse.json(
-        {
-          error: "PYTHON_API_URL não configurada",
-        },
-        {
-          status: 500,
-        }
+        { error: operationalAccess.reason },
+        { status: operationalAccess.status }
       );
     }
 
-    console.log(`[${requestId}] Lendo FormData...`);
+    // Y: plano e benefícios vêm do status central, incluindo
+    // assinatura paga, concessão gratuita, desconto e trial.
+    const status = await getStatusPlanoSSR(req);
+
+    if (status.degraded) {
+      return NextResponse.json(
+        { error: "Não foi possível validar os benefícios do plano." },
+        { status: 503 }
+      );
+    }
+
+    if (!status.ativo) {
+      return NextResponse.json(
+        { error: "Assinatura, concessão ou trial ativo necessário." },
+        { status: 401 }
+      );
+    }
+
+    // O importador é acessado pela área Financeiro; benefício essencial transversal.
+    if (status.beneficios.financeiro !== true) {
+      return NextResponse.json(
+        { error: "Financeiro não disponível para este acesso." },
+        { status: 403 }
+      );
+    }
+
+    // Segredo interno compartilhado somente entre Vercel e Motor π.
+    // Fallback mantém compatibilidade com o segredo já usado pelo eixo ESR.
+    const internalToken =
+      process.env.MOTOR_PI_INTERNAL_TOKEN?.trim() ||
+      process.env.ESR_INTERNAL_TOKEN?.trim();
+
+    if (!internalToken) {
+      console.error("[UPLOAD][CONFIG]", "internal_runtime_token_missing");
+      return NextResponse.json(
+        { error: "Integração segura com o Motor π não configurada." },
+        { status: 503 }
+      );
+    }
+
+    let pythonBase: URL;
+    try {
+      pythonBase = new URL(PYTHON_API_URL);
+    } catch {
+      return NextResponse.json(
+        { error: "PYTHON_API_URL inválida." },
+        { status: 503 }
+      );
+    }
+
+    if (
+      pythonBase.search ||
+      pythonBase.hash ||
+      (process.env.NODE_ENV === "production" &&
+        pythonBase.protocol !== "https:")
+    ) {
+      return NextResponse.json(
+        { error: "Configure PYTHON_API_URL com HTTPS e sem parâmetros adicionais." },
+        { status: 503 }
+      );
+    }
 
     const formData = await req.formData();
+    const fileValue = formData.get("file");
+    const file =
+      fileValue && typeof fileValue !== "string"
+        ? (fileValue as File)
+        : null;
+    const tipo = String(formData.get("tipo") ?? "auto")
+      .trim()
+      .toLowerCase();
 
-    const file = formData.get("file") as File | null;
-    const tipo = formData.get("tipo") as string | null;
-    const userId = formData.get("user_id") as string | null;
-    const plano = formData.get("plano") as string |null;
-
-    console.log(`[${requestId}] Dados recebidos`);
-
-    console.table({
-      arquivo: file?.name,
-      tamanho: file?.size,
-      mime: file?.type,
-      tipo,
-      userId,
-      plano,
-    });
-
-    if (!file)
+    if (!file) {
       return NextResponse.json(
-        { error: "Arquivo não enviado" },
+        { error: "Arquivo não enviado." },
         { status: 400 }
       );
+    }
 
-    if (!tipo)
+    if (!TIPOS_PERMITIDOS.has(tipo)) {
       return NextResponse.json(
-        { error: "Tipo obrigatório" },
+        { error: "Tipo de importação inválido." },
         { status: 400 }
       );
+    }
 
-    if (!userId)
+    if (file.size <= 0) {
       return NextResponse.json(
-        { error: "user_id obrigatório" },
+        { error: "Arquivo vazio." },
         { status: 400 }
       );
+    }
+
+    if (file.size > MAX_FILE_SIZE) {
+      return NextResponse.json(
+        { error: "Arquivo excede o limite de 50 MB." },
+        { status: 413 }
+      );
+    }
 
     const pythonForm = new FormData();
-
-    pythonForm.append("file", file);
+    pythonForm.append("file", file, file.name);
     pythonForm.append("tipo", tipo);
-    pythonForm.append("user_id", userId);
 
-    if (plano)
-      pythonForm.append("plano", plano);
+    // Identidade e autorização sempre determinadas no servidor.
+    pythonForm.append("user_id", operationalAccess.userId);
+    pythonForm.append("plano", status.plano);
+    pythonForm.append("beneficios", JSON.stringify(status.beneficios));
+    pythonForm.append("nivel", String(status.nivel));
 
-    const url = `${PYTHON_API_URL}/api/importar/arquivo`;
-
-    console.log(`[${requestId}] URL Python`);
-    console.log(url);
-
+    const endpoint = `${pythonBase.toString().replace(/\/+$/, "")}/api/importar/arquivo`;
     const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
-    const timeout = setTimeout(() => {
-      controller.abort();
-    }, TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "X-Pi-Internal-Token": internalToken,
+          Accept: "application/json",
+        },
+        body: pythonForm,
+        signal: controller.signal,
+        cache: "no-store",
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
 
-    console.log(`[${requestId}] Enviando arquivo ao Motor π`);
-
-    const response = await fetch(url, {
-      method: "POST",
-      body: pythonForm,
-      signal: controller.signal,
-      cache: "no-store",
-    });
-
-    clearTimeout(timeout);
-
-    const tempo = Date.now() - start;
-
-    console.log(
-      `[${requestId}] Python respondeu (${response.status}) em ${tempo}ms`
-    );
-
-    const body = await response.text();
-
-    console.log(
-      `[${requestId}] Primeiros 500 caracteres`
-    );
-
-    console.log(body.substring(0, 500));
-
-    let json: any;
+    const responseText = await response.text();
+    let payload: any;
 
     try {
-      json = JSON.parse(body);
+      payload = JSON.parse(responseText);
     } catch {
-      json = {
-        raw: body,
-      };
+      payload = { detail: responseText.slice(0, 500) };
     }
 
     if (!response.ok) {
-      console.error(`[${requestId}] Erro vindo do Motor π`);
+      const statusCode =
+        response.status >= 400 && response.status <= 599
+          ? response.status
+          : 502;
 
       return NextResponse.json(
         {
           error:
-            json.error ??
-            json.detail ??
-            "Erro no Motor π",
-
-          detail:
-            json.detail ??
-            json.message ??
-            json.raw ??
-            "",
-
-          traceback:
-            json.traceback ?? null,
+            payload.error ??
+            payload.detail ??
+            "Falha no processamento do Motor π.",
+          request_id: requestId,
         },
-        {
-          status: response.status,
-        }
+        { status: statusCode }
       );
     }
 
-    console.log(`[${requestId}] Upload concluído`);
+    console.info("[UPLOAD][OK]", {
+      request_id: requestId,
+      elapsed_ms: Date.now() - startedAt,
+      trace_id: payload.trace_id ?? null,
+    });
 
-    return NextResponse.json(json);
+    return NextResponse.json(payload, {
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  } catch (error) {
+    const aborted =
+      error instanceof Error && error.name === "AbortError";
 
-  } catch (error: any) {
-
-    console.error(`[${requestId}] ERRO GERAL`);
-
-    console.error(error);
-
-    if (error.name === "AbortError") {
-
+    if (aborted) {
       return NextResponse.json(
-        {
-          error: "Timeout",
-
-          detail: `Motor π demorou mais de ${TIMEOUT_MS / 1000}s`,
-        },
-        {
-          status: 504,
-        }
+        { error: "Tempo limite excedido no Motor π." },
+        { status: 504 }
       );
-
     }
 
-    if (
-      error.code === "ECONNREFUSED" ||
-      error.code === "ENOTFOUND"
-    ) {
-
-      return NextResponse.json(
-        {
-          error: "Motor π indisponível",
-
-          detail: error.message,
-        },
-        {
-          status: 503,
-        }
-      );
-
-    }
+    console.error("[UPLOAD][ERROR]", {
+      request_id: requestId,
+      message: error instanceof Error ? error.message : "unknown_error",
+    });
 
     return NextResponse.json(
-      {
-        error: "Erro interno",
-
-        detail: error.message,
-      },
-      {
-        status: 500,
-      }
+      { error: "Não foi possível concluir a importação." },
+      { status: 500 }
     );
   }
 }
