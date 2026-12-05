@@ -1604,12 +1604,12 @@ async def importar_arquivo(
             except (InvalidOperation, TypeError, ValueError):
                 return zero
 
-        def decimal_operacional(value):
+        def decimal_operacional(value, permitir_negativo=False):
             if value is None or str(value).strip() == "":
                 return None
             try:
                 amount = Decimal(str(value))
-                if not amount.is_finite() or amount < 0:
+                if not amount.is_finite() or (amount < 0 and not permitir_negativo):
                     return None
                 return amount
             except (InvalidOperation, TypeError, ValueError):
@@ -1779,17 +1779,19 @@ async def importar_arquivo(
                 (decimal_operacional(row.get("peso_atual")) for row in canonical)
                 if value is not None
             ]
+            # GMD negativo é válido: representa perda média diária de peso.
             gmd_informados = [
                 value for value in
-                (decimal_operacional(row.get("gmd")) for row in canonical)
+                (decimal_operacional(row.get("gmd"), permitir_negativo=True) for row in canonical)
                 if value is not None
             ]
 
-            def media_decimal(values):
+            def media_decimal(values, casas=2):
                 if not values:
                     return None
+                quant = Decimal("1").scaleb(-casas)
                 return (sum(values, Decimal("0")) / Decimal(len(values))).quantize(
-                    centavo, rounding=ROUND_HALF_UP
+                    quant, rounding=ROUND_HALF_UP
                 )
 
             def distribuicao(campo):
@@ -1814,7 +1816,7 @@ async def importar_arquivo(
                     "peso_atual_medio_kg": numero_json(media_decimal(pesos_atuais)),
                     "peso_atual_total_informado_kg": numero_json(sum(pesos_atuais, Decimal("0"))),
                     "com_gmd_informado": len(gmd_informados),
-                    "gmd_medio_informado_kg_dia": numero_json(media_decimal(gmd_informados)),
+                    "gmd_medio_informado_kg_dia": numero_json(media_decimal(gmd_informados, casas=3), casas=3),
                     "gmd_calculado": False,
                 },
                 "distribuicao": {
