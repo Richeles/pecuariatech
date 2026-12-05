@@ -408,11 +408,10 @@ export async function POST(req: NextRequest) {
     ];
     const wsResumo = XLSX.utils.aoa_to_sheet(resumo);
     wsResumo["!cols"] = [{ wch: 36 }, { wch: 24 }, { wch: 68 }];
-    [1, 2, 3, 9, 10, 11, 12, 13, 14, 20, 21].forEach((row) => {
+    [1, 2, 3, 9, 10, 11, 12, 13, 14, 19, 20].forEach((row) => {
       const cell = wsResumo[XLSX.utils.encode_cell({ r: row, c: 1 })];
       if (cell && typeof cell.v === "number") cell.z = CURRENCY_FORMAT;
     });
-    applyNumberFormat(wsResumo, 1, CURRENCY_FORMAT);
     XLSX.utils.book_append_sheet(workbook, wsResumo, "Resumo");
 
     // ABA 2 – DRE gerencial; não se apresenta como demonstração contábil completa.
@@ -433,7 +432,7 @@ export async function POST(req: NextRequest) {
       if (cell && typeof cell.v === "number") cell.z = CURRENCY_FORMAT;
     });
     if (wsDre["B5"] && typeof wsDre["B5"].v === "number") wsDre["B5"].z = PERCENT_FORMAT;
-    XLSX.utils.book_append_sheet(workbook, wsDre, "DRE Gerencial");
+    XLSX.utils.book_append_sheet(workbook, wsDre, "DRE");
 
     // ABA 3 – Fluxo mensal por data de lançamento.
     const monthlyRows: any[][] = [["MÊS", "RECEITAS (R$)", "DESPESAS (R$)", "RESULTADO (R$)", "ACUMULADO (R$)", "LANÇAMENTOS"]];
