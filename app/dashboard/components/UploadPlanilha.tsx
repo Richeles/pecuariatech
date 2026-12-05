@@ -26,7 +26,10 @@ type RespostaPython = {
   receitas: number;
   despesas: number;
   categorias: number;
-  duplicidades: number;
+  duplicidades: number | null;
+  duplicidades_verificadas?: boolean;
+  avisos_normalizacao?: string[];
+  persistence_status?: string;
   inconsistencia: number;
   confianca_ia: number;
   auditoria: {
@@ -223,7 +226,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         throw new Error("Resposta inválida do servidor.");
       }
 
-      if (res.ok) {
+      if (res.ok && result?.ok === true && result?.persistence_status === "done") {
         setEtapas(etapasIniciais.map((e) => ({ ...e, status: "concluido" })));
 
         const dados: RespostaPython = {
@@ -245,7 +248,10 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           receitas: result.receitas || 0,
           despesas: result.despesas || 0,
           categorias: result.categorias || 0,
-          duplicidades: result.duplicidades || 0,
+          duplicidades: result.duplicidades ?? null,
+          duplicidades_verificadas: result.duplicidades_verificadas === true,
+          avisos_normalizacao: Array.isArray(result.avisos_normalizacao) ? result.avisos_normalizacao : [],
+          persistence_status: result.persistence_status || "unknown",
           inconsistencia: result.inconsistencia || 0,   // 🔧 Corrigido: backend agora retorna "inconsistencia" (singular)
           confianca_ia: result.confianca_ia || 0,
           auditoria: {
@@ -287,7 +293,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         if (onSuccess) onSuccess();          // callback original
         if (triggerDashboardRefresh) triggerDashboardRefresh();  // ⬅️ força atualização do Dashboard
       } else {
-        const errorMsg = result.error || result.detail || "Falha na importação";
+        const errorMsg = result.error || result.detail || result.mensagem || "A importação não foi confirmada pelo Supabase.";
         setUploadError(errorMsg);
         setMensagem(`❌ ${errorMsg}`);
         setEtapas(etapasIniciais.map((e) => ({ ...e, status: "erro" })));
