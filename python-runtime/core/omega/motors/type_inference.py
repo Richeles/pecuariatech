@@ -76,34 +76,64 @@ class TypeInferenceMotor:
     def _inferir(cls, dados_brutos, formato: str) -> str:
         cabecalhos = cls._cabecalhos(dados_brutos, formato)
 
-        pastagem_kw = {"piquete", "areaha", "lotacaoua", "forragem"}
-        rebanho_kw = {"brinco", "lote", "sexo", "raca", "pesoentrada"}
-        engorda_kw = {"lote", "pesoinicial", "pesoatual", "gmd"}
+        pastagem_piquete = {"piquete", "nomepiquete", "identificacaopiquete"}
+        pastagem_area = {"areaha", "areahectares", "area"}
+        pastagem_complemento = {"lotacaoua", "lotacao", "forragem", "capacidadeua"}
 
-        financeiro_data = {"data", "datalancamento", "datamovimento", "date", "datacontabil"}
-        financeiro_valor = {"valor", "valortotal", "total", "amount", "montante"}
-        financeiro_historico = {"descricao", "historico", "lancamento", "description", "memo"}
-        financeiro_tipo = {"tipo", "natureza", "movimento", "tipomovimento", "operacao"}
-        financeiro_debito_credito = {"debito", "credito", "entrada", "saida"}
+        rebanho_brinco = {"brinco", "tag", "identificacao", "identificador"}
+        rebanho_peso_entrada = {"pesoentrada", "pesoentradakg", "pesoinicial", "pesoinicialkg"}
+        rebanho_atributos = {"lote", "sexo", "raca", "racabovina"}
+
+        engorda_lote = {"lote", "identificacaolote"}
+        engorda_peso_inicial = {"pesoinicial", "pesoinicialkg", "pesoentrada", "pesoentradakg"}
+        engorda_peso_atual = {"pesoatual", "pesoatualkg"}
+        engorda_gmd = {"gmd", "ganhomediario"}
+
+        financeiro_data = {
+            "data", "datalancamento", "datamovimento", "date", "dt",
+            "datacontabil", "datapagamento",
+        }
+        financeiro_valor = {
+            "valor", "valortotal", "valorr", "valorbruto", "valorliquido",
+            "total", "amount", "montante", "debito", "debitos", "valordebito",
+            "credito", "creditos", "valorcredito", "entrada", "entradas",
+            "saida", "saidas", "debit", "credit",
+        }
+        financeiro_historico = {
+            "descricao", "historico", "lancamento", "description", "memo",
+            "estabelecimento", "fornecedor", "favorecido",
+        }
+        financeiro_tipo = {
+            "tipo", "natureza", "movimento", "tipomovimento", "operacao",
+            "debitocredito",
+        }
 
         for colunas in cabecalhos:
-            match_pastagem = len(pastagem_kw & colunas)
-            match_rebanho = len(rebanho_kw & colunas)
-            match_engorda = len(engorda_kw & colunas)
-
-            if match_pastagem >= 3:
+            tem_piquete = bool(pastagem_piquete & colunas)
+            tem_area = bool(pastagem_area & colunas)
+            tem_pastagem_complementar = bool(pastagem_complemento & colunas)
+            if tem_piquete and tem_area and tem_pastagem_complementar:
                 return "pastagem"
-            if {"brinco", "pesoentrada"}.issubset(colunas) and match_rebanho >= 2:
+
+            tem_brinco = bool(rebanho_brinco & colunas)
+            tem_peso_entrada = bool(rebanho_peso_entrada & colunas)
+            tem_rebanho_atributo = bool(rebanho_atributos & colunas)
+            if tem_brinco and tem_peso_entrada and tem_rebanho_atributo:
                 return "rebanho"
-            if {"lote", "pesoinicial", "pesoatual"}.issubset(colunas) and match_engorda >= 3:
+
+            if (
+                bool(engorda_lote & colunas)
+                and bool(engorda_peso_inicial & colunas)
+                and bool(engorda_peso_atual & colunas)
+                and bool(engorda_gmd & colunas)
+            ):
                 return "engorda"
 
             tem_data = bool(financeiro_data & colunas)
             tem_valor = bool(financeiro_valor & colunas)
             tem_historico = bool(financeiro_historico & colunas)
-            tem_debito_credito = bool(financeiro_debito_credito & colunas)
-
-            if tem_data and tem_valor and (tem_historico or tem_debito_credito or bool(financeiro_tipo & colunas)):
+            tem_tipo = bool(financeiro_tipo & colunas)
+            if tem_data and tem_valor and (tem_historico or tem_tipo):
                 return "financeiro"
 
         if formato in ("pdf", "text") and cls._inferir_financeiro_por_texto(dados_brutos):
