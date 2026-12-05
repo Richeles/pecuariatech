@@ -208,6 +208,10 @@ export async function POST(req: NextRequest) {
             ? payload.erros_validacao
             : [],
           inseridos: Number(payload.inseridos ?? 0),
+          novos_confirmados: Number(payload.novos_confirmados ?? 0),
+          ja_existiam: Number(payload.ja_existiam ?? 0),
+          possivelmente_persistido: payload.possibly_persisted === true,
+          reenvio_automatico: payload.reenvio_automatico === true,
           erros: Number(payload.erros ?? 0),
           trace_id: payload.trace_id ?? null,
           request_id: requestId,
@@ -231,7 +235,13 @@ export async function POST(req: NextRequest) {
 
     if (aborted) {
       return NextResponse.json(
-        { error: "Tempo limite excedido no Motor π." },
+        {
+          error: "Tempo limite excedido. O Motor π pode ter persistido parte do arquivo; confira o módulo antes de reenviar.",
+          status: "unknown",
+          possibly_persisted: true,
+          reenvio_automatico: false,
+          request_id: requestId,
+        },
         { status: 504 }
       );
     }
