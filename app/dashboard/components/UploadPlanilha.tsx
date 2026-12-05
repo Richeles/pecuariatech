@@ -80,6 +80,8 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   const [mensagem, setMensagem] = useState<string>("");
   const [showForm, setShowForm] = useState(false);
   const [modoOrigem, setModoOrigem] = useState<"excel" | "pdf" | "csv" | "documento" | null>(null);
+  const [destinoManual, setDestinoManual] = useState<"auto" | "financeiro" | "rebanho">("auto");
+  const tipoEfetivo = tipo === "auto" ? destinoManual : tipo;
 
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadWarnings, setUploadWarnings] = useState<string[]>([]);
@@ -169,10 +171,13 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   const isFormatoPermitido = (nome: string) => {
     const ext = nome.split('.').pop()?.toLowerCase();
 
-    // TXT/MD são rascunhos financeiros. Rebanho aceita DOCX tabular,
-    // mas não tenta interpretar texto livre como cadastro de animais.
-    if (tipo === "rebanho" && ext === "docx") return true;
-    if ((tipo === "financeiro" || tipo === "auto") && ["docx", "txt", "md"].includes(ext || "")) {
+    // TXT/MD são rascunhos financeiros. Rebanho aceita apenas DOCX tabular,
+    // sem transformar texto livre em cadastros de animais.
+    if (tipoEfetivo === "rebanho" && ext === "docx") return true;
+    if (
+      (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") &&
+      ["docx", "txt", "md"].includes(ext || "")
+    ) {
       return true;
     }
 
@@ -219,7 +224,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
 
     try {
       // A identidade e os benefícios são validados pelo gateway server-side.
-      const finalTipo = tipo || "auto";
+      const finalTipo = tipoEfetivo;
       const formData = new FormData();
       formData.append("file", arquivo);
       formData.append("tipo", finalTipo);
@@ -652,6 +657,33 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
             </span>
           </p>
 
+          {tipo === "auto" && (
+            <label className="block rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/30 p-4">
+              <span className="block text-xs font-bold uppercase tracking-wider text-[#A7F3D0]/70 mb-2">
+                Destino dos dados
+              </span>
+              <select
+                value={destinoManual}
+                onChange={(event) => {
+                  setDestinoManual(event.target.value as "auto" | "financeiro" | "rebanho");
+                  setArquivo(null);
+                  setMensagem("");
+                  setUploadError(null);
+                  setUploadWarnings([]);
+                  setUploadSuccess(false);
+                }}
+                className="w-full rounded-lg border border-[#34D399]/30 bg-[#0B2418] px-3 py-3 text-sm text-white outline-none focus:border-[#34D399] focus:ring-2 focus:ring-[#34D399]/20"
+              >
+                <option value="auto">Detectar automaticamente pelo cabeçalho</option>
+                <option value="financeiro">Financeiro</option>
+                <option value="rebanho">Rebanho</option>
+              </select>
+              <span className="mt-2 block text-xs text-[#A7F3D0]/50">
+                Se a estrutura não identificar o módulo com segurança, escolha Financeiro ou Rebanho manualmente.
+              </span>
+            </label>
+          )}
+
           <div>
             <p className="text-xs font-bold text-[#A7F3D0]/40 uppercase tracking-wider mb-2">Origem dos Dados</p>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -759,7 +791,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                     ? ".pdf"
                     : modoOrigem === "csv"
                     ? ".csv"
-                    : tipo === "rebanho" ? ".docx" : ".docx,.txt,.md"
+                    : tipoEfetivo === "rebanho" ? ".docx" : ".docx,.txt,.md"
                 }
                 className="hidden"
                 id="upload-arquivo"
@@ -785,7 +817,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                   {arquivo ? arquivo.name : `Selecione o arquivo ${modoOrigem.toUpperCase()}`}
                 </p>
                 <p className="text-xs text-[#A7F3D0]/40 mt-1">
-                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : tipo === "rebanho" ? ".docx" : ".docx, .txt, .md"}
+                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : tipoEfetivo === "rebanho" ? ".docx" : ".docx, .txt, .md"}
                 </p>
               </label>
             </div>
