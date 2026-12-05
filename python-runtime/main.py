@@ -1419,6 +1419,23 @@ async def importar_arquivo(
         normalization_warnings = kernel.center.read("normalization.errors", []) or []
         validation_errors = kernel.center.read("validation.errors", []) or []
 
+        if persistence_status == "adapter_required":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "adapter_required",
+                    "module": tipo_final,
+                    "error": kernel.center.read(
+                        "persistence.block_reason",
+                        "O módulo exige um adaptador oficial ainda não homologado. Nenhum dado foi gravado.",
+                    ),
+                    "inseridos": 0,
+                    "erros": len(canonical),
+                    "trace_id": trace_id,
+                },
+                status_code=409,
+            )
+
         if not canonical:
             return JSONResponse(
                 {
