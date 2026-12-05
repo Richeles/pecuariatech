@@ -79,6 +79,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   const [modoOrigem, setModoOrigem] = useState<"excel" | "pdf" | "csv" | "documento" | null>(null);
 
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadWarnings, setUploadWarnings] = useState<string[]>([]);
   const [uploadSuccess, setUploadSuccess] = useState(false);
 
   const [resposta, setResposta] = useState<RespostaPython | null>(null);
@@ -193,6 +194,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
     }
 
     setUploadError(null);
+    setUploadWarnings([]);
     setUploadSuccess(false);
     setLoading(true);
     setMensagem("");
@@ -307,6 +309,10 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
       } else {
         const errorMsg = result.error || result.detail || result.mensagem || "A importação não foi confirmada pelo Supabase.";
         setUploadError(errorMsg);
+        setUploadWarnings([
+          ...(Array.isArray(result.avisos_normalizacao) ? result.avisos_normalizacao : []),
+          ...(Array.isArray(result.erros_validacao) ? result.erros_validacao : []),
+        ]);
         setMensagem(`❌ ${errorMsg}`);
         setEtapas(etapasIniciais.map((e) => ({ ...e, status: "erro" })));
         if (onError) onError(errorMsg);
@@ -315,6 +321,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
       console.error("[X] Erro no envio:", error);
       const errorMsg = "Erro de conexão com o Motor π. Verifique se o servidor Python está rodando.";
       setUploadError(errorMsg);
+      setUploadWarnings([]);
       setMensagem(`❌ ${errorMsg}`);
 
       // ✅ 3. USAR etapasIniciais (não o estado etapas)
@@ -660,7 +667,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
               >
                 <div className="text-3xl">📄</div>
                 <div className={`text-sm font-bold ${modoOrigem === "pdf" ? "text-[#34D399]" : "text-[#A7F3D0]/60"}`}>
-                  PDF Financeiro
+                  PDF estruturado
                 </div>
                 {plano === "starter" && <div className="text-[8px] text-yellow-400/50">🔒 Upgrade</div>}
                 {plano !== "starter" && <div className="text-[8px] text-[#34D399]/50">✓ Disponível</div>}
@@ -778,7 +785,23 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
 
           {mensagem && (
             <div className="bg-[#0F2A1A]/30 rounded-xl p-3">
-              <p className="text-xs text-[#A7F3D0]/60">{mensagem}</p>
+              <p className="text-xs text-[#A7F3D0]/70">{mensagem}</p>
+            </div>
+          )}
+
+          {uploadWarnings.length > 0 && (
+            <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-left">
+              <p className="text-sm font-bold text-amber-200">
+                {uploadWarnings.length} aviso(s) na leitura do arquivo
+              </p>
+              <ul className="mt-2 space-y-1 text-xs text-amber-100/80">
+                {uploadWarnings.slice(0, 10).map((warning, index) => (
+                  <li key={index}>• {warning}</li>
+                ))}
+                {uploadWarnings.length > 10 && (
+                  <li>• Mais {uploadWarnings.length - 10} aviso(s) não exibido(s).</li>
+                )}
+              </ul>
             </div>
           )}
 
