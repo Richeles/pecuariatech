@@ -590,46 +590,50 @@ class UniversalImporter:
                 ]
             except (csv.Error, StopIteration, TypeError) as error:
                 return [], [f"CSV inválido: {error}."]
-        elif formato == "pdf":
-            tabelas = dados_brutos.get("tabelas", []) if isinstance(dados_brutos, dict) else []
-            for tabela in tabelas:
-                if not tabela or len(tabela) < 2:
-                    continue
-                cabecalho = [str(c or "").strip() for c in tabela[0]]
-                for row in tabela[1:]:
-                    if row and any(str(value or "").strip() for value in row):
-                        linhas_brutas.append(dict(zip(cabecalho, row)))
+        elif formato in ("pdf", "text", "docx"):
+            if isinstance(dados_brutos, list):
+                # DOCX tabular: as linhas já chegam como dicionários.
+                linhas_brutas = dados_brutos
+            else:
+                tabelas = dados_brutos.get("tabelas", []) if isinstance(dados_brutos, dict) else []
+                for tabela in tabelas:
+                    if not tabela or len(tabela) < 2:
+                        continue
+                    cabecalho = [str(c or "").strip() for c in tabela[0]]
+                    for row in tabela[1:]:
+                        if row and any(str(value or "").strip() for value in row):
+                            linhas_brutas.append(dict(zip(cabecalho, row)))
 
-            if not linhas_brutas and isinstance(dados_brutos, dict):
-                # Fallback textual conservador: exige data, valor e tipo inferível
-                # no histórico. Não transforma automaticamente todo valor positivo em receita.
-                for linha in dados_brutos.get("linhas", []):
-                    texto = str(linha or "").strip()
-                    valor_match = re.search(r"(?:R\$\s*)?\(?-?\d[\d.,]*\)?-?\s*$", texto)
-                    data_match = re.search(
-                        r"(?<!\d)(\d{2}[/-]\d{2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})(?!\d)",
-                        texto,
-                    )
-                    if not valor_match or not data_match:
-                        avisos.append("Linha PDF ignorada: data ou valor não identificados.")
-                        continue
-                    descricao = texto[:valor_match.start()].strip()
-                    valor = UniversalImporter._valor_financeiro(valor_match.group(0))
-                    data = UniversalImporter._data_financeira(data_match.group(1))
-                    tipo = UniversalImporter._tipo_financeiro(None, descricao, valor)
-                    if not descricao or valor is None or not data or not tipo:
-                        avisos.append("Linha PDF ignorada: classificação financeira ambígua.")
-                        continue
-                    if tipo == "receita" and valor < 0:
-                        avisos.append("Linha PDF ignorada: receita com valor negativo.")
-                        continue
-                    linhas_brutas.append({
-                        "descricao": descricao,
-                        "tipo": tipo,
-                        "valor": abs(valor),
-                        "data_lancamento": data,
-                        "categoria": "",
-                    })
+                if not linhas_brutas and isinstance(dados_brutos, dict):
+                    # Fallback textual conservador: exige data, valor e tipo inferível
+                    # no histórico. Não transforma automaticamente todo valor positivo em receita.
+                    for linha in dados_brutos.get("linhas", []):
+                        texto = str(linha or "").strip()
+                        valor_match = re.search(r"(?:R\\$\\s*)?\\(?-?\\d[\\d.,]*\\)?-?\\s*$", texto)
+                        data_match = re.search(
+                            r"(?<!\\d)(\\d{2}[/-]\\d{2}[/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})(?!\\d)",
+                            texto,
+                        )
+                        if not valor_match or not data_match:
+                            avisos.append("Linha documental ignorada: data ou valor não identificados.")
+                            continue
+                        descricao = texto[:valor_match.start()].strip()
+                        valor = UniversalImporter._valor_financeiro(valor_match.group(0))
+                        data = UniversalImporter._data_financeira(data_match.group(1))
+                        tipo = UniversalImporter._tipo_financeiro(None, descricao, valor)
+                        if not descricao or valor is None or not data or not tipo:
+                            avisos.append("Linha documental ignorada: classificação financeira ambígua.")
+                            continue
+                        if tipo == "receita" and valor < 0:
+                            avisos.append("Linha documental ignorada: receita com valor negativo.")
+                            continue
+                        linhas_brutas.append({
+                            "descricao": descricao,
+                            "tipo": tipo,
+                            "valor": abs(valor),
+                            "data_lancamento": data,
+                            "categoria": "",
+                        })
         else:
             return [], [f"Formato financeiro não suportado: {formato}."]
 
