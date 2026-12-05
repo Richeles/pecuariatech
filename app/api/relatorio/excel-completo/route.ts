@@ -341,8 +341,11 @@ export async function POST(req: NextRequest) {
 
     // ABA – Alimentação dos animais: acessada somente pelos animal_id já autorizados.
     if (alimentacaoAnimal.length > 0) {
-      const brincoPorAnimal = new Map(
-        rebanho.map((animal: any) => [String(animal.id), animal.brinco || "—"])
+      const brincoPorAnimal = new Map<string, string>(
+        rebanho.map((animal: any) => [
+          String(animal.id),
+          String(animal.brinco || "—"),
+        ] as [string, string])
       );
       const rows = [
         ["BRINCO", "TIPO DE ALIMENTAÇÃO", "DESCRIÇÃO", "DATA INÍCIO", "DATA FIM"],
