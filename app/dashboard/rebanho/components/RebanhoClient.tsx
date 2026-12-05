@@ -6,6 +6,7 @@ import { useDashboard } from "../../DashboardContext";
 import RebanhoSanidadePainel from "./RebanhoSanidadePainel";
 import CentroCognitivoRebanho from "./cognitivo/CentroCognitivoRebanho";
 import CadastroAnimal from "./CadastroAnimal";
+import UploadPlanilha from "../../components/UploadPlanilha";
 
 /* =========================================================
    TYPES
@@ -254,6 +255,9 @@ export default function RebanhoClient() {
             </div>
           </div>
         </div>
+
+        {/* IMPORTAÇÃO DIRETA PARA A API OFICIAL DO REBANHO */}
+        <UploadPlanilha tipo="rebanho" />
 
         {/* CENTRO COGNITIVO */}
         <CentroCognitivoRebanho
