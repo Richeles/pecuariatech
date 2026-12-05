@@ -7,7 +7,7 @@ class NormalizerMotor:
     observes = ["dados_brutos", "tipo", "formato"]
 
     @staticmethod
-    def _linhas_esperadas(dados, formato):
+    def _linhas_esperadas(dados, formato, tipo):
         if isinstance(dados, list):
             return len(dados)
 
@@ -18,11 +18,20 @@ class NormalizerMotor:
             return max(0, len(dados.get("linhas", [])) - 1)
 
         if formato == "pdf":
-            return sum(
-                max(0, len(table) - 1)
-                for table in dados.get("tabelas", [])
-                if table
-            )
+            tabelas = dados.get("tabelas", [])
+            if tipo == "rebanho":
+                total = 0
+                for table in tabelas:
+                    if not table or len(table) < 2:
+                        continue
+                    headers = {
+                        "".join(ch for ch in str(value or "").lower() if ch.isalnum())
+                        for value in table[0]
+                    }
+                    if {"brinco", "pesoentrada"}.issubset(headers):
+                        total += len(table) - 1
+                return total
+            return sum(max(0, len(table) - 1) for table in tabelas if table)
 
         if formato in ("docx", "text"):
             return len(dados.get("linhas", []))
@@ -46,7 +55,7 @@ class NormalizerMotor:
             canonical = normalizado
 
         if tipo == "rebanho":
-            esperadas = self._linhas_esperadas(dados, formato)
+            esperadas = self._linhas_esperadas(dados, formato, tipo)
             ignoradas = max(0, esperadas - len(canonical or []))
             if ignoradas:
                 avisos.append(
