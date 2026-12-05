@@ -68,10 +68,10 @@ function percentFromCents(numerator: bigint, denominator: bigint): number | null
   return Number(rounded) / 100;
 }
 
-function finiteMetric(value: unknown): number | null {
+function finiteMetric(value: unknown, allowNegative = false): number | null {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  return Number.isFinite(parsed) && (allowNegative || parsed >= 0) ? parsed : null;
 }
 
 function average(values: number[]): number | null {
@@ -356,7 +356,7 @@ export async function POST(req: NextRequest) {
       .filter((value: number | null): value is number => value !== null);
     const entryWeights = animals.map((animal: any) => finiteMetric(animal.peso_entrada))
       .filter((value: number | null): value is number => value !== null);
-    const suppliedGmd = animals.map((animal: any) => finiteMetric(animal.gmd))
+    const suppliedGmd = animals.map((animal: any) => finiteMetric(animal.gmd, true))
       .filter((value: number | null): value is number => value !== null);
 
     const buildAnimalGroups = (field: "lote" | "raca" | "sexo") => {
@@ -366,7 +366,7 @@ export async function POST(req: NextRequest) {
         const group = groups.get(key) || { quantidade: 0, pesos: [], gmds: [] };
         group.quantidade += 1;
         const weight = finiteMetric(animal.peso_atual);
-        const gmd = finiteMetric(animal.gmd);
+        const gmd = finiteMetric(animal.gmd, true);
         if (weight !== null) group.pesos.push(weight);
         if (gmd !== null) group.gmds.push(gmd);
         groups.set(key, group);
@@ -546,7 +546,7 @@ export async function POST(req: NextRequest) {
         ["BRINCO", "LOTE", "SEXO", "RAÇA", "PESO ENTRADA (KG)", "PESO ATUAL (KG)", "GMD INFORMADO (KG/DIA)", "DATA VACINA", "PIQUETE ATUAL"],
         ...rebanho.map((r: any) => [
           r.brinco || "—", r.lote || "—", r.sexo || "—", r.raca || "—",
-          finiteMetric(r.peso_entrada), finiteMetric(r.peso_atual), finiteMetric(r.gmd),
+          finiteMetric(r.peso_entrada), finiteMetric(r.peso_atual), finiteMetric(r.gmd, true),
           datePtBr(r.data_vacina), r.piquete_atual || "—",
         ]),
       ];
