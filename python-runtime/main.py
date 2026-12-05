@@ -1374,7 +1374,7 @@ async def importar_arquivo(
                 status_code=422,
             )
 
-        if persistence_status != "done" or inseridos <= 0:
+        if persistence_status not in {"done", "partial"} or inseridos <= 0:
             return JSONResponse(
                 {
                     "ok": False,
