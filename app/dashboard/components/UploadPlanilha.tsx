@@ -9,6 +9,7 @@ import { useDashboard } from "../DashboardContext";
 // ============================================================
 type RespostaPython = {
   mensagem: string;
+  modulo_importado: "financeiro" | "rebanho" | "pastagem" | "engorda";
   arquivo: string;
   formato: string;
   tamanho: string;
@@ -231,7 +232,8 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         setEtapas(etapasIniciais.map((e) => ({ ...e, status: "concluido" })));
 
         const dados: RespostaPython = {
-          mensagem: result.mensagem || "✅ Implantação concluída!",
+          mensagem: result.mensagem || "✅ Importação concluída!",
+          modulo_importado: result.modulo_importado || result.projection?.tipo || "financeiro",
           arquivo: result.arquivo || arquivo.name,
           formato: result.formato || (arquivo.name.endsWith('.pdf') ? "PDF" : arquivo.name.endsWith('.csv') ? "CSV" : "Excel"),
           tamanho: result.tamanho || "—",
@@ -317,12 +319,20 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   // ============================================================
   if (implantacaoConcluida && resposta) {
     const { auditoria, modulos, especialistas, proximas_acoes } = resposta;
+    const moduloAtual = resposta.modulo_importado || "financeiro";
+    const modulosConfig = {
+      financeiro: { label: "Financeiro", href: "/pt/dashboard/financeiro" },
+      rebanho: { label: "Rebanho", href: "/pt/dashboard/rebanho" },
+      pastagem: { label: "Pastagem", href: "/pt/dashboard/pastagem" },
+      engorda: { label: "Engorda", href: "/pt/dashboard/engorda" },
+    } as const;
+    const destinoModulo = modulosConfig[moduloAtual];
 
     return (
       <div className="bg-[#1A3F2A]/60 rounded-3xl border border-[#34D399]/30 p-8 backdrop-blur-sm space-y-6">
         <div className="text-center">
           <div className="text-6xl">🏆</div>
-          <h2 className="text-2xl font-bold text-white">FAZENDA IMPLANTADA</h2>
+          <h2 className="text-2xl font-bold text-white">{destinoModulo.label.toUpperCase()} ATUALIZADO</h2>
           <p className="text-sm text-[#A7F3D0]/60">{resposta.mensagem}</p>
           <p className="text-xs text-[#A7F3D0]/40">
             Arquivo: {resposta.arquivo} • {resposta.formato} • {resposta.tamanho}
@@ -437,48 +447,52 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           </div>
         )}
 
-        {/* AUDITORIA */}
-        <div className="bg-[#0F2A1A]/50 rounded-xl p-5 border border-[#34D399]/20 text-left max-w-2xl mx-auto">
-          <h3 className="text-sm font-bold text-[#34D399] mb-3">📊 Auditoria do Motor π</h3>
-          <div className="grid grid-cols-2 gap-2 text-sm">
-            <div className="flex justify-between border-b border-[#34D399]/10 py-1">
-              <span className="text-[#A7F3D0]/60">Receitas</span>
-              <span className="text-white font-medium">R$ {auditoria.receita_total.toLocaleString()}</span>
+        {moduloAtual === "financeiro" && (
+          {/* AUDITORIA */}
+          <div className="bg-[#0F2A1A]/50 rounded-xl p-5 border border-[#34D399]/20 text-left max-w-2xl mx-auto">
+            <h3 className="text-sm font-bold text-[#34D399] mb-3">📊 Auditoria do Motor π</h3>
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1">
+                <span className="text-[#A7F3D0]/60">Receitas</span>
+                <span className="text-white font-medium">R$ {auditoria.receita_total.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1">
+                <span className="text-[#A7F3D0]/60">Despesas</span>
+                <span className="text-white font-medium">R$ {auditoria.despesa_total.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1">
+                <span className="text-[#A7F3D0]/60">Lucro</span>
+                <span className="text-green-400 font-medium">R$ {auditoria.lucro.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1">
+                <span className="text-[#A7F3D0]/60">ROI</span>
+                <span className="text-[#34D399] font-medium">{auditoria.roi}%</span>
+              </div>
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
+                <span className="text-[#A7F3D0]/60">Maior risco</span>
+                <span className="text-yellow-400 font-medium">{resposta.risco}</span>
+              </div>
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
+                <span className="text-[#A7F3D0]/60">Maior oportunidade</span>
+                <span className="text-green-400 font-medium">{resposta.oportunidade}</span>
+              </div>
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
+                <span className="text-[#A7F3D0]/60">Maior centro de custo</span>
+                <span className="text-white font-medium">{resposta.centro_custo}</span>
+              </div>
+              <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
+                <span className="text-[#A7F3D0]/60">Maior receita</span>
+                <span className="text-white font-medium">{resposta.fonte_receita}</span>
+              </div>
             </div>
-            <div className="flex justify-between border-b border-[#34D399]/10 py-1">
-              <span className="text-[#A7F3D0]/60">Despesas</span>
-              <span className="text-white font-medium">R$ {auditoria.despesa_total.toLocaleString()}</span>
-            </div>
-            <div className="flex justify-between border-b border-[#34D399]/10 py-1">
-              <span className="text-[#A7F3D0]/60">Lucro</span>
-              <span className="text-green-400 font-medium">R$ {auditoria.lucro.toLocaleString()}</span>
-            </div>
-            <div className="flex justify-between border-b border-[#34D399]/10 py-1">
-              <span className="text-[#A7F3D0]/60">ROI</span>
-              <span className="text-[#34D399] font-medium">{auditoria.roi}%</span>
-            </div>
-            <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
-              <span className="text-[#A7F3D0]/60">Maior risco</span>
-              <span className="text-yellow-400 font-medium">{resposta.risco}</span>
-            </div>
-            <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
-              <span className="text-[#A7F3D0]/60">Maior oportunidade</span>
-              <span className="text-green-400 font-medium">{resposta.oportunidade}</span>
-            </div>
-            <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
-              <span className="text-[#A7F3D0]/60">Maior centro de custo</span>
-              <span className="text-white font-medium">{resposta.centro_custo}</span>
-            </div>
-            <div className="flex justify-between border-b border-[#34D399]/10 py-1 col-span-2">
-              <span className="text-[#A7F3D0]/60">Maior receita</span>
-              <span className="text-white font-medium">{resposta.fonte_receita}</span>
+            <div className="mt-3 p-3 bg-[#34D399]/10 rounded-lg border border-[#34D399]/20">
+              <p className="text-xs text-[#A7F3D0]/80">💡 Recomendação do CFO (Equação Z)</p>
+              <p className="text-sm text-white font-medium">{resposta.recomendacao}</p>
             </div>
           </div>
-          <div className="mt-3 p-3 bg-[#34D399]/10 rounded-lg border border-[#34D399]/20">
-            <p className="text-xs text-[#A7F3D0]/80">💡 Recomendação do CFO (Equação Z)</p>
-            <p className="text-sm text-white font-medium">{resposta.recomendacao}</p>
-          </div>
-        </div>
+  
+  
+        )}
 
         {/* UPGRADE DE PLANO */}
         {plano !== "dominus" && (
@@ -511,33 +525,27 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           </div>
         )}
 
-        {/* NAVEGAÇÃO */}
+        {/* NAVEGAÇÃO POR MÓDULO */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 max-w-2xl mx-auto mt-4">
-          <Link href="/pt/dashboard/financeiro">
+          <Link href={destinoModulo.href}>
             <button className="w-full px-4 py-3 rounded-xl bg-[#34D399] text-[#0F2A1A] font-bold hover:bg-[#10B981] transition text-sm">
-              📊 Dashboard HUB
+              Abrir {destinoModulo.label}
             </button>
           </Link>
-          <Link href="/pt/dashboard/financeiro">
-            <button className="w-full px-4 py-3 rounded-xl bg-[#34D399]/20 border border-[#34D399]/30 text-[#A7F3D0] font-bold hover:bg-[#34D399]/30 transition text-sm">
-              💰 Financeiro
-            </button>
-          </Link>
-          <Link href="/pt/dashboard/cfo">
-            <button className="w-full px-4 py-3 rounded-xl bg-[#34D399]/20 border border-[#34D399]/30 text-[#A7F3D0] font-bold hover:bg-[#34D399]/30 transition text-sm">
-              🧠 CFO Inteligente
-            </button>
-          </Link>
-          <Link href="/pt/dashboard/linha-do-tempo">
-            <button className="w-full px-4 py-3 rounded-xl bg-[#34D399]/20 border border-[#34D399]/30 text-[#A7F3D0] font-bold hover:bg-[#34D399]/30 transition text-sm">
-              📈 Linha do Tempo
-            </button>
-          </Link>
-          <Link href="/pt/dashboard/planilha-operacional">
-            <button className="w-full px-4 py-3 rounded-xl bg-[#34D399]/20 border border-[#34D399]/30 text-[#A7F3D0] font-bold hover:bg-[#34D399]/30 transition text-sm">
-              📋 Planilha Op.
-            </button>
-          </Link>
+          {moduloAtual === "financeiro" && (
+            <>
+              <Link href="/pt/dashboard/cfo">
+                <button className="w-full px-4 py-3 rounded-xl bg-[#34D399]/20 border border-[#34D399]/30 text-[#A7F3D0] font-bold hover:bg-[#34D399]/30 transition text-sm">
+                  🧠 CFO Inteligente
+                </button>
+              </Link>
+              <Link href="/pt/dashboard/linha-do-tempo">
+                <button className="w-full px-4 py-3 rounded-xl bg-[#34D399]/20 border border-[#34D399]/30 text-[#A7F3D0] font-bold hover:bg-[#34D399]/30 transition text-sm">
+                  📈 Linha do Tempo
+                </button>
+              </Link>
+            </>
+          )}
           <button
             onClick={() => {
               setImplantacaoConcluida(false);
@@ -550,9 +558,10 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
             }}
             className="w-full px-4 py-3 rounded-xl bg-[#34D399]/10 border border-[#34D399]/20 text-[#A7F3D0] font-bold hover:bg-[#34D399]/20 transition text-sm col-span-2 md:col-span-1"
           >
-            🔄 Nova Implantação
+            🔄 Nova Importação
           </button>
         </div>
+
       </div>
     );
   }
