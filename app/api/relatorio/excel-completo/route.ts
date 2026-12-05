@@ -66,18 +66,40 @@ export async function POST(req: NextRequest) {
       .eq("user_id", userId)
       .maybeSingle();
 
-    // Movimentações
-    const { data: movimentacoes } = await supabase
-      .from("movimentacoes")
+    // Movimentações: mesma fonte unificada utilizada pelas APIs e dashboards.
+    const { data: movimentacoes, error: movimentacoesError } = await supabase
+      .from("financeiro_movimentos_unificados_view")
       .select("*")
       .eq("user_id", userId)
-      .order("data_lancamento", { ascending: true });
+      .order("data", { ascending: true });
 
-    // Rebanho
-    const { data: rebanho } = await supabase
-      .from("rebanho")
-      .select("*")
-      .eq("user_id", userId);
+    if (movimentacoesError) {
+      console.error("[Relatório][Movimentações]", movimentacoesError);
+      return NextResponse.json(
+        { error: "Não foi possível consultar as movimentações financeiras." },
+        { status: 500 }
+      );
+    }
+
+    // Rebanho só é incluído quando o benefício do módulo estiver ativo.
+    const rebanhoAccess = await requireBenefitSSR("rebanho", req);
+    let rebanho: any[] = [];
+    if (rebanhoAccess.allowed) {
+      const { data, error } = await supabase
+        .from("animais")
+        .select("id,user_id,brinco,lote,sexo,raca,peso_entrada,peso_atual,gmd,data_vacina,piquete_atual,criado_em")
+        .eq("user_id", userId)
+        .order("criado_em", { ascending: false });
+
+      if (error) {
+        console.error("[Relatório][Rebanho]", error);
+        return NextResponse.json(
+          { error: "Não foi possível consultar os animais do rebanho." },
+          { status: 500 }
+        );
+      }
+      rebanho = data ?? [];
+    }
 
     // Vacinas
     const { data: vacinas } = await supabase
@@ -104,16 +126,32 @@ export async function POST(req: NextRequest) {
     const workbook = XLSX.utils.book_new();
 
     // ABA 1 – Resumo Executivo
+    // Indicadores derivados exclusivamente das fontes financeiras do servidor.
+    // Não utilizar KPIs recebidos do navegador como verdade contábil.
+    const receitaReal = Number(financeiro?.total_receitas ?? 0);
+    const despesaReal = Number(financeiro?.total_despesas ?? 0);
+    const resultadoReal = Number(financeiro?.lucro ?? 0);
+    const margemReal = receitaReal > 0
+      ? (resultadoReal / receitaReal) * 100
+      : 0;
+    const roiReal = despesaReal > 0
+      ? (resultadoReal / despesaReal) * 100
+      : 0;
+
     const resumo = [
       ["INDICADOR", "VALOR"],
-      ["ROI", `${dados?.roi || 0}%`],
-      ["Margem", `${dados?.margem || 0}%`],
-      ["EBITDA", `R$ ${(dados?.ebitda || 0).toLocaleString()}`],
-      ["Score π", dados?.score_pi || 0],
-      ["Capital Score", dados?.capital_score || 0],
-      ["GMD", `${dados?.gmd || 0} kg/dia`],
-      ["Lotação", `${dados?.lotacao || 0} UA/ha`],
-      ["Risco", dados?.risco_estrutural || "N/D"],
+      ["Receita Bruta", receitaReal],
+      ["Despesas", despesaReal],
+      ["Resultado", resultadoReal],
+      ["Margem", `${margemReal.toFixed(2)}%`],
+      ["ROI sobre despesas", `${roiReal.toFixed(2)}%`],
+      ["EBITDA", "N/D — cálculo contábil não disponível nesta fonte"],
+      ["Score π", "N/D — não calculado pelo exportador"],
+      ["Capital Score", "N/D — não calculado pelo exportador"],
+      ["GMD", "Consultar aba Rebanho"],
+      ["Lotação", "N/D — requer consolidação de Pastagem"],
+      ["Risco", resultadoReal < 0 ? "Resultado negativo" : "Sem alerta pelo saldo agregado"],
+      ["Exportação Rebanho", rebanhoAccess.allowed ? "Incluída" : "Não incluída: benefício Rebanho inativo"],
     ];
     const wsResumo = XLSX.utils.aoa_to_sheet(resumo);
     wsResumo["!cols"] = [{ wch: 30 }, { wch: 25 }];
@@ -139,10 +177,10 @@ export async function POST(req: NextRequest) {
       const mov = [
         ["DATA", "DESCRIÇÃO", "TIPO", "VALOR (R$)"],
         ...movimentacoes.map((m: any) => [
-          new Date(m.data_lancamento).toLocaleDateString("pt-BR"),
-          m.descricao,
+          m.data ? new Date(`${m.data}T00:00:00`).toLocaleDateString("pt-BR") : "—",
+          m.descricao || "—",
           m.tipo,
-          m.valor,
+          Number(m.valor ?? 0),
         ]),
       ];
       const wsMov = XLSX.utils.aoa_to_sheet(mov);
@@ -184,21 +222,27 @@ export async function POST(req: NextRequest) {
       XLSX.utils.book_append_sheet(workbook, ws2, "Contas a Receber");
     }
 
-    // ABA 6 – Rebanho
-    if (rebanho) {
+    // ABA 6 – Rebanho: fonte oficial do painel do produtor (public.animais).
+    if (rebanhoAccess.allowed && rebanho.length > 0) {
       const reb = [
-        ["DATA", "ANIMAL", "TIPO", "QUANTIDADE", "VALOR UNITÁRIO", "TOTAL"],
+        ["BRINCO", "LOTE", "SEXO", "RAÇA", "PESO ENTRADA (KG)", "PESO ATUAL (KG)", "GMD (KG/DIA)", "DATA VACINA", "PIQUETE ATUAL"],
         ...rebanho.map((r: any) => [
-          new Date(r.data_movimentacao).toLocaleDateString("pt-BR"),
-          r.animal_id || r.brinco,
-          r.tipo_movimentacao,
-          r.quantidade || 1,
-          r.valor_unitario || 0,
-          r.valor_total || 0,
+          r.brinco || "—",
+          r.lote || "—",
+          r.sexo || "—",
+          r.raca || "—",
+          Number(r.peso_entrada ?? 0),
+          Number(r.peso_atual ?? r.peso_entrada ?? 0),
+          Number(r.gmd ?? 0),
+          r.data_vacina ? new Date(`${r.data_vacina}T00:00:00`).toLocaleDateString("pt-BR") : "—",
+          r.piquete_atual || "—",
         ]),
       ];
       const wsReb = XLSX.utils.aoa_to_sheet(reb);
-      wsReb["!cols"] = [{ wch: 15 }, { wch: 20 }, { wch: 15 }, { wch: 12 }, { wch: 20 }, { wch: 20 }];
+      wsReb["!cols"] = [
+        { wch: 16 }, { wch: 18 }, { wch: 12 }, { wch: 18 },
+        { wch: 19 }, { wch: 19 }, { wch: 16 }, { wch: 15 }, { wch: 20 },
+      ];
       XLSX.utils.book_append_sheet(workbook, wsReb, "Rebanho");
     }
 
