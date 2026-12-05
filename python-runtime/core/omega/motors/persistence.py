@@ -201,9 +201,11 @@ class PersistenceMotor:
             # Animais são enviados individualmente para isolar conflito de brinco:
             # um brinco já cadastrado não deve cancelar os demais registros válidos.
             seen_brinco = set()
-            pending = [item for item in payloads if item["id"] not in existing_ids]
+            unique_payloads = []
 
-            for item in pending:
+            # Deduplicar o arquivo inteiro, inclusive quando a primeira ocorrência
+            # já foi persistida numa tentativa anterior do mesmo arquivo.
+            for item in payloads:
                 brinco = str(item.get("brinco") or "").strip().casefold()
                 if not brinco:
                     erro_registros.append("Animal sem brinco foi rejeitado.")
@@ -212,6 +214,12 @@ class PersistenceMotor:
                     erro_registros.append(f"Brinco repetido no arquivo: {item.get('brinco')}.")
                     continue
                 seen_brinco.add(brinco)
+                unique_payloads.append(item)
+
+            pending = [item for item in unique_payloads if item["id"] not in existing_ids]
+
+            for item in pending:
+                brinco = str(item.get("brinco") or "").strip().casefold()
 
                 try:
                     (
