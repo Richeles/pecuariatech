@@ -60,13 +60,35 @@ class PersistenceMotor:
                 )
                 return
 
+        # Persistir apenas em destinos que já correspondem às APIs operacionais vigentes.
+        # Pastagem é uma entidade pai com piquetes relacionados; Engorda possui contrato
+        # diferente de lotes_engorda. Esses dois domínios exigem adaptadores próprios.
         table_map = {
             "financeiro": "movimentacoes",
             "rebanho": "animais",
-            "pastagem": "pastagens",
-            "engorda": "lotes_engorda",
         }
-        table = table_map.get(tipo, "movimentacoes")
+        table = table_map.get(tipo)
+
+        if table is None:
+            logger.warning(
+                "Importação bloqueada: adaptador oficial ainda não homologado para tipo=%s",
+                tipo,
+            )
+            center.publish("inseridos", 0, confidence=1.0, source="persistence")
+            center.publish("erros", len(canonical), confidence=1.0, source="persistence")
+            center.publish(
+                "persistence.status",
+                "adapter_required",
+                confidence=1.0,
+                source="persistence",
+            )
+            center.publish(
+                "persistence.block_reason",
+                "O módulo exige um adaptador que respeite seu contrato e relacionamentos. Nenhum dado foi gravado.",
+                confidence=1.0,
+                source="persistence",
+            )
+            return
 
         inseridos = 0
         erros = 0
