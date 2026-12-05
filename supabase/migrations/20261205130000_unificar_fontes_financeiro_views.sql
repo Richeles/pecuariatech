@@ -56,7 +56,7 @@ SELECT
     WHEN base.tipo = 'despesa' THEN 'custo'
     ELSE base.tipo
   END::text AS tipo,
-  base.valor,
+  base.valor::numeric(14,2) AS valor,
   base.categoria,
   base.descricao,
   base.criado_em,
