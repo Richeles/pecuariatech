@@ -110,6 +110,13 @@ export async function POST(req: NextRequest) {
     const now = new Date();
     const nowIso = now.toISOString();
     const today = hojeCuiaba();
+    const accessToken = process.env.VERCEL_ENV === "production"
+      ? process.env.MERCADOPAGO_ACCESS_TOKEN
+      : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
+
+    if (!accessToken) {
+      return jsonError("mercadopago_credential_missing_for_environment", 503);
+    }
 
     // Expira cotações abandonadas antes de procurar uma intenção pendente.
     const { error: expireError } = await service
@@ -258,6 +265,72 @@ export async function POST(req: NextRequest) {
     const diasRestantes = diasInclusivos(today, cobertura.cobertura_fim);
     if (diasRestantes <= 0 || diasRestantes > Number(cobertura.cobertura_dias)) {
       return jsonError("upgrade_days_invalid", 409);
+    }
+
+    // Revalida o pagamento de origem e seus reembolsos diretamente no Mercado Pago.
+    // Não conceder crédito proporcional baseado em um pagamento devolvido.
+    const sourcePaymentResponse = await fetch(
+      `https://api.mercadopago.com/v1/payments/${encodeURIComponent(cobertura.payment_id)}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+
+    if (!sourcePaymentResponse.ok) {
+      return jsonError("source_payment_validation_unavailable", 503);
+    }
+
+    const sourcePayment = await sourcePaymentResponse.json();
+    if (
+      sourcePayment.status !== "approved" ||
+      sourcePayment.currency_id !== "BRL" ||
+      cents(sourcePayment.transaction_amount) !== cents(cobertura.valor) ||
+      Number(sourcePayment.transaction_amount_refunded ?? 0) > 0 ||
+      sourcePayment.status_detail === "partially_refunded"
+    ) {
+      return jsonError(
+        "source_payment_not_eligible_for_upgrade_credit",
+        409,
+        "O pagamento de origem está reembolsado ou não corresponde ao histórico. O crédito proporcional não foi calculado."
+      );
+    }
+
+    const sourceRefundsResponse = await fetch(
+      `https://api.mercadopago.com/v1/payments/${encodeURIComponent(cobertura.payment_id)}/refunds`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+
+    if (!sourceRefundsResponse.ok) {
+      return jsonError("source_refunds_validation_unavailable", 503);
+    }
+
+    const sourceRefundsPayload: unknown = await sourceRefundsResponse.json();
+    const sourceRefunds = Array.isArray(sourceRefundsPayload)
+      ? sourceRefundsPayload
+      : sourceRefundsPayload && typeof sourceRefundsPayload === "object" && "id" in sourceRefundsPayload
+        ? [sourceRefundsPayload]
+        : [];
+
+    const hasApprovedRefund = sourceRefunds.some((refund: any) =>
+      String(refund.payment_id ?? "") === cobertura.payment_id &&
+      refund.status === "approved" &&
+      Number(refund.amount) > 0
+    );
+
+    if (hasApprovedRefund) {
+      return jsonError(
+        "source_payment_refund_requires_reconciliation",
+        409,
+        "O pagamento possui reembolso confirmado. O crédito da assinatura precisa de conciliação antes da migração."
+      );
     }
 
     const priceColumn: Record<Periodo, string> = {
@@ -410,10 +483,6 @@ export async function POST(req: NextRequest) {
       }, { headers: { "Cache-Control": "private, no-store" } });
     }
 
-    const accessToken = process.env.VERCEL_ENV === "production"
-      ? process.env.MERCADOPAGO_ACCESS_TOKEN
-      : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
-
     if (!accessToken) {
       await service.from("historico_assinaturas").update({ status: "falha" }).eq("id", historyId);
       return jsonError("mercadopago_credential_missing_for_environment", 503);
@@ -453,6 +522,9 @@ export async function POST(req: NextRequest) {
           cobertura_fim: cobertura.cobertura_fim,
         },
         external_reference: externalReference,
+        expires: true,
+        expiration_date_from: nowIso,
+        expiration_date_to: expiresAt,
         back_urls: {
           success: `${origin}/pt/dashboard/assinatura/plano?upgrade=success`,
           failure: `${origin}/pt/dashboard/assinatura/plano?upgrade=failure`,
