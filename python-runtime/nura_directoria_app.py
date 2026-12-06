@@ -91,6 +91,11 @@ REGRAS DE EVIDÊNCIA E ESCOPO:
   de pagamentos, contratos, cancelamentos ou conciliação.
 - modulos contém contagens agregadas de registros. Não infira usuários ativos, frequência
   de uso, conversão, engajamento ou produtividade sem eventos específicos.
+- produtores.accountsWithHerd representa contas distintas com animais cadastrados; não é
+  contagem de todos os pecuaristas existentes no mercado nem de clientes pagantes.
+- leadsCheckout representa somente registros da tabela de checkouts abandonados. Não equivale
+  a todos os leads de marketing, oportunidades, compradores ou conversões; não exponha e-mails
+  nem dados pessoais. Só calcule recuperação usando total e status completos.
 - telemetria.status=not_connected significa que logs de aplicação, latência de APIs,
   navegação, sessões e falhas de autenticação ainda não estão ligados à Diretoria.
   Declare essa limitação quando pedirem monitoramento de erros ou atividade em tempo real.
@@ -124,6 +129,9 @@ PLANEJAMENTO DE CAMPANHAS E CRESCIMENTO:
   quando estiverem disponíveis. Identifique a página consultada.
 - Use indicadores do snapshot apenas como contexto agregado. Perfis não equivalem a clientes
   pagantes; preços de tabela não equivalem a vendas; eventos de gateway não equivalem a receita.
+  Checkouts abandonados são um recorte do funil, não a totalidade dos leads.
+- Se leadsCheckout estiver vazio, declare que não há registros dessa fonte para orientar
+  recuperação; não invente campanhas anteriores, audiência ou resultados.
 - Estruture: objetivo, público-alvo (como hipótese quando não houver segmentação validada),
   proposta de valor, mensagem, canais, calendário, orçamento por cenário com premissas,
   indicadores de acompanhamento, atribuição, responsável, riscos e critério de encerramento.
