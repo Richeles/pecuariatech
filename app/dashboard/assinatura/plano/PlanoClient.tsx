@@ -788,7 +788,9 @@ export default function PlanoClient() {
                       }`}
                     >
                       {loading === p.id
-                        ? "⏳ Calculando crédito..."
+                        ? assinaturaPagaAtiva
+                          ? "⏳ Calculando crédito..."
+                          : "⏳ Processando..."
                         : assinaturaPagaAtiva
                           ? podeUpgrade
                             ? "Evoluir com crédito"
@@ -897,8 +899,16 @@ export default function PlanoClient() {
               </div>
             </div>
 
+            {mensagem && (
+              <div role="alert" className="mt-3 rounded-xl border border-red-400/30 bg-red-400/10 p-3 text-sm text-red-200">
+                {mensagem}
+              </div>
+            )}
+
             <p className="mt-3 text-xs text-emerald-100/50">
-              A cotação expira em {new Date(upgradeQuote.quote.expira_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. Nenhuma alteração de plano ocorre antes da confirmação do Mercado Pago.
+              {upgradeQuote.requires_payment
+                ? "A cotação expira em " + new Date(upgradeQuote.quote.expira_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) + ". O plano só muda após a confirmação do Mercado Pago."
+                : "Cotação sem cobrança adicional. O plano só muda depois que você confirmar esta evolução."}
             </p>
 
             <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
