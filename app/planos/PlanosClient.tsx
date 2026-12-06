@@ -691,7 +691,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
 
                   <span
                     className="
-                      text-4xl sm:text-5xl xl:text-[58px]
+                      text-4xl sm:text-5xl xl:text-[44px] 2xl:text-[58px]
                       font-black
                       leading-none
                       tracking-[-0.06em]
