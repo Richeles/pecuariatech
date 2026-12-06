@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ArrowLeft, Loader2, Save, AlertCircle, Leaf } from "lucide-react";
 
 type Pastagem = {
@@ -193,12 +194,25 @@ export default function NovoPiquete() {
           ) : pastagens.length === 0 ? (
             <div className="rounded-2xl border border-yellow-400/20 bg-yellow-400/5 p-6">
               <h2 className="font-bold text-yellow-200">
-                Nenhuma pastagem disponível para vínculo
+                Nenhuma pastagem cadastrada nesta conta
               </h2>
               <p className="mt-2 text-sm text-[#A7F3D0]/70">
-                Para preservar a integridade dos dados, primeiro é necessário
-                possuir uma pastagem cadastrada e vinculada à sua conta.
+                O cadastro de piquetes permanece disponível. Primeiro cadastre
+                a pastagem de destino; depois volte para registrar seus piquetes
+                com o vínculo correto.
               </p>
+              <Link
+                href="/dashboard/pastagem/novo"
+                className="mt-5 inline-flex items-center justify-center rounded-xl bg-[#34D399] px-5 py-3 font-black text-[#0F2A1A] transition hover:brightness-110"
+              >
+                + Cadastrar primeira pastagem
+              </Link>
+              <Link
+                href="/dashboard/pastagem"
+                className="ml-3 mt-5 inline-flex items-center justify-center rounded-xl border border-[#34D399]/30 px-5 py-3 font-bold text-[#A7F3D0] transition hover:bg-[#34D399]/10"
+              >
+                Voltar para Pastagem
+              </Link>
             </div>
           ) : (
             <form onSubmit={submit} className="space-y-6">
