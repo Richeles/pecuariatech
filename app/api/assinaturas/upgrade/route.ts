@@ -86,11 +86,23 @@ export async function POST(req: NextRequest) {
     if (!email) return jsonError("account_email_required", 400);
 
     const body = await req.json().catch(() => null);
+    const confirmUpgradeId = String(body?.confirm_upgrade_id ?? "").trim();
+    const isCreditOnlyConfirmation = confirmUpgradeId.length > 0;
     const planoNovo = PLANO_ALIAS[String(body?.novo_plano ?? "").trim().toLowerCase()]
       ?? String(body?.novo_plano ?? "").trim().toLowerCase();
 
-    if (!["basico", "profissional", "ultra", "empresarial", "premium_dominus"].includes(planoNovo)) {
+    if (
+      !isCreditOnlyConfirmation &&
+      !["basico", "profissional", "ultra", "empresarial", "premium_dominus"].includes(planoNovo)
+    ) {
       return jsonError("invalid_target_plan", 400);
+    }
+
+    if (
+      isCreditOnlyConfirmation &&
+      !/^[0-9a-f-]{36}$/i.test(confirmUpgradeId)
+    ) {
+      return jsonError("invalid_upgrade_confirmation", 400);
     }
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -110,6 +122,121 @@ export async function POST(req: NextRequest) {
     const now = new Date();
     const nowIso = now.toISOString();
     const today = hojeCuiaba();
+
+    if (isCreditOnlyConfirmation) {
+      const { data: intent, error: intentError } = await service
+        .from("historico_assinaturas")
+        .select("id,user_id,assinatura_id,plano_antigo,plano_novo,status,external_reference,quote_expires_at,valor_orcado,cobertura_payment_id,valor_destino_proporcional")
+        .eq("id", confirmUpgradeId)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (intentError || !intent) {
+        return jsonError("upgrade_intent_not_found", 404);
+      }
+
+      if (
+        intent.status !== "pendente" ||
+        Number(intent.valor_orcado) !== 0 ||
+        !intent.external_reference ||
+        !intent.cobertura_payment_id ||
+        !intent.quote_expires_at ||
+        new Date(intent.quote_expires_at).getTime() <= now.getTime()
+      ) {
+        return jsonError("upgrade_credit_quote_not_confirmable", 409);
+      }
+
+      const confirmationToken = process.env.VERCEL_ENV === "production"
+        ? process.env.MERCADOPAGO_ACCESS_TOKEN
+        : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
+
+      if (!confirmationToken) {
+        return jsonError("mercadopago_credential_missing_for_environment", 503);
+      }
+
+      const originalPaymentResponse = await fetch(
+        `https://api.mercadopago.com/v1/payments/${encodeURIComponent(intent.cobertura_payment_id)}`,
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${confirmationToken}`, Accept: "application/json" },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+
+      if (!originalPaymentResponse.ok) {
+        return jsonError("source_payment_validation_unavailable", 503);
+      }
+
+      const originalPayment = await originalPaymentResponse.json();
+      if (
+        originalPayment.status !== "approved" ||
+        originalPayment.currency_id !== "BRL" ||
+        Number(originalPayment.transaction_amount_refunded ?? 0) > 0 ||
+        originalPayment.status_detail === "partially_refunded"
+      ) {
+        return jsonError("source_payment_not_eligible_for_upgrade_credit", 409);
+      }
+
+      const refundsResponse = await fetch(
+        `https://api.mercadopago.com/v1/payments/${encodeURIComponent(intent.cobertura_payment_id)}/refunds`,
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${confirmationToken}`, Accept: "application/json" },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+
+      if (!refundsResponse.ok) {
+        return jsonError("source_refunds_validation_unavailable", 503);
+      }
+
+      const refundsPayload: unknown = await refundsResponse.json();
+      const refunds = Array.isArray(refundsPayload)
+        ? refundsPayload
+        : refundsPayload && typeof refundsPayload === "object" && "id" in refundsPayload
+          ? [refundsPayload]
+          : [];
+
+      if (refunds.some((refund: any) =>
+        String(refund.payment_id ?? "") === intent.cobertura_payment_id &&
+        refund.status === "approved" &&
+        Number(refund.amount) > 0
+      )) {
+        return jsonError("source_payment_refund_requires_reconciliation", 409);
+      }
+
+      const { data: applied, error: applyError } = await service.rpc(
+        "processar_upgrade_assinatura_mercadopago",
+        {
+          p_historico_id: intent.id,
+          p_payment_id: null,
+          p_valor_pago: 0,
+          p_external_reference: intent.external_reference,
+          p_data_aprovacao: nowIso,
+        }
+      );
+
+      if (applyError || !applied?.ok) {
+        console.error("[PLAN_UPGRADE][CREDIT_ONLY]", applyError?.code);
+        return jsonError("upgrade_credit_application_failed", 500);
+      }
+
+      return NextResponse.json({
+        ok: true,
+        upgraded_without_charge: true,
+        plano: intent.plano_novo,
+        credito_utilizado: Number(applied.credito_utilizado ?? 0),
+        valor_destino_proporcional: Number(applied.valor_destino_proporcional ?? 0),
+        data_fim: applied.data_fim_preservada ?? null,
+      }, { headers: { "Cache-Control": "private, no-store" } });
+    }
+
+    if (!["basico", "profissional", "ultra", "empresarial", "premium_dominus"].includes(planoNovo)) {
+      return jsonError("invalid_target_plan", 400);
+    }
+
     const accessToken = process.env.VERCEL_ENV === "production"
       ? process.env.MERCADOPAGO_ACCESS_TOKEN
       : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
@@ -164,7 +291,7 @@ export async function POST(req: NextRequest) {
 
     const { data: pending, error: pendingError } = await service
       .from("historico_assinaturas")
-      .select("id,plano_antigo,plano_novo,status,checkout_url,quote_expires_at,periodo,credito_utilizado,valor_orcado,valor_destino_proporcional,cobertura_fim,desconto_percentual")
+      .select("id,plano_antigo,plano_novo,status,checkout_url,quote_expires_at,periodo,credito_utilizado,valor_orcado,valor_destino_proporcional,cobertura_fim,desconto_percentual,cobertura_dias")
       .eq("user_id", userId)
       .in("status", ["preparando", "pendente"])
       .maybeSingle();
@@ -183,15 +310,23 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (pending.status === "pendente" && pending.checkout_url) {
+      if (pending.status === "pendente") {
+        const requiresPayment = Number(pending.valor_orcado ?? 0) > 0;
+        if (requiresPayment && !pending.checkout_url) {
+          return jsonError("upgrade_checkout_not_ready", 409);
+        }
+
         return NextResponse.json({
           ok: true,
           pending: true,
+          upgrade_id: pending.id,
+          requires_payment: requiresPayment,
           init_point: pending.checkout_url,
           quote: {
             plano_atual: pending.plano_antigo,
             plano_novo: pending.plano_novo,
             periodo: pending.periodo,
+            dias_restantes: Number(pending.cobertura_dias ?? 0),
             credito_utilizado: Number(pending.credito_utilizado ?? 0),
             valor_destino_proporcional: Number(pending.valor_destino_proporcional ?? 0),
             valor_a_pagar: Number(pending.valor_orcado ?? 0),
@@ -508,8 +643,8 @@ export async function POST(req: NextRequest) {
       return jsonError("upgrade_intent_create_failed", 500);
     }
 
-    // Quando o crédito cobre integralmente a evolução, aplica-se somente
-    // o valor necessário; qualquer excedente não vira carteira para uso futuro.
+    // O crédito cobre integralmente a evolução, mas a assinatura só muda
+    // depois que o cliente confirma explicitamente a cotação exibida.
     if (valorCobradoCentavos === 0) {
       const { error: markPendingError } = await service
         .from("historico_assinaturas")
@@ -521,29 +656,24 @@ export async function POST(req: NextRequest) {
         return jsonError("upgrade_intent_state_failed", 500);
       }
 
-      const { data: applied, error: applyError } = await service.rpc(
-        "processar_upgrade_assinatura_mercadopago",
-        {
-          p_historico_id: historyId,
-          p_payment_id: null,
-          p_valor_pago: 0,
-          p_external_reference: externalReference,
-          p_data_aprovacao: now.toISOString(),
-        }
-      );
-
-      if (applyError || !applied?.ok) {
-        console.error("[PLAN_UPGRADE][CREDIT_ONLY]", applyError?.code);
-        return jsonError("upgrade_credit_application_failed", 500);
-      }
-
       return NextResponse.json({
         ok: true,
-        upgraded_without_charge: true,
-        plano: planoNovo,
-        credito_utilizado: moneyFromCents(creditoAplicadoCentavos),
-        valor_destino_proporcional: moneyFromCents(destinoCentavos),
-        data_fim: cobertura.cobertura_fim,
+        pending: true,
+        upgrade_id: historyId,
+        requires_payment: false,
+        init_point: null,
+        quote: {
+          plano_atual: assinatura.plano,
+          plano_novo: planoNovo,
+          periodo: cobertura.periodo,
+          dias_restantes: diasRestantes,
+          credito_utilizado: moneyFromCents(creditoAplicadoCentavos),
+          valor_destino_proporcional: moneyFromCents(destinoCentavos),
+          valor_a_pagar: 0,
+          desconto_percentual: descontoPercentual,
+          data_fim: cobertura.cobertura_fim,
+          expira_em: expiresAt,
+        },
       }, { headers: { "Cache-Control": "private, no-store" } });
     }
 
