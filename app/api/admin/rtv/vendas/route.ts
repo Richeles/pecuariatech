@@ -24,7 +24,7 @@ type CommissionRow = {
   situacao_repasse: string;
   pago_em: string | null;
   liberado_em: string | null;
-  rtv_colaboradores?: { nome?: string; email?: string } | null;
+  rtv_colaboradores?: { nome?: string; email?: string }[] | null;
 };
 
 type AdjustmentRow = {
@@ -165,7 +165,7 @@ export async function GET() {
       const bruta = toCents(item.valor_comissao);
       const ajustes = ajustesPorComissao.get(item.id) ?? 0;
       const liquida = bruta + ajustes;
-      const colaborador = item.rtv_colaboradores ?? null;
+      const colaborador = item.rtv_colaboradores?.[0] ?? null;
 
       totais.quantidade += 1;
       totais.base += base;
