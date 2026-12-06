@@ -118,6 +118,37 @@ export async function POST(req: NextRequest) {
       return jsonError("mercadopago_credential_missing_for_environment", 503);
     }
 
+    const notificationUrl = process.env.WEBHOOK_PUBLIC_URL
+      || `${req.nextUrl.origin}/api/webhook/mercadopago`;
+
+    if (process.env.VERCEL_ENV === "preview") {
+      if (!process.env.MERCADOPAGO_WEBHOOK_SECRET) {
+        return jsonError(
+          "preview_webhook_secret_missing",
+          503,
+          "A homologação do upgrade está bloqueada até configurar um segredo HMAC próprio para o Preview."
+        );
+      }
+
+      let notificationHost = "";
+      try {
+        notificationHost = new URL(notificationUrl).hostname.toLowerCase();
+      } catch {
+        return jsonError("preview_webhook_url_invalid", 503);
+      }
+
+      if (
+        notificationHost === "pecuariatech.com" ||
+        notificationHost === "www.pecuariatech.com"
+      ) {
+        return jsonError(
+          "preview_webhook_destination_not_isolated",
+          503,
+          "O checkout de Preview não pode enviar notificações para o webhook de produção."
+        );
+      }
+    }
+
     // Expira cotações abandonadas antes de procurar uma intenção pendente.
     const { error: expireError } = await service
       .from("historico_assinaturas")
@@ -489,9 +520,6 @@ export async function POST(req: NextRequest) {
     }
 
     const origin = req.nextUrl.origin;
-    const notificationUrl = process.env.WEBHOOK_PUBLIC_URL
-      || `${origin}/api/webhook/mercadopago`;
-
     const mp = new MercadoPagoConfig({ accessToken });
     const preference = new Preference(mp);
     const preferenceResult = await preference.create({
