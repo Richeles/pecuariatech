@@ -149,7 +149,7 @@ function addSource(
 export async function GET(request: NextRequest) {
   try {
     const access = await requireNonRtvOperationalAccess();
-    if (access.allowed === false) return fail(access.reason, access.status);
+    if ("reason" in access) return fail(access.reason, access.status);
 
     const isAdmin = access.actor === "admin_master";
     const scope: "tenant" | "platform" = isAdmin ? "platform" : "tenant";
