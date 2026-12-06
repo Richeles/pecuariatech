@@ -1,21 +1,29 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    // Plano vem do status canônico (já existe no seu SaaS)
-    const cookieStore = await cookies();
-    const plano = cookieStore.get("plano")?.value || "BASICO";
+    const operationalAccess = await requireNonRtvOperationalAccess();
 
-    // Somente Premium Dominus 360 libera especialistas
-    if (plano !== "PREMIUM_DOMINUS_360") {
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { ok: false, locked: true, reason: operationalAccess.reason },
+        { status: operationalAccess.status }
+      );
+    }
+
+    // CFO Autônomo e especialistas fazem parte do benefício Dominus.
+    const gate = await requireBenefitSSR("cfo", request);
+
+    if (!gate.allowed) {
       return NextResponse.json(
         {
           ok: false,
           locked: true,
-          reason: "Plano não inclui especialistas da Engorda",
+          reason: "Plano não inclui especialistas da Engorda.",
         },
-        { status: 403 }
+        { status: gate.httpStatus }
       );
     }
 
