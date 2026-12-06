@@ -584,7 +584,10 @@ BEGIN
      SET cobertura_inicio = v_data_transicao,
          cobertura_dias = v_dias_restantes,
          cobertura_valor = v_destino,
-         plano_cobertura = v_hist.plano_novo
+         plano_cobertura = v_hist.plano_novo,
+         credito_utilizado = v_credito,
+         valor_destino_proporcional = v_destino,
+         upgrade_historico_id = v_hist.id
    WHERE id = v_cobertura.id
      AND cobertura_ativa = true;
 
