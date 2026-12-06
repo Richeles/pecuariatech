@@ -473,9 +473,14 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
           mx-auto
           mt-20
           grid
+          min-w-0
+          grid-cols-1
           max-w-[2100px]
-          gap-8
+          gap-5
+          sm:grid-cols-2
+          lg:grid-cols-3
           xl:grid-cols-5
+          xl:gap-8
         "
       >
 
@@ -686,7 +691,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
 
                   <span
                     className="
-                      text-[58px]
+                      text-4xl sm:text-5xl xl:text-[58px]
                       font-black
                       leading-none
                       tracking-[-0.06em]
