@@ -24,7 +24,7 @@ type TimelineEvent = {
   amount: number | null;
   records: number;
   scope: "tenant" | "platform";
-  nature: "demonstration";
+  nature: "operational" | "demonstration";
 };
 type SourceInfo = {
   status: "available" | "empty" | "locked" | "unavailable";
@@ -301,7 +301,7 @@ export default function LinhaDoTempo() {
           </div>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             {metrics.map((item) => {
-              const numeric = item.value === null || item.value === undefined || item.value === ""
+              const numeric = item.value === null || item.value === undefined
                 ? null : Number(item.value);
               const display = numeric === null || !Number.isFinite(numeric)
                 ? "—"
