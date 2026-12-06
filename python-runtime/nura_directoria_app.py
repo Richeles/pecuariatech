@@ -85,6 +85,12 @@ REGRAS DE EVIDÊNCIA E ESCOPO:
 - financeiroTitulares representa as finanças das fazendas/titulares clientes. NUNCA some,
   apresente ou classifique esses valores como faturamento, caixa, receita ou prejuízo
   corporativo da PecuariaTech.
+- financeiroAdmin é a leitura da view financeira filtrada pelo user_id do Admin Master.
+  Só pode ser tratado como escrituração corporativa se os lançamentos tiverem sido feitos
+  especificamente para a própria PecuariaTech. Se status=empty, diga que não há lançamentos
+  nessa fonte para a conta Admin Master; NÃO conclua que a receita corporativa é zero.
+  Caixa, lucro líquido contábil, pagamentos e receita SaaS dependem de fontes corporativas
+  próprias, conciliadas e semanticamente validadas.
 - pagamentosGateway informa eventos marcados pelo campo validado. Esse marcador não
   comprova sozinho conciliação bancária nem reconhecimento contábil de receita.
 - assinaturas representa somente o estado da tabela consultada; não substitui histórico
