@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -30,6 +31,10 @@ function respond(data: any, message?: string, status = 200) {
 // GET – Listar piquetes com dados nutricionais
 export async function GET(req: NextRequest) {
   try {
+    const planAccess = await requireBenefitSSR("pastagem", req);
+    if (!planAccess.allowed) {
+      return respond(null, planAccess.reason, planAccess.httpStatus);
+    }
         const authorization = await requireNonRtvOperationalAccess();
 
     if (authorization.allowed === false) {
@@ -68,6 +73,10 @@ export async function GET(req: NextRequest) {
 // POST – Adicionar piquete com informações nutricionais
 export async function POST(req: NextRequest) {
   try {
+    const planAccess = await requireBenefitSSR("pastagem", req);
+    if (!planAccess.allowed) {
+      return respond(null, planAccess.reason, planAccess.httpStatus);
+    }
         const authorization = await requireNonRtvOperationalAccess();
 
     if (authorization.allowed === false) {
@@ -154,6 +163,10 @@ const body = await req.json();
 // PUT – Atualizar piquete (inclui dados nutricionais)
 export async function PUT(req: NextRequest) {
   try {
+    const planAccess = await requireBenefitSSR("pastagem", req);
+    if (!planAccess.allowed) {
+      return respond(null, planAccess.reason, planAccess.httpStatus);
+    }
         const authorization = await requireNonRtvOperationalAccess();
 
     if (authorization.allowed === false) {
@@ -209,6 +222,10 @@ const body = await req.json();
 // DELETE
 export async function DELETE(req: NextRequest) {
   try {
+    const planAccess = await requireBenefitSSR("pastagem", req);
+    if (!planAccess.allowed) {
+      return respond(null, planAccess.reason, planAccess.httpStatus);
+    }
         const authorization = await requireNonRtvOperationalAccess();
 
     if (authorization.allowed === false) {
