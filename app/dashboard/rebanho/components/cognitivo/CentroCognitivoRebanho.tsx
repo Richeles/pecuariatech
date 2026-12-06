@@ -13,16 +13,32 @@ type Props = {
   };
   advisory?: string[];
   decisao?: string;
+  runtimeOnline?: boolean;
+  runtimeStatus?: string;
 };
 
 export default function CentroCognitivoRebanho({
   diagnostico,
   advisory = [],
   decisao,
+  runtimeOnline,
+  runtimeStatus,
 }: Props) {
-  const scoreBiologico = diagnostico?.score_biologico ?? 0;
-  const risco = diagnostico?.risco ?? "BAIXO";
-  const compliance = diagnostico?.compliance ?? 0;
+  const scoreBiologico =
+    typeof diagnostico?.score_biologico === "number"
+      ? diagnostico.score_biologico
+      : "—";
+  const risco = diagnostico?.risco?.trim() || "N/D";
+  const compliance =
+    typeof diagnostico?.compliance === "number"
+      ? diagnostico.compliance
+      : "—";
+  const runtimeLabel =
+    runtimeOnline === true
+      ? "ONLINE"
+      : runtimeOnline === false
+        ? runtimeStatus?.toUpperCase() || "OFFLINE"
+        : "INDISPONÍVEL";
 
   return (
     <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-6 shadow-xl">
@@ -41,8 +57,15 @@ export default function CentroCognitivoRebanho({
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="inline-flex rounded-full bg-emerald-500/20 px-4 py-1.5 text-xs font-bold text-emerald-100">
-            ● ONLINE
+          <span
+            className={`inline-flex rounded-full px-4 py-1.5 text-xs font-bold ${
+              runtimeOnline === true
+                ? "bg-emerald-500/20 text-emerald-100"
+                : "bg-amber-500/15 text-amber-200"
+            }`}
+            role="status"
+          >
+            ● {runtimeLabel}
           </span>
         </div>
       </div>
