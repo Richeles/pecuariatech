@@ -242,7 +242,7 @@ async def consultar_contexto_notion(pergunta: str) -> dict[str, Any]:
 
     page_ids = list(dict.fromkeys(
         value.strip()
-        for value in re.split(r"[,;\\s]+", raw_ids)
+        for value in re.split(r"[,;\s]+", raw_ids)
         if value.strip()
     ))
     if not page_ids:
@@ -318,8 +318,8 @@ async def consultar_contexto_notion(pergunta: str) -> dict[str, Any]:
             prefix += "]"
             if source_url:
                 prefix += " (" + source_url + ")"
-            context_parts.append(prefix + "\\n" + item.get("text", ""))
-        context = "\\n\\n".join(context_parts)[:MAX_CONTEXT_CHARS]
+            context_parts.append(prefix + "\n" + item.get("text", ""))
+        context = "\n\n".join(context_parts)[:MAX_CONTEXT_CHARS]
         status = "connected" if not errors else "partial"
         note = (
             "Documentação institucional consultada em modo somente leitura."
