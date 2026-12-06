@@ -54,6 +54,16 @@ type TenantFinanceMetric = {
   note: string;
 };
 
+type ApplicationMetric = {
+  source: "vercel_runtime_environment";
+  environment: string;
+  host: string | null;
+  branch: string | null;
+  commit: string | null;
+  nuraGatewayConfigured: boolean;
+  note: string;
+};
+
 type PricingMetric = {
   source: "public.planos_precos";
   status: SourceStatus;
@@ -77,6 +87,7 @@ export type NuraOperationalSnapshot =
       authorized: true;
       generatedAt: string;
       scope: "aggregated_operational_snapshot";
+      aplicacao: ApplicationMetric;
       assinaturas: SubscriptionMetric;
       modulos: Record<string, CountMetric>;
       perfis: CountMetric;
@@ -330,6 +341,23 @@ async function readConfiguredPrices(db: any): Promise<PricingMetric> {
   }
 }
 
+function getApplicationMetric(): ApplicationMetric {
+  const nuraGatewayConfigured = Boolean(
+    process.env.NURA_PYTHON_URL?.trim() &&
+    process.env.NURA_INTERNAL_TOKEN?.trim()
+  );
+
+  return {
+    source: "vercel_runtime_environment",
+    environment: process.env.VERCEL_ENV || process.env.NODE_ENV || "unknown",
+    host: process.env.VERCEL_URL || null,
+    branch: process.env.VERCEL_GIT_COMMIT_REF || null,
+    commit: process.env.VERCEL_GIT_COMMIT_SHA || null,
+    nuraGatewayConfigured,
+    note: "Metadados do deployment que atende esta consulta. Identificam o artefato web atual; não comprovam disponibilidade ponta a ponta, histórico de deploy ou conexão funcional de serviços externos. A presença das configurações do gateway não substitui um teste de execução.",
+  };
+}
+
 export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperationalSnapshot> {
   const authorization = await requireAdminMaster();
   if (authorization.status !== 200) {
@@ -350,6 +378,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       authorized: true,
       generatedAt,
       scope: "aggregated_operational_snapshot",
+      aplicacao: getApplicationMetric(),
       assinaturas: {
         source: "public.assinaturas", status: "unavailable", totalRecords: null,
         analyzedRecords: 0, complete: false, activeRecords: null, plans: null,
@@ -464,6 +493,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       authorized: true,
       generatedAt,
       scope: "aggregated_operational_snapshot",
+      aplicacao: getApplicationMetric(),
       assinaturas,
       modulos,
       perfis,
