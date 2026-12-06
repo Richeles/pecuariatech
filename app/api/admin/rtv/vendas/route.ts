@@ -260,7 +260,7 @@ export async function GET() {
     };
 
     return NextResponse.json(
-      { vendas: vendas ?? [], comissoes, resumo_comissoes },
+      { vendas: vendas ?? [], comissoes: comissoes.slice(0, 200), resumo_comissoes },
       { headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (error) {
