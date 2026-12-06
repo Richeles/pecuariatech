@@ -251,7 +251,7 @@ export default async function NuraDirectorPage() {
           </a>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
           <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Perfis registrados</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.perfis.records)}</p>
@@ -275,6 +275,14 @@ export default async function NuraDirectorPage() {
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Contas com rebanho</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.produtores.accountsWithHerd)}</p>
             <p className="mt-1 text-xs text-[#668071]">{countText(report.produtores.animals)} animais · {statusText(report.produtores.status)}</p>
+          </article>
+          <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Checkouts abandonados</p>
+            <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.leadsCheckout.total)}</p>
+            <p className="mt-1 text-xs text-[#668071]">
+              Recuperados: {countText(report.leadsCheckout.recovered)} · Pendentes: {countText(report.leadsCheckout.pending)}
+            </p>
+            <p className="mt-1 text-xs text-[#668071]">{statusText(report.leadsCheckout.status)} · não equivale a todos os leads de marketing</p>
           </article>
           <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Financeiro dos titulares</p>
