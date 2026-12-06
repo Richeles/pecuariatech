@@ -1,747 +1,281 @@
 // app/lib/inteligencia/engine.ts
-// CFO EXECUTIVO REAL — Motor Cognitivo Financeiro
+// CFO EXECUTIVO — Motor de análise financeira
 // Equação X + Equação Y + Regra Z + Triângulo 360
-// Runtime Cognitivo Premium Internacional
 //
-// Regras:
-// ✔ engine NÃO acessa Supabase diretamente
-// ✔ engine NÃO usa fetch interno
-// ✔ engine NÃO usa localhost
-// ✔ engine usa service layer
-// ✔ degraded mode obrigatório
-// ✔ runtime resiliente
-// ✔ tipagem financeira estabilizada
+// O motor consome exclusivamente o snapshot autenticado do service layer.
+// Não acessa Supabase diretamente, não executa escrita e não inventa caixa,
+// dívida, histórico ou impacto financeiro sem fonte correspondente.
 
-import {
-  getFinanceiroSnapshot,
-} from "@/app/services/financeiro/getFinanceiroSnapshot";
+import { getFinanceiroSnapshot } from "@/app/services/financeiro/getFinanceiroSnapshot";
 
-/* =====================================================
-   TYPES
-===================================================== */
-
-type Eixo360 =
-  | "contabil"
-  | "operacional"
-  | "estrategico";
+type Eixo360 = "contabil" | "operacional" | "estrategico";
+type Severidade = "alta" | "media" | "baixa";
+type CFODataStatus = "available" | "empty" | "partial" | "unavailable";
 
 type SinalCFO = {
-
   eixo: Eixo360;
-
-  tipo:
-    | "alerta"
-    | "info";
-
+  tipo: "alerta" | "info";
   codigo: string;
-
-  severidade:
-    | "alta"
-    | "media"
-    | "baixa";
-
-  prioridade:
-    | 1
-    | 2
-    | 3
-    | 4
-    | 5;
-
+  severidade: Severidade;
+  prioridade: 1 | 2 | 3 | 4 | 5;
   mensagem: string;
-
   acao_sugerida?: string;
 };
 
-/* =====================================================
-   SNAPSHOT CANÔNICO
-===================================================== */
-
-type FinanceiroSnapshot = {
-
-  receita_total: number;
-
-  receita_operacional?: number;
-
-  receita_outros?: number;
-
-  custos_totais: number;
-
-  custos_fixos?: number;
-
-  custos_variaveis?: number;
-
-  resultado_operacional: number;
-
-  margem_operacional_pct: number;
-
-  lucro_estimado?: number;
-
-  margem_liquida?: number;
-
-  saldo_caixa: number;
-
-  divida_total: number;
-
-  tendencia_3m?: string;
-
-  total_animais?: number;
-
-  lotes_ativos?: number;
-
-  peso_medio?: number;
-
-  periodo?: string;
-
-  updated_at?: string;
+type CFOAction = {
+  prioridade: 1 | 2 | 3;
+  eixo: Eixo360;
+  titulo: string;
+  descricao: string;
 };
 
 type CFOResponse = {
-
   ok: boolean;
-
   domain: "financeiro";
-
   ts: string;
-
   degraded: boolean;
-
+  data_status: CFODataStatus;
+  source: "public.financeiro_basico_view";
+  periodo: string | null;
+  updated_at: string | null;
   kpis: {
-
-    receita_total: number;
-
-    custos_totais: number;
-
-    resultado_operacional: number;
-
-    margem_operacional_pct: number;
-
-    saldo_caixa: number;
-
-    divida_total: number;
-
-    tendencia_3m?: string;
+    receita_total: number | null;
+    custos_totais: number | null;
+    resultado_operacional: number | null;
+    margem_operacional_pct: number | null;
   };
-
   sinais: SinalCFO[];
-
-  plano_acao: Array<{
-
-    prioridade:
-      | 1
-      | 2
-      | 3;
-
-    eixo: Eixo360;
-
-    titulo: string;
-
-    descricao: string;
-
-    impacto_estimado_brl?: number;
-  }>;
-
+  plano_acao: CFOAction[];
   resumo_executivo: string;
-
-  metadata?: {
-
-    runtime?: string;
-
-    analytics_ready?: boolean;
-
-    python_ready?: boolean;
+  metadata: {
+    runtime: string;
+    analytics_ready: boolean;
+    python_ready: false;
+    source: string;
+    limitations: string[];
   };
-
   error?: string;
 };
 
-/* =====================================================
-   HELPERS
-===================================================== */
-
-function nowIso() {
-
-  return new Date()
-    .toISOString();
+function nowIso(): string {
+  return new Date().toISOString();
 }
 
-function n(v: unknown): number {
-
-  const x =
-    Number(v);
-
-  return Number.isFinite(x)
-    ? x
-    : 0;
+function brlFormat(value: number): string {
+  return value.toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
 }
 
-function brlFormat(v: number) {
+function degradedResponse(status: CFODataStatus, error: string): CFOResponse {
+  const summary =
+    status === "empty"
+      ? "A view financeira foi consultada, mas não retornou registros para esta conta. Não há base para classificar o desempenho."
+      : status === "partial"
+        ? "A view financeira retornou dados incompletos. O CFO suspendeu a classificação e as recomendações até que os campos necessários estejam disponíveis."
+        : "Não foi possível validar a fonte financeira. Nenhum indicador foi interpretado como zero e nenhuma decisão financeira foi sugerida.";
 
+  return {
+    ok: false,
+    domain: "financeiro",
+    ts: nowIso(),
+    degraded: true,
+    data_status: status,
+    source: "public.financeiro_basico_view",
+    periodo: null,
+    updated_at: null,
+    kpis: {
+      receita_total: null,
+      custos_totais: null,
+      resultado_operacional: null,
+      margem_operacional_pct: null,
+    },
+    sinais: [],
+    plano_acao: [],
+    resumo_executivo: summary,
+    metadata: {
+      runtime: "pecuariatech-cfo-ultra-runtime",
+      analytics_ready: false,
+      python_ready: false,
+      source: "public.financeiro_basico_view",
+      limitations: [
+        "Caixa e dívida não fazem parte do snapshot consumido por este motor.",
+        "Não há série histórica disponível neste snapshot.",
+        "A análise não substitui conciliação contábil ou bancária.",
+      ],
+    },
+    error,
+  };
+}
+
+function top3PlanoAcao(sinais: SinalCFO[]): CFOAction[] {
+  const ranked = [...sinais]
+    .filter((signal) => signal.tipo === "alerta" && signal.acao_sugerida)
+    .sort((a, b) => {
+      const severity = (value: Severidade) =>
+        value === "alta" ? 0 : value === "media" ? 1 : 2;
+      return severity(a.severidade) - severity(b.severidade) || a.prioridade - b.prioridade;
+    });
+
+  return ranked.slice(0, 3).map((signal, index) => ({
+    prioridade: (index + 1) as 1 | 2 | 3,
+    eixo: signal.eixo,
+    titulo:
+      signal.eixo === "contabil"
+        ? "Revisão financeira"
+        : signal.eixo === "operacional"
+          ? "Revisão operacional"
+          : "Acompanhamento estratégico",
+    descricao: signal.acao_sugerida!,
+  }));
+}
+
+export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
   try {
+    const snapshotResponse = await getFinanceiroSnapshot();
 
-    return v.toLocaleString(
-      "pt-BR",
-      {
-        style: "currency",
-        currency: "BRL",
-      }
-    );
+    if (!snapshotResponse.success) {
+      const error = snapshotResponse.error ?? "financeiro_snapshot_unavailable";
+      const status: CFODataStatus =
+        error === "financeiro_snapshot_empty"
+          ? "empty"
+          : error.startsWith("financeiro_snapshot_incomplete:")
+            ? "partial"
+            : "unavailable";
 
-  } catch {
-
-    return `R$ ${v}`;
-  }
-}
-
-/* =====================================================
-   SCORE
-===================================================== */
-
-function riscoOperacionalScore(
-  receita_total: number,
-  custos_totais: number,
-  resultado_operacional: number,
-  saldo_caixa: number,
-  divida_total: number
-) {
-
-  let score = 0;
-
-  if (
-    resultado_operacional < 0
-  ) {
-    score += 35;
-  }
-
-  if (
-    custos_totais >
-    receita_total
-  ) {
-    score += 25;
-  }
-
-  if (
-    saldo_caixa <= 0
-  ) {
-    score += 20;
-  }
-
-  if (
-    divida_total >
-    saldo_caixa
-  ) {
-    score += 20;
-  }
-
-  return Math.min(
-    score,
-    100
-  );
-}
-
-/* =====================================================
-   PLANO DE AÇÃO
-===================================================== */
-
-function top3PlanoAcao(
-  sinais: SinalCFO[],
-  kpis: CFOResponse["kpis"]
-) {
-
-  const ranked =
-    [...sinais].sort(
-      (a, b) => {
-
-        const sev =
-          (x: string) =>
-
-            x === "alta"
-              ? 0
-              : x === "media"
-              ? 1
-              : 2;
-
-        const s1 =
-          sev(a.severidade) -
-          sev(b.severidade);
-
-        if (s1 !== 0) {
-          return s1;
-        }
-
-        return (
-          a.prioridade -
-          b.prioridade
-        );
-      }
-    );
-
-  const actions:
-    CFOResponse["plano_acao"] = [];
-
-  for (const s of ranked) {
-
-    if (
-      actions.length >= 3
-    ) {
-      break;
+      return degradedResponse(status, error);
     }
 
+    const snapshot = snapshotResponse.data;
+    const receita = Number(snapshot.receita);
+    const despesas = Number(snapshot.despesas);
+    const resultado = Number(snapshot.lucro);
+    const margem =
+      snapshot.margem === null || snapshot.margem === undefined
+        ? null
+        : Number(snapshot.margem);
+
     if (
-      !s.acao_sugerida
+      ![receita, despesas, resultado].every(Number.isFinite) ||
+      (margem !== null && !Number.isFinite(margem))
     ) {
-      continue;
+      return degradedResponse("partial", "financeiro_snapshot_invalid_numeric_values");
     }
 
-    const titulo =
-      s.eixo === "contabil"
-
-        ? "Ajuste contábil imediato"
-
-        : s.eixo === "operacional"
-
-        ? "Eficiência operacional"
-
-        : "Decisão estratégica";
-
-    actions.push({
-
-      prioridade:
-        (
-          actions.length + 1
-        ) as 1 | 2 | 3,
-
-      eixo: s.eixo,
-
-      titulo,
-
-      descricao:
-        s.acao_sugerida,
-
-      impacto_estimado_brl:
-
-        s.codigo ===
-        "resultado_negativo"
-
-          ? Math.max(
-              0,
-              n(
-                kpis.custos_totais
-              ) * 0.15
-            )
-
-          : undefined,
-    });
-  }
-
-  if (
-    actions.length === 0
-  ) {
-
-    actions.push({
-
-      prioridade: 1,
-
-      eixo: "estrategico",
-
-      titulo:
-        "Conferir consistência financeira",
-
-      descricao:
-        "Revisar lançamentos financeiros e garantir classificação correta de custos e receitas.",
-    });
-  }
-
-  return actions;
-}
-
-/* =====================================================
-   ENGINE
-===================================================== */
-
-export async function inteligenciaFinanceiro():
-Promise<CFOResponse> {
-
-  try {
-
-    /* ==========================================
-       SNAPSHOT
-    ========================================== */
-
-    const rawSnapshot =
-      await getFinanceiroSnapshot();
-
-    /* ==========================================
-       TRIÂNGULO 360
-       EQUAÇÃO X + Y + REGRA Z
-    ========================================== */
-
-    const snapshot =
-      rawSnapshot as unknown as FinanceiroSnapshot;
-
-    /* ==========================================
-       EXTRAÇÃO
-    ========================================== */
-
-    const {
-
-      receita_total,
-
-      custos_totais,
-
-      resultado_operacional,
-
-      margem_operacional_pct,
-
-      saldo_caixa,
-
-      divida_total,
-
-      tendencia_3m,
-
-    } = snapshot;
-
-    /* ==========================================
-       KPIS
-    ========================================== */
-
-    const kpis:
-      CFOResponse["kpis"] = {
-
-      receita_total:
-        n(receita_total),
-
-      custos_totais:
-        n(custos_totais),
-
-      resultado_operacional:
-        n(resultado_operacional),
-
-      margem_operacional_pct:
-        n(margem_operacional_pct),
-
-      saldo_caixa:
-        n(saldo_caixa),
-
-      divida_total:
-        n(divida_total),
-
-      tendencia_3m,
+    const kpis = {
+      receita_total: receita,
+      custos_totais: despesas,
+      resultado_operacional: resultado,
+      margem_operacional_pct: margem,
     };
 
-    /* ==========================================
-       SCORE
-    ========================================== */
+    let riskScore = 0;
+    if (resultado < 0) riskScore += 35;
+    if (receita === 0 && despesas > 0) riskScore += 35;
+    else if (receita > 0 && despesas > receita) riskScore += 25;
+    if (receita > 0 && margem !== null && margem <= 5) riskScore += 10;
 
-    const riscoScore =
-      riscoOperacionalScore(
+    const sinais: SinalCFO[] = [];
 
-        kpis.receita_total,
-
-        kpis.custos_totais,
-
-        kpis.resultado_operacional,
-
-        kpis.saldo_caixa,
-
-        kpis.divida_total
-      );
-
-    /* ==========================================
-       SINAIS
-    ========================================== */
-
-    const sinais:
-      SinalCFO[] = [];
-
-    /* ==========================================
-       CONTÁBIL
-    ========================================== */
-
-    if (
-      kpis.resultado_operacional < 0
-    ) {
-
+    if (resultado < 0) {
       sinais.push({
-
         eixo: "contabil",
-
         tipo: "alerta",
-
-        codigo:
-          "resultado_negativo",
-
+        codigo: "resultado_negativo",
         severidade: "alta",
-
         prioridade: 1,
-
-        mensagem:
-          "Resultado operacional negativo detectado.",
-
+        mensagem: "O resultado informado na fonte está negativo.",
         acao_sugerida:
-          `Reduzir custos operacionais em 10%–20%. Potencial estimado: ${brlFormat(
-            Math.max(
-              0,
-              kpis.custos_totais * 0.15
-            )
-          )}.`,
+          "Revisar a composição das despesas, conferir lançamentos extraordinários e identificar os centros de custo que explicam o resultado. Não aplicar cortes sem validar o impacto operacional.",
       });
     }
 
-    if (
-      kpis.margem_operacional_pct <= 5 &&
-      kpis.receita_total > 0
-    ) {
-
+    if (receita > 0 && margem !== null && margem <= 5) {
       sinais.push({
-
         eixo: "contabil",
-
         tipo: "alerta",
-
-        codigo:
-          "margem_critica",
-
+        codigo: "margem_critica",
         severidade: "media",
-
         prioridade: 2,
-
-        mensagem:
-          "Margem operacional extremamente baixa.",
-
-        acao_sugerida:
-          "Renegociar insumos e revisar despesas recorrentes.",
+        mensagem: "A margem informada está em faixa crítica pelo critério atual do CFO (até 5%).",
+        acao_sugerida: "Revisar classificação de receitas e despesas e comparar a margem com períodos equivalentes antes de alterar a operação.",
       });
     }
 
-    /* ==========================================
-       OPERACIONAL
-    ========================================== */
-
-    if (
-      kpis.custos_totais >
-      kpis.receita_total
-    ) {
-
+    if (receita > 0 && despesas > receita) {
       sinais.push({
-
         eixo: "operacional",
-
         tipo: "alerta",
-
-        codigo:
-          "custo_acima_receita",
-
+        codigo: "custo_acima_receita",
         severidade: "alta",
-
         prioridade: 2,
-
-        mensagem:
-          "Custos acima da receita operacional.",
-
-        acao_sugerida:
-          "Executar pente-fino operacional.",
+        mensagem: "As despesas informadas superam a receita da mesma fonte.",
+        acao_sugerida: "Abrir a composição por categoria e período para localizar os componentes que pressionam o resultado.",
       });
     }
 
-    if (
-      kpis.receita_total === 0 &&
-      kpis.custos_totais > 0
-    ) {
-
+    if (receita === 0 && despesas > 0) {
       sinais.push({
-
         eixo: "operacional",
-
         tipo: "alerta",
-
-        codigo:
-          "sem_receita",
-
+        codigo: "sem_receita_com_despesas",
         severidade: "alta",
-
         prioridade: 1,
-
-        mensagem:
-          "Custos presentes sem geração de receita.",
-
-        acao_sugerida:
-          "Conferir lançamentos financeiros.",
+        mensagem: "A fonte apresenta despesas sem receita no mesmo recorte.",
+        acao_sugerida: "Conferir período, classificação dos lançamentos e se as receitas foram registradas em outra competência.",
       });
     }
 
-    /* ==========================================
-       ESTRATÉGICO
-    ========================================== */
-
-    if (
-      kpis.divida_total > 0 &&
-      kpis.saldo_caixa <= 0
-    ) {
-
+    if (receita === 0 && despesas === 0 && resultado === 0) {
       sinais.push({
-
         eixo: "estrategico",
-
-        tipo: "alerta",
-
-        codigo:
-          "liquidez_critica",
-
-        severidade: "media",
-
-        prioridade: 3,
-
-        mensagem:
-          "Risco de liquidez detectado.",
-
-        acao_sugerida:
-          "Renegociar prazos financeiros.",
-      });
-    }
-
-    /* ==========================================
-       SAFE MODE
-    ========================================== */
-
-    if (
-      sinais.length === 0
-    ) {
-
-      sinais.push({
-
-        eixo: "estrategico",
-
         tipo: "info",
-
-        codigo:
-          "runtime_estavel",
-
+        codigo: "sem_movimentacao_no_recorte",
         severidade: "baixa",
-
         prioridade: 5,
-
-        mensagem:
-          "Nenhum alerta crítico detectado.",
-
-        acao_sugerida:
-          "Manter revisão semanal de KPIs.",
+        mensagem: "A fonte consultada não apresenta movimentação financeira neste recorte.",
+        acao_sugerida: "Confirmar o período e a origem dos dados antes de concluir que a operação está financeiramente estável.",
       });
     }
 
-    /* ==========================================
-       PLANO
-    ========================================== */
-
-    const plano_acao =
-      top3PlanoAcao(
-        sinais,
-        kpis
-      );
-
-    /* ==========================================
-       RESUMO
-    ========================================== */
-
+    const plano_acao = top3PlanoAcao(sinais);
     const resumo_executivo =
-
-      riscoScore >= 70
-
-        ? "Financeiro em estado crítico."
-
-        : riscoScore >= 40
-
-        ? "Sistema em atenção operacional."
-
-        : "Sistema financeiramente estável.";
-
-    /* ==========================================
-       RESPONSE
-    ========================================== */
+      riskScore >= 50
+        ? "Foram identificados pontos financeiros críticos nos dados e critérios consultados."
+        : riskScore >= 25
+          ? "Foram identificados pontos de atenção nos indicadores financeiros consultados."
+          : sinais.some((signal) => signal.codigo === "sem_movimentacao_no_recorte")
+            ? "Não há movimentação financeira neste recorte; a estabilidade financeira não pode ser concluída."
+            : "Nenhum alerta foi identificado nos critérios financeiros disponíveis. Caixa, dívida e histórico não foram avaliados.";
 
     return {
-
       ok: true,
-
       domain: "financeiro",
-
       ts: nowIso(),
-
       degraded: false,
-
+      data_status: "available",
+      source: "public.financeiro_basico_view",
+      periodo: snapshot.periodo ?? null,
+      updated_at: snapshot.atualizado_em ?? null,
       kpis,
-
       sinais,
-
       plano_acao,
-
       resumo_executivo,
-
       metadata: {
-
-        runtime:
-          "pecuariatech-cfo-ultra-runtime",
-
+        runtime: "pecuariatech-cfo-ultra-runtime",
         analytics_ready: true,
-
-        python_ready: true,
+        python_ready: false,
+        source: "public.financeiro_basico_view",
+        limitations: [
+          "Caixa e dívida não fazem parte do snapshot consumido por este motor.",
+          "Não há série histórica disponível neste snapshot.",
+          "A análise não substitui conciliação contábil ou bancária.",
+        ],
       },
     };
-
-  } catch (err: any) {
-
-    console.error(
-      "[CFO][ENGINE] ERROR:",
-      err
-    );
-
-    return {
-
-      ok: true,
-
-      domain: "financeiro",
-
-      ts: nowIso(),
-
-      degraded: true,
-
-      kpis: {
-
-        receita_total: 0,
-
-        custos_totais: 0,
-
-        resultado_operacional: 0,
-
-        margem_operacional_pct: 0,
-
-        saldo_caixa: 0,
-
-        divida_total: 0,
-
-        tendencia_3m:
-          "misto",
-      },
-
-      sinais: [],
-
-      plano_acao: [],
-
-      resumo_executivo:
-        "Modo seguro ativado.",
-
-      metadata: {
-
-        runtime:
-          "pecuariatech-cfo-ultra-runtime",
-
-        analytics_ready: true,
-
-        python_ready: true,
-      },
-
-      error:
-        err?.message ||
-        "internal_error",
-    };
+  } catch (error) {
+    console.error("[CFO][ENGINE] Erro ao analisar snapshot:", error instanceof Error ? error.name : "unknown_error");
+    return degradedResponse("unavailable", "financeiro_engine_runtime_error");
   }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useDashboard } from "../DashboardContext";
 import {
@@ -12,9 +13,122 @@ import {
   Tooltip,
 } from "recharts";
 
+
+type CFOIntelligenceSignal = {
+  eixo: "contabil" | "operacional" | "estrategico";
+  tipo: "alerta" | "info";
+  codigo: string;
+  severidade: "alta" | "media" | "baixa";
+  prioridade: 1 | 2 | 3 | 4 | 5;
+  mensagem: string;
+  acao_sugerida?: string;
+};
+
+type CFOIntelligenceResponse = {
+  ok: boolean;
+  degraded: boolean;
+  data_status: "available" | "empty" | "partial" | "unavailable";
+  source: string;
+  ts: string;
+  periodo?: string | null;
+  updated_at?: string | null;
+  kpis: {
+    receita_total: number | null;
+    custos_totais: number | null;
+    resultado_operacional: number | null;
+    margem_operacional_pct: number | null;
+  };
+  sinais: CFOIntelligenceSignal[];
+  plano_acao: Array<{
+    prioridade: 1 | 2 | 3;
+    eixo: "contabil" | "operacional" | "estrategico";
+    titulo: string;
+    descricao: string;
+  }>;
+  resumo_executivo: string;
+  metadata?: {
+    runtime?: string;
+    analytics_ready?: boolean;
+    python_ready?: boolean;
+    source?: string;
+    limitations?: string[];
+  };
+  error?: string;
+};
+
+function formatCFOCurrency(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+function formatCFOPercent(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? "—" : `${value.toFixed(2)}%`;
+}
+
+function cfoDataStatusLabel(status: CFOIntelligenceResponse["data_status"]): string {
+  switch (status) {
+    case "available": return "Dados disponíveis";
+    case "empty": return "Fonte consultada — sem registros";
+    case "partial": return "Dados parciais";
+    default: return "Fonte indisponível";
+  }
+}
+
 export default function CFOInsightsClient() {
   // ✅ Agora inclui dashboardRefreshKey para reagir a uploads de qualquer módulo
   const { data, loading, dashboardRefreshKey } = useDashboard();
+
+  const [cfoIntelligence, setCfoIntelligence] = useState<CFOIntelligenceResponse | null>(null);
+  const [cfoIntelligenceLoading, setCfoIntelligenceLoading] = useState(true);
+  const [cfoIntelligenceError, setCfoIntelligenceError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (loading) return;
+
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadCFOIntelligence() {
+      setCfoIntelligenceLoading(true);
+      setCfoIntelligenceError(null);
+
+      try {
+        const response = await fetch("/api/inteligencia/financeiro", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+
+        const payload = (await response.json().catch(() => null)) as CFOIntelligenceResponse | null;
+
+        if (!response.ok) {
+          throw new Error("Não foi possível consultar o motor financeiro.");
+        }
+        if (!payload || typeof payload.degraded !== "boolean" || !payload.data_status) {
+          throw new Error("O motor financeiro retornou uma resposta em formato inválido.");
+        }
+
+        if (active) setCfoIntelligence(payload);
+      } catch (error) {
+        if (!active || (error instanceof Error && error.name === "AbortError")) return;
+        setCfoIntelligence(null);
+        setCfoIntelligenceError(
+          error instanceof Error ? error.message : "Falha na consulta do CFO."
+        );
+      } finally {
+        if (active) setCfoIntelligenceLoading(false);
+      }
+    }
+
+    void loadCFOIntelligence();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [dashboardRefreshKey, loading]);
 
   // Dados reais do DTO
   const roi = data?.roi ?? 0;
@@ -210,6 +324,129 @@ export default function CFOInsightsClient() {
           <div className="text-3xl font-black text-slate-900 mt-1">{lotacao.toFixed(2)}</div>
           <div className="text-xs text-slate-500 mt-1">Sem série histórica</div>
         </div>
+      </div>
+
+      {/* MOTOR CFO INTELIGENTE — API EXISTENTE / FONTE Y */}
+      <div className="rounded-3xl border border-[#34D399]/20 bg-white p-7 shadow-xl">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black tracking-[0.18em] text-[#17452d]">MOTOR CFO INTELIGENTE</h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              Análise de leitura conectada à API financeira existente e à view public.financeiro_basico_view.
+            </p>
+          </div>
+          <span className={`rounded-full px-3 py-2 text-xs font-bold ${
+            cfoIntelligenceLoading
+              ? "bg-slate-100 text-slate-600"
+              : cfoIntelligence?.data_status === "available"
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-amber-50 text-amber-800"
+          }`}>
+            {cfoIntelligenceLoading
+              ? "Consultando fonte"
+              : cfoIntelligence
+                ? cfoDataStatusLabel(cfoIntelligence.data_status)
+                : "Aguardando leitura"}
+          </span>
+        </div>
+
+        {cfoIntelligenceLoading && (
+          <p className="mt-5 text-sm text-slate-500">Atualizando a análise financeira...</p>
+        )}
+
+        {cfoIntelligenceError && (
+          <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+            {cfoIntelligenceError}
+          </p>
+        )}
+
+        {cfoIntelligence && (
+          <div className="mt-5 space-y-5">
+            <p className="text-sm leading-relaxed text-slate-700">
+              {cfoIntelligence.resumo_executivo}
+            </p>
+
+            {cfoIntelligence.data_status === "available" && !cfoIntelligence.degraded ? (
+              <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    ["Receita", formatCFOCurrency(cfoIntelligence.kpis.receita_total)],
+                    ["Despesas", formatCFOCurrency(cfoIntelligence.kpis.custos_totais)],
+                    ["Resultado", formatCFOCurrency(cfoIntelligence.kpis.resultado_operacional)],
+                    ["Margem", formatCFOPercent(cfoIntelligence.kpis.margem_operacional_pct)],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs font-semibold text-slate-500">{label}</p>
+                      <p className="mt-2 text-lg font-black text-slate-900">{value}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wide text-slate-700">Sinais identificados</h4>
+                    {cfoIntelligence.sinais.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        {cfoIntelligence.sinais.map((signal) => (
+                          <div key={signal.codigo} className="rounded-xl border border-slate-200 p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-slate-800">{signal.eixo.toUpperCase()}</span>
+                              <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${
+                                signal.severidade === "alta"
+                                  ? "bg-red-50 text-red-700"
+                                  : signal.severidade === "media"
+                                    ? "bg-amber-50 text-amber-700"
+                                    : "bg-slate-100 text-slate-600"
+                              }`}>
+                                {signal.severidade.toUpperCase()}
+                              </span>
+                            </div>
+                            <p className="mt-2 text-sm text-slate-700">{signal.mensagem}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-sm text-slate-500">Nenhum sinal de alerta nos critérios disponíveis.</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wide text-slate-700">Plano de ação sugerido</h4>
+                    {cfoIntelligence.plano_acao.length > 0 ? (
+                      <div className="mt-3 space-y-2">
+                        {cfoIntelligence.plano_acao.map((action) => (
+                          <div key={action.prioridade} className="rounded-xl border border-slate-200 p-3">
+                            <p className="text-xs font-bold text-emerald-800">PRIORIDADE {action.prioridade} · {action.titulo}</p>
+                            <p className="mt-2 text-sm leading-relaxed text-slate-700">{action.descricao}</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-3 text-sm text-slate-500">Nenhuma ação prioritária foi gerada a partir dos dados disponíveis.</p>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                {cfoIntelligence.data_status === "empty"
+                  ? "A fonte foi consultada, mas não apresentou registros. O CFO não classificou os zeros como resultado financeiro."
+                  : cfoIntelligence.data_status === "partial"
+                    ? "A fonte retornou campos incompletos. Indicadores e recomendações foram suspensos para evitar conclusões indevidas."
+                    : "A fonte financeira está indisponível nesta consulta. Nenhum valor foi presumido."}
+              </div>
+            )}
+
+            <div className="border-t border-slate-200 pt-3 text-[11px] leading-relaxed text-slate-500">
+              Fonte: {cfoIntelligence.source}
+              {cfoIntelligence.periodo ? ` · Período: ${cfoIntelligence.periodo}` : ""}
+              {cfoIntelligence.updated_at ? ` · Atualizado em: ${cfoIntelligence.updated_at}` : ""}
+              {cfoIntelligence.metadata?.limitations?.length
+                ? ` · Limites: ${cfoIntelligence.metadata.limitations.join(" ")}`
+                : ""}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* RADAR FINANCEIRO */}
