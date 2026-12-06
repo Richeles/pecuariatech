@@ -240,6 +240,90 @@ export async function POST(req: NextRequest) {
       rebanho = animalsResult.data;
     }
 
+    // Pastagem e piquetes: incluídos somente quando o benefício correspondente
+    // está ativo; todas as consultas são filtradas pela identidade autenticada.
+    const pastagemAccess = await requireBenefitSSR("pastagem", req);
+    if (!pastagemAccess.allowed && pastagemAccess.httpStatus !== 403) {
+      return NextResponse.json(
+        { error: pastagemAccess.reason },
+        { status: pastagemAccess.httpStatus }
+      );
+    }
+
+    let pastagens: any[] = [];
+    let piquetes: any[] = [];
+
+    if (pastagemAccess.allowed) {
+      const pastagensResult = await fetchAllPages<any>((from, to) =>
+        supabase
+          .from("pastagem")
+          .select("id,user_id,nome,tipo_forragem,area,data_plantio,data_ultima_adubacao,tipo_manejo,irrigacao,qualidade_solo,nutriente_indicado,produtividade_estimada,especie_animal,capacidade_suporte,observacoes,criado_em")
+          .eq("user_id", userId)
+          .order("criado_em", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+
+      if (pastagensResult.error) {
+        console.error("[Relatório][Pastagens]", pastagensResult.error);
+        return NextResponse.json(
+          { error: "Não foi possível consultar as pastagens." },
+          { status: 500 }
+        );
+      }
+      pastagens = pastagensResult.data;
+
+      const piquetesResult = await fetchAllPages<any>((from, to) =>
+        supabase
+          .from("piquetes")
+          .select("id,user_id,pastagem_id,numero,nome,area_ha,tipo_pasto,capacidade_ua,status,criado_em,atualizado_em")
+          .eq("user_id", userId)
+          .order("numero", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+
+      if (piquetesResult.error) {
+        console.error("[Relatório][Piquetes]", piquetesResult.error);
+        return NextResponse.json(
+          { error: "Não foi possível consultar os piquetes." },
+          { status: 500 }
+        );
+      }
+      piquetes = piquetesResult.data;
+    }
+
+    // Engorda segue o mesmo gate e a mesma fonte da API /api/engorda.
+    const engordaAccess = await requireBenefitSSR("engorda_base", req);
+    if (!engordaAccess.allowed && engordaAccess.httpStatus !== 403) {
+      return NextResponse.json(
+        { error: engordaAccess.reason },
+        { status: engordaAccess.httpStatus }
+      );
+    }
+
+    let lotesEngorda: any[] = [];
+    if (engordaAccess.allowed) {
+      const engordaResult = await fetchAllPages<any>((from, to) =>
+        supabase
+          .from("engorda")
+          .select("id,user_id,lote,peso_inicial,peso_final,gmd,duracao_dias,data_inicio,data_fim,tipo_racao,suplemento,silagem,nutriente_principal,consumo_diario,observacoes_nutricao,eficiencia_conversao,custo_alimentar_dia,criado_em")
+          .eq("user_id", userId)
+          .order("data_inicio", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+
+      if (engordaResult.error) {
+        console.error("[Relatório][Engorda]", engordaResult.error);
+        return NextResponse.json(
+          { error: "Não foi possível consultar os lotes de engorda." },
+          { status: 500 }
+        );
+      }
+      lotesEngorda = engordaResult.data;
+    }
+
     // Dados complementares sem user_id/FK não são exportados até existir
     // contrato explícito de ownership nas APIs que os gravam.
 
@@ -403,6 +487,9 @@ export async function POST(req: NextRequest) {
       ["Score π / Capital Score", "N/D", "Sem modelo validado e variáveis suficientes"],
       ["GMD médio informado", average(suppliedGmd) ?? "N/D", suppliedGmd.length + " de " + animals.length + " animal(is) com GMD informado"],
       ["Rebanho exportado", rebanhoAccess.allowed ? animals.length : "Não incluído", rebanhoAccess.allowed ? "Benefício Rebanho validado" : "Benefício Rebanho inativo"],
+      ["Pastagens exportadas", pastagemAccess.allowed ? pastagens.length : "Não incluído", pastagemAccess.allowed ? "Benefício Pastagem validado" : "Benefício Pastagem inativo"],
+      ["Piquetes exportados", pastagemAccess.allowed ? piquetes.length : "Não incluído", pastagemAccess.allowed ? "Benefício Pastagem validado" : "Benefício Pastagem inativo"],
+      ["Lotes de engorda exportados", engordaAccess.allowed ? lotesEngorda.length : "Não incluído", engordaAccess.allowed ? "Benefício Engorda validado" : "Benefício Engorda inativo"],
       ["Conciliação receita x view", revenueDifferenceCents === null ? "N/D" : centsToNumber(revenueDifferenceCents), "Detalhe menos vw_financeiro_resumo"],
       ["Conciliação despesa x view", expenseDifferenceCents === null ? "N/D" : centsToNumber(expenseDifferenceCents), "Detalhe menos vw_financeiro_resumo"],
     ];
@@ -486,6 +573,10 @@ export async function POST(req: NextRequest) {
       ["GMD", "Somente média dos GMDs já informados. Não inferido sem datas de pesagem confiáveis."],
       ["Peso atual", "Médias e totais consideram apenas registros com peso_atual preenchido; peso de entrada não substitui o atual."],
       ["Lotação real", "Não calculada: requer vínculo validado entre animais, UA, piquetes, área e ocupação na mesma data."],
+      ["Pastagem", pastagemAccess.allowed ? "Dados consultados em public.pastagem, filtrados pelo user_id autenticado." : "Não incluído: benefício Pastagem não habilitado."],
+      ["Piquetes", pastagemAccess.allowed ? "Dados consultados em public.piquetes, filtrados pelo user_id autenticado e relacionados pelo pastagem_id." : "Não incluído: benefício Pastagem não habilitado."],
+      ["Engorda", engordaAccess.allowed ? "Dados consultados em public.engorda, filtrados pelo user_id autenticado." : "Não incluído: benefício Engorda não habilitado."],
+      ["Tributação", "Este arquivo é gerencial. Não constitui apuração tributária, escrituração oficial, documento fiscal ou declaração transmitida ao governo."],
       ["Conciliação", "Diferença entre o detalhe e vw_financeiro_resumo; divergências precisam ser investigadas."],
     ];
     const wsMethodology = XLSX.utils.aoa_to_sheet(methodology);
@@ -589,6 +680,115 @@ export async function POST(req: NextRequest) {
       wsAnimalIndicators["!cols"] = [{ wch: 22 }, { wch: 28 }, { wch: 14 }, { wch: 23 }, { wch: 32 }];
       [3, 4].forEach((column) => applyNumberFormat(wsAnimalIndicators, column, NUMBER_FORMAT));
       XLSX.utils.book_append_sheet(workbook, wsAnimalIndicators, "Indicadores Rebanho");
+    }
+
+    // ABA 11 – Pastagens.
+    if (pastagemAccess.allowed) {
+      const pastureRows: any[][] = [
+        ["PASTAGEM", "FORRAGEM", "ÁREA (HA)", "PLANTIO", "ÚLTIMA ADUBAÇÃO", "MANEJO", "IRRIGAÇÃO", "QUALIDADE DO SOLO", "NUTRIENTE", "PRODUTIVIDADE ESTIMADA", "ESPÉCIE", "CAPACIDADE DE SUPORTE", "OBSERVAÇÕES"],
+        ...pastagens.map((item: any) => [
+          item.nome || "—", item.tipo_forragem || "—", finiteMetric(item.area),
+          datePtBr(item.data_plantio), datePtBr(item.data_ultima_adubacao),
+          item.tipo_manejo || "—", item.irrigacao || "—", item.qualidade_solo || "—",
+          item.nutriente_indicado || "—", finiteMetric(item.produtividade_estimada),
+          item.especie_animal || "—", finiteMetric(item.capacidade_suporte),
+          item.observacoes || "—",
+        ]),
+      ];
+      if (pastureRows.length === 1) pastureRows.push(["Sem pastagens registradas"]);
+      const wsPasture = XLSX.utils.aoa_to_sheet(pastureRows);
+      wsPasture["!cols"] = [
+        { wch: 26 }, { wch: 22 }, { wch: 14 }, { wch: 15 }, { wch: 18 },
+        { wch: 20 }, { wch: 16 }, { wch: 20 }, { wch: 20 }, { wch: 24 },
+        { wch: 18 }, { wch: 24 }, { wch: 45 },
+      ];
+      [2, 9, 11].forEach((column) => applyNumberFormat(wsPasture, column, NUMBER_FORMAT));
+      XLSX.utils.book_append_sheet(workbook, wsPasture, "Pastagens");
+
+      // ABA 12 – Piquetes relacionados à pastagem de origem.
+      const pastureNameById = new Map(
+        pastagens.map((item: any) => [String(item.id), String(item.nome || "—")])
+      );
+      const paddockRows: any[][] = [
+        ["PASTAGEM", "NÚMERO", "PIQUETE", "ÁREA (HA)", "TIPO DE PASTO", "CAPACIDADE (UA)", "STATUS", "CRIADO EM", "ATUALIZADO EM"],
+        ...piquetes.map((item: any) => [
+          pastureNameById.get(String(item.pastagem_id)) || "Pastagem não identificada",
+          finiteMetric(item.numero), item.nome || "—", finiteMetric(item.area_ha),
+          item.tipo_pasto || "—", finiteMetric(item.capacidade_ua), item.status || "—",
+          datePtBr(item.criado_em), datePtBr(item.atualizado_em),
+        ]),
+      ];
+      if (paddockRows.length === 1) paddockRows.push(["Sem piquetes registrados"]);
+      const wsPaddocks = XLSX.utils.aoa_to_sheet(paddockRows);
+      wsPaddocks["!cols"] = [
+        { wch: 26 }, { wch: 12 }, { wch: 24 }, { wch: 14 }, { wch: 22 },
+        { wch: 18 }, { wch: 18 }, { wch: 15 }, { wch: 15 },
+      ];
+      [1, 3, 5].forEach((column) => applyNumberFormat(wsPaddocks, column, NUMBER_FORMAT));
+      XLSX.utils.book_append_sheet(workbook, wsPaddocks, "Piquetes");
+
+      const pastureArea = pastagens.reduce(
+        (total: number, item: any) => total + (finiteMetric(item.area) ?? 0), 0
+      );
+      const paddockArea = piquetes.reduce(
+        (total: number, item: any) => total + (finiteMetric(item.area_ha) ?? 0), 0
+      );
+      const pastureSummary = [
+        ["INDICADOR", "VALOR", "CRITÉRIO"],
+        ["Pastagens cadastradas", pastagens.length, "Tabela public.pastagem"],
+        ["Área cadastrada de pastagens (ha)", pastureArea, "Soma de area preenchida em public.pastagem"],
+        ["Piquetes cadastrados", piquetes.length, "Tabela public.piquetes"],
+        ["Área cadastrada dos piquetes (ha)", paddockArea, "Soma de area_ha; não somada à área de pastagens"],
+        ["Capacidade total informada (UA)", piquetes.reduce((total: number, item: any) => total + (finiteMetric(item.capacidade_ua) ?? 0), 0), "Soma de capacidades informadas; não equivale à lotação real atual"],
+      ];
+      const wsPastureSummary = XLSX.utils.aoa_to_sheet(pastureSummary);
+      wsPastureSummary["!cols"] = [{ wch: 42 }, { wch: 24 }, { wch: 75 }];
+      applyNumberFormat(wsPastureSummary, 1, NUMBER_FORMAT);
+      XLSX.utils.book_append_sheet(workbook, wsPastureSummary, "Resumo Pastagem");
+    }
+
+    // ABA 13 – Engorda e custos alimentares.
+    if (engordaAccess.allowed) {
+      const engordaRows: any[][] = [
+        ["LOTE", "PESO INICIAL (KG)", "PESO FINAL (KG)", "GMD INFORMADO (KG/DIA)", "DURAÇÃO (DIAS)", "INÍCIO", "FIM", "RAÇÃO", "SUPLEMENTO", "SILAGEM", "NUTRIENTE PRINCIPAL", "CONSUMO DIÁRIO", "EFICIÊNCIA DE CONVERSÃO", "CUSTO ALIMENTAR / DIA (R$)", "OBSERVAÇÕES NUTRICIONAIS"],
+        ...lotesEngorda.map((item: any) => [
+          item.lote || "—", finiteMetric(item.peso_inicial), finiteMetric(item.peso_final),
+          finiteMetric(item.gmd, true), finiteMetric(item.duracao_dias),
+          datePtBr(item.data_inicio), datePtBr(item.data_fim), item.tipo_racao || "—",
+          item.suplemento || "—", item.silagem || "—", item.nutriente_principal || "—",
+          finiteMetric(item.consumo_diario), finiteMetric(item.eficiencia_conversao),
+          finiteMetric(item.custo_alimentar_dia), item.observacoes_nutricao || "—",
+        ]),
+      ];
+      if (engordaRows.length === 1) engordaRows.push(["Sem lotes de engorda registrados"]);
+      const wsEngorda = XLSX.utils.aoa_to_sheet(engordaRows);
+      wsEngorda["!cols"] = [
+        { wch: 22 }, { wch: 18 }, { wch: 18 }, { wch: 22 }, { wch: 16 },
+        { wch: 15 }, { wch: 15 }, { wch: 22 }, { wch: 22 }, { wch: 22 },
+        { wch: 22 }, { wch: 18 }, { wch: 24 }, { wch: 24 }, { wch: 48 },
+      ];
+      [1, 2, 3, 11, 12].forEach((column) => applyNumberFormat(wsEngorda, column, NUMBER_FORMAT));
+      applyNumberFormat(wsEngorda, 13, CURRENCY_FORMAT);
+      XLSX.utils.book_append_sheet(workbook, wsEngorda, "Engorda");
+
+      const suppliedGmd = lotesEngorda
+        .map((item: any) => finiteMetric(item.gmd, true))
+        .filter((value: number | null): value is number => value !== null);
+      const conversion = lotesEngorda
+        .map((item: any) => finiteMetric(item.eficiencia_conversao))
+        .filter((value: number | null): value is number => value !== null);
+      const engordaSummary = [
+        ["INDICADOR", "VALOR", "CRITÉRIO"],
+        ["Lotes registrados", lotesEngorda.length, "Tabela public.engorda"],
+        ["Lotes com GMD informado", suppliedGmd.length, "GMD não é inferido sem pesagens e datas válidas"],
+        ["GMD médio informado (kg/dia)", average(suppliedGmd) ?? "N/D", "Média simples dos valores preenchidos"],
+        ["Lotes com eficiência de conversão", conversion.length, "Somente valores registrados"],
+        ["Eficiência de conversão média", average(conversion) ?? "N/D", "Média simples dos valores preenchidos"],
+      ];
+      const wsEngordaSummary = XLSX.utils.aoa_to_sheet(engordaSummary);
+      wsEngordaSummary["!cols"] = [{ wch: 42 }, { wch: 24 }, { wch: 78 }];
+      applyNumberFormat(wsEngordaSummary, 1, NUMBER_FORMAT);
+      XLSX.utils.book_append_sheet(workbook, wsEngordaSummary, "Resumo Engorda");
     }
 
     const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });

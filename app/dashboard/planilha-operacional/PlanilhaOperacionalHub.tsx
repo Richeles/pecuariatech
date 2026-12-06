@@ -374,9 +374,51 @@ export default function PlanilhaOperacionalHub() {
   const { dashboardRefreshKey } = useDashboard();
   const [state, setState] = useState<HubState>(initialState);
   const [manualRefresh, setManualRefresh] = useState(0);
+  const [exporting, setExporting] = useState<"xlsx" | "pdf" | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     setManualRefresh((value) => value + 1);
+  }, []);
+
+  const downloadReport = useCallback(async (format: "xlsx" | "pdf") => {
+    setExporting(format);
+    setExportError(null);
+
+    try {
+      const response = await fetch(
+        format === "xlsx" ? "/api/relatorio/excel-completo" : "/api/relatorio/pdf",
+        {
+          method: format === "xlsx" ? "POST" : "GET",
+          credentials: "include",
+          cache: "no-store",
+          headers: format === "xlsx"
+            ? { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }
+            : { Accept: "application/pdf" },
+        }
+      );
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        throw new Error(payload?.error || `Falha ao gerar relatório (HTTP ${response.status}).`);
+      }
+
+      const blob = await response.blob();
+      const objectUrl = window.URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = format === "xlsx"
+        ? `relatorio_pecuariatech_${new Date().toISOString().slice(0, 10)}.xlsx`
+        : `relatorio_operacional_360_${new Date().toISOString().slice(0, 10)}.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.URL.revokeObjectURL(objectUrl);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : "Não foi possível gerar o relatório.");
+    } finally {
+      setExporting(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -937,6 +979,50 @@ export default function PlanilhaOperacionalHub() {
               </tbody>
             </table>
           </div>
+        </section>
+
+        <section className="space-y-4 rounded-3xl border border-[#34D399]/20 bg-[#153A27]/75 p-5 md:p-7">
+          <div>
+            <SectionTitle
+              eyebrow="Relatórios • documentos da fazenda"
+              title="Gerar relatórios inteligentes"
+              description="Documentos montados no servidor a partir das fontes oficiais. Cada módulo respeita os benefícios do plano ativo."
+            />
+          </div>
+          {state.benefits.financeiro_profissional ? (
+            <>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => void downloadReport("xlsx")}
+                  disabled={exporting !== null || state.loading}
+                  className="rounded-xl bg-[#34D399] px-5 py-3 text-sm font-black text-[#0F2A1A] transition hover:bg-[#6EE7B7] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {exporting === "xlsx" ? "Gerando Excel…" : "↓ Baixar Excel completo"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void downloadReport("pdf")}
+                  disabled={exporting !== null || state.loading}
+                  className="rounded-xl border border-[#34D399]/40 px-5 py-3 text-sm font-bold text-[#A7F3D0] transition hover:bg-[#34D399]/10 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {exporting === "pdf" ? "Gerando PDF…" : "↓ Baixar PDF executivo"}
+                </button>
+              </div>
+              <p className="text-[11px] leading-relaxed text-[#A7F3D0]/45">
+                O Excel inclui abas financeiras e, quando os benefícios correspondentes estiverem ativos, Rebanho, Pastagens, Piquetes e Engorda. O PDF apresenta resumo executivo e gráficos financeiros mensais. São documentos gerenciais, não declarações fiscais oficiais.
+              </p>
+            </>
+          ) : (
+            <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-4 text-sm text-amber-100">
+              A geração do relatório integrado exige o benefício Financeiro Profissional. O acesso a Rebanho, Pastagem e Engorda também é verificado individualmente no servidor.
+            </div>
+          )}
+          {exportError && (
+            <div className="rounded-xl border border-red-300/20 bg-red-300/5 p-3 text-xs text-red-100">
+              {exportError}
+            </div>
+          )}
         </section>
 
         <section className="space-y-4 rounded-3xl border border-[#34D399]/20 bg-[#1A3F2A]/70 p-5 md:p-7">
