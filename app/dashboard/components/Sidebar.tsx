@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getModulesForPlan } from "@/app/lib/planos";
-import UpgradePlano from "./UpgradePlano";
 
 const pecuariaTheme = {
   sidebar: {
@@ -41,7 +40,6 @@ export default function Sidebar({
   const [isAdmin, setIsAdmin] = useState(initialIsAdmin);
   const [isRtv, setIsRtv] = useState(initialIsRtv);
   const [loading, setLoading] = useState(true);
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -256,17 +254,15 @@ export default function Sidebar({
 )}
               </nav>
               {!isDominus && !isAdmin && !isRtv && plano !== "master" && !loading && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    setShowUpgradeModal(true);
-                  }}
+                <Link
+                  href={`/${lang}/dashboard/assinatura/plano`}
+                  prefetch={false}
+                  onClick={() => setMobileOpen(false)}
                   className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm font-bold text-yellow-300"
                 >
                   <span aria-hidden="true">⬆️</span>
-                  <span>Upgrade para Dominus 360°</span>
-                </button>
+                  <span>Ver planos e opções de evolução</span>
+                </Link>
               )}
               <div className="mt-4 rounded-xl border border-[#355845] bg-[#10251b] px-4 py-3">
                 <p className="text-xs font-semibold text-[#f3fff7]">Triângulo 360 Online</p>
@@ -390,13 +386,14 @@ export default function Sidebar({
         ============================================================ */}
         {!isDominus && !isAdmin && !isRtv && plano !== "master" && !loading && (
           <div className="px-4 pb-2">
-            <button
-              onClick={() => setShowUpgradeModal(true)}
+            <Link
+              href={`/${lang}/dashboard/assinatura/plano`}
+              prefetch={false}
               className="w-full px-4 py-3 rounded-xl bg-gradient-to-r from-yellow-500/20 to-yellow-600/20 border border-yellow-500/30 text-yellow-400 font-bold text-sm hover:scale-105 transition flex items-center justify-center gap-2"
             >
               <span>⬆️</span>
-              <span>Upgrade para Dominus 360°</span>
-            </button>
+              <span>Ver planos e opções de evolução</span>
+            </Link>
             <p className="text-[10px] text-[#A7F3D0]/30 text-center mt-1">
               Plano atual: <span className="uppercase font-bold text-[#A7F3D0]/50">{plano}</span>
             </p>
@@ -421,22 +418,6 @@ export default function Sidebar({
         </div>
       </aside>
 
-      {/* Modal de upgrade */}
-      {showUpgradeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <UpgradePlano
-            onClose={() => setShowUpgradeModal(false)}
-            onUpgradeSuccess={() => {
-              setPlano("dominus");
-              setShowUpgradeModal(false);
-              // Recarregar a página para refletir o novo plano em toda a aplicação
-              if (typeof window !== "undefined") {
-                window.location.reload();
-              }
-            }}
-          />
-        </div>
-      )}
     </>
   );
 }
