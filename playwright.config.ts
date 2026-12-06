@@ -9,6 +9,16 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
+  projects: [
+    {
+      name: "chromium-android-desktop",
+      use: { browserName: "chromium" },
+    },
+    {
+      name: "webkit-iphone-safari",
+      use: { browserName: "webkit" },
+    },
+  ],
   webServer: {
     command: "npm run dev",
     url: "http://127.0.0.1:3333",
