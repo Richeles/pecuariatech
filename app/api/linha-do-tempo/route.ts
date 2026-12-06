@@ -78,9 +78,12 @@ export async function GET() {
       return responseError("timeline_source_unavailable", 503);
     }
 
+    const rows = Array.isArray(data)
+      ? (data as unknown as IcbcRow[])
+      : [];
     const latestByMonth = new Map<string, IcbcRow>();
 
-    for (const row of (data ?? []) as IcbcRow[]) {
+    for (const row of rows) {
       if (!row.mes || latestByMonth.has(row.mes)) continue;
       // A ordenação descendente de criado_em faz a primeira linha do mês
       // ser o snapshot mais recente. Duplicatas idênticas não viram pontos falsos.
@@ -101,7 +104,7 @@ export async function GET() {
         ok: true,
         source: "public.icbc_historico",
         status: history.length > 0 ? "available" : "empty",
-        registros_fonte: typeof count === "number" ? count : (data?.length ?? 0),
+        registros_fonte: typeof count === "number" ? count : rows.length,
         competencias: history.length,
         historico: history,
         note:
