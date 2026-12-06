@@ -61,6 +61,10 @@ jobs:
             '@sentry/bundler-plugin-core': {
               ...((pkg.overrides || {})['@sentry/bundler-plugin-core'] || {}),
               glob: '14.0.7'
+            },
+            '@sentry/bundler-plugins': {
+              ...((pkg.overrides || {})['@sentry/bundler-plugins'] || {}),
+              glob: '14.0.7'
             }
           };
           fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
