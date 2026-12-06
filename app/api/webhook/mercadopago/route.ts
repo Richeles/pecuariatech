@@ -315,7 +315,7 @@ export async function POST(req: NextRequest) {
       const { data: upgrade, error: upgradeLookupError } = await supabase
         .from("historico_assinaturas")
         .select(
-          "id,user_id,assinatura_id,plano_antigo,plano_novo,periodo,status,external_reference,criado_em,quote_expires_at,valor_orcado,credito_utilizado,valor_destino_proporcional,cobertura_payment_id,desconto_percentual"
+          "id,user_id,assinatura_id,plano_antigo,plano_novo,periodo,status,external_reference,criado_em,quote_expires_at,valor_orcado,credito_utilizado,valor_destino_proporcional,cobertura_payment_id,cobertura_fim,desconto_percentual"
         )
         .eq("id", upgradeId)
         .maybeSingle();
@@ -354,6 +354,61 @@ export async function POST(req: NextRequest) {
           { ok: false, error: "upgrade_payment_metadata_mismatch" },
           { status: 400 }
         );
+      }
+
+      // Revalida a cobertura de origem no momento da confirmação.
+      // Um reembolso ocorrido depois da cotação invalida o crédito utilizado.
+      const sourcePaymentResponse = await fetch(
+        `https://api.mercadopago.com/v1/payments/${encodeURIComponent(upgrade.cobertura_payment_id)}`,
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+
+      if (!sourcePaymentResponse.ok) {
+        throw new Error("upgrade_source_payment_revalidation_failed");
+      }
+
+      const sourcePayment = await sourcePaymentResponse.json();
+      if (
+        sourcePayment.status !== "approved" ||
+        sourcePayment.currency_id !== "BRL" ||
+        Number(sourcePayment.transaction_amount_refunded ?? 0) > 0 ||
+        sourcePayment.status_detail === "partially_refunded"
+      ) {
+        throw new Error("upgrade_source_payment_no_longer_eligible");
+      }
+
+      const sourceRefundsResponse = await fetch(
+        `https://api.mercadopago.com/v1/payments/${encodeURIComponent(upgrade.cobertura_payment_id)}/refunds`,
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+          cache: "no-store",
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+
+      if (!sourceRefundsResponse.ok) {
+        throw new Error("upgrade_source_refunds_revalidation_failed");
+      }
+
+      const sourceRefundsPayload: unknown = await sourceRefundsResponse.json();
+      const sourceRefunds = Array.isArray(sourceRefundsPayload)
+        ? sourceRefundsPayload
+        : sourceRefundsPayload && typeof sourceRefundsPayload === "object" && "id" in sourceRefundsPayload
+          ? [sourceRefundsPayload]
+          : [];
+
+      if (sourceRefunds.some((refund: any) =>
+        String(refund.payment_id ?? "") === String(upgrade.cobertura_payment_id) &&
+        refund.status === "approved" &&
+        Number(refund.amount) > 0
+      )) {
+        throw new Error("upgrade_source_payment_has_approved_refund");
       }
 
       const valorUpgrade = Number(payment.transaction_amount);
