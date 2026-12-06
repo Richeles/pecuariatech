@@ -5,6 +5,128 @@ import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOper
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import * as XLSX from "xlsx";
 
+async function fetchAllPages<T>(
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>
+): Promise<{ data: T[]; error: any }> {
+  const allRows: T[] = [];
+  const pageSize = 500;
+
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    if (error) return { data: allRows, error };
+
+    const page = data ?? [];
+    allRows.push(...page);
+    if (page.length < pageSize) break;
+  }
+
+  return { data: allRows, error: null };
+}
+
+
+function parseCents(value: unknown): bigint | null {
+  if (value === null || value === undefined || value === "") return null;
+  let raw = String(value).trim().replace(/R\$/gi, "").replace(/BRL/gi, "").replace(/\s/g, "");
+  if (!raw) return null;
+
+  const negativeByParentheses = raw.startsWith("(") && raw.endsWith(")");
+  raw = raw.replace(/[()]/g, "");
+
+  if (raw.includes(",") && raw.includes(".")) {
+    if (raw.lastIndexOf(",") > raw.lastIndexOf(".")) {
+      raw = raw.replace(/\./g, "").replace(",", ".");
+    } else {
+      raw = raw.replace(/,/g, "");
+    }
+  } else if (raw.includes(",")) {
+    raw = raw.replace(",", ".");
+  }
+
+  const match = raw.match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
+  if (!match) return null;
+
+  const sign = match[1] === "-" || negativeByParentheses ? -1n : 1n;
+  const whole = BigInt(match[2]);
+  const fraction = (match[3] || "").padEnd(3, "0");
+  let cents = whole * 100n + BigInt(fraction.slice(0, 2) || "0");
+  if (fraction.charAt(2) >= "5") cents += 1n;
+  return cents * sign;
+}
+
+function centsToNumber(cents: bigint): number {
+  return Number(cents) / 100;
+}
+
+function percentFromCents(numerator: bigint, denominator: bigint): number | null {
+  if (denominator === 0n) return null;
+  const sign = denominator < 0n ? -1n : 1n;
+  const positiveDenominator = denominator * sign;
+  const scaled = numerator * sign * 10000n;
+  const rounded = scaled >= 0n
+    ? (scaled + positiveDenominator / 2n) / positiveDenominator
+    : (scaled - positiveDenominator / 2n) / positiveDenominator;
+  return Number(rounded) / 100;
+}
+
+function finiteMetric(value: unknown, allowNegative = false): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && (allowNegative || parsed >= 0) ? parsed : null;
+}
+
+function average(values: number[]): number | null {
+  if (!values.length) return null;
+  return values.reduce((total, value) => total + value, 0) / values.length;
+}
+
+function datePtBr(value: unknown): string {
+  if (!value) return "—";
+  const raw = String(value).slice(0, 10);
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) return match[3] + "/" + match[2] + "/" + match[1];
+  return "—";
+}
+
+function todayInCuiaba(): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Cuiaba",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value || "";
+  return part("year") + "-" + part("month") + "-" + part("day");
+}
+
+function accountSituation(account: any, today: string): string {
+  const status = String(account?.status || "pendente").trim().toLowerCase();
+  if (status === "pago") return "Pago";
+  if (status === "cancelado") return "Cancelado";
+  if (status !== "pendente") return "Status não reconhecido";
+
+  const due = String(account?.vencimento || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) return "Data de vencimento inválida";
+  if (due < today) return "Vencida";
+  if (due === today) return "Vence hoje";
+  return "A vencer";
+}
+
+function applyNumberFormat(sheet: XLSX.WorkSheet, column: number, format: string): void {
+  if (!sheet["!ref"]) return;
+  const range = XLSX.utils.decode_range(sheet["!ref"]);
+  for (let row = range.s.r + 1; row <= range.e.r; row += 1) {
+    const address = XLSX.utils.encode_cell({ r: row, c: column });
+    const cell = sheet[address];
+    if (cell && typeof cell.v === "number" && Number.isFinite(cell.v)) {
+      cell.z = format;
+    }
+  }
+}
+
+const CURRENCY_FORMAT = '"R$" #,##0.00;[Red]-"R$" #,##0.00';
+const NUMBER_FORMAT = '#,##0.00';
+const PERCENT_FORMAT = '0.00"%"';
+
 export async function POST(req: NextRequest) {
   try {
     const operationalAccess = await requireNonRtvOperationalAccess();
@@ -25,16 +147,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json().catch(() => null);
-
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return NextResponse.json(
-        { error: "Corpo da requisição inválido." },
-        { status: 400 }
-      );
-    }
-
-    const dados = (body as Record<string, any>).dados;
+    // Os dados do relatório são consultados no servidor; nenhum KPI enviado
+    // pelo navegador é aceito como fonte contábil.
     const userId = operationalAccess.userId;
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -60,180 +174,421 @@ export async function POST(req: NextRequest) {
     // ============================================================
 
     // Financeiro resumido
-    const { data: financeiro } = await supabase
+    const { data: financeiro, error: financeiroError } = await supabase
       .from("vw_financeiro_resumo")
       .select("*")
       .eq("user_id", userId)
       .maybeSingle();
 
-    // Movimentações
-    const { data: movimentacoes } = await supabase
-      .from("movimentacoes")
-      .select("*")
-      .eq("user_id", userId)
-      .order("data_lancamento", { ascending: true });
+    if (financeiroError) {
+      console.error("[Relatório][Resumo Financeiro]", financeiroError);
+      return NextResponse.json(
+        { error: "Não foi possível consultar o resumo financeiro." },
+        { status: 500 }
+      );
+    }
 
-    // Rebanho
-    const { data: rebanho } = await supabase
-      .from("rebanho")
-      .select("*")
-      .eq("user_id", userId);
+    // Movimentações: mesma fonte unificada utilizada pelas APIs e dashboards.
+    const movimentacoesResult = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from("financeiro_movimentos_unificados_view")
+        .select("*")
+        .eq("user_id", userId)
+        .order("data", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to)
+    );
+    const movimentacoes = movimentacoesResult.data;
+    const movimentacoesError = movimentacoesResult.error;
 
-    // Vacinas
-    const { data: vacinas } = await supabase
-      .from("vacinas")
-      .select("*")
-      .eq("user_id", userId);
+    if (movimentacoesError) {
+      console.error("[Relatório][Movimentações]", movimentacoesError);
+      return NextResponse.json(
+        { error: "Não foi possível consultar as movimentações financeiras." },
+        { status: 500 }
+      );
+    }
 
-    // Silagem
-    const { data: silagem } = await supabase
-      .from("silagem")
-      .select("*")
-      .eq("user_id", userId);
+    // Rebanho só é incluído quando o benefício do módulo estiver ativo.
+    const rebanhoAccess = await requireBenefitSSR("rebanho", req);
+    if (!rebanhoAccess.allowed && rebanhoAccess.httpStatus !== 403) {
+      return NextResponse.json(
+        { error: rebanhoAccess.reason },
+        { status: rebanhoAccess.httpStatus }
+      );
+    }
+
+    let rebanho: any[] = [];
+    if (rebanhoAccess.allowed) {
+      const animalsResult = await fetchAllPages<any>((from, to) =>
+        supabase
+          .from("animais")
+          .select("id,user_id,brinco,lote,sexo,raca,peso_entrada,peso_atual,gmd,data_vacina,piquete_atual,criado_em")
+          .eq("user_id", userId)
+          .order("criado_em", { ascending: false })
+          .order("id", { ascending: true })
+          .range(from, to)
+      );
+
+      if (animalsResult.error) {
+        console.error("[Relatório][Rebanho]", animalsResult.error);
+        return NextResponse.json(
+          { error: "Não foi possível consultar os animais do rebanho." },
+          { status: 500 }
+        );
+      }
+      rebanho = animalsResult.data;
+    }
+
+    // Dados complementares sem user_id/FK não são exportados até existir
+    // contrato explícito de ownership nas APIs que os gravam.
+
+    // A tabela oficial animais já contém data_vacina.
+    // O schema público atual não possui relações vacinas/silagem;
+    // não consultar tabelas inexistentes nem criar estruturas paralelas.
 
     // Contas
-    const { data: contas } = await supabase
-      .from("contas")
-      .select("*")
-      .eq("user_id", userId)
-      .order("vencimento", { ascending: true });
+    const contasResult = await fetchAllPages<any>((from, to) =>
+      supabase
+        .from("contas")
+        .select("*")
+        .eq("user_id", userId)
+        .order("vencimento", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to)
+    );
+
+    if (contasResult.error) {
+      console.error("[Relatório][Contas]", contasResult.error);
+      return NextResponse.json(
+        { error: "Não foi possível consultar as contas do produtor." },
+        { status: 500 }
+      );
+    }
+    const contas = contasResult.data;
+
+    // ============================================================
+    // CÁLCULOS AUDITÁVEIS — dados do produtor, em centavos inteiros.
+    // ============================================================
+    let receitaCents = 0n;
+    let despesaCents = 0n;
+    let invalidValueRows = 0;
+    let unclassifiedRows = 0;
+    const monthly = new Map<string, { receita: bigint; despesa: bigint; quantidade: number }>();
+    const categories = new Map<string, { tipo: string; categoria: string; valor: bigint; quantidade: number }>();
+
+    for (const movement of movimentacoes) {
+      const amount = parseCents(movement.valor);
+      if (amount === null) {
+        invalidValueRows += 1;
+        continue;
+      }
+
+      const type = String(movement.tipo || "").trim().toLowerCase();
+      if (type === "receita") receitaCents += amount;
+      else if (type === "despesa") despesaCents += amount;
+      else {
+        unclassifiedRows += 1;
+        continue;
+      }
+
+      const date = String(movement.data || "").slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        const monthKey = date.slice(0, 7);
+        const current = monthly.get(monthKey) || { receita: 0n, despesa: 0n, quantidade: 0 };
+        if (type === "receita") current.receita += amount;
+        else current.despesa += amount;
+        current.quantidade += 1;
+        monthly.set(monthKey, current);
+      }
+
+      const categoryName = String(movement.categoria || "").trim() || "(Sem categoria)";
+      const categoryKey = type + "::" + categoryName;
+      const categoryCurrent = categories.get(categoryKey) || {
+        tipo: type, categoria: categoryName, valor: 0n, quantidade: 0,
+      };
+      categoryCurrent.valor += amount;
+      categoryCurrent.quantidade += 1;
+      categories.set(categoryKey, categoryCurrent);
+    }
+
+    const resultadoCents = receitaCents - despesaCents;
+    const margemPercent = percentFromCents(resultadoCents, receitaCents);
+    const resultadoSobreDespesasPercent = percentFromCents(resultadoCents, despesaCents);
+    const summaryRevenueCents = parseCents(financeiro?.total_receitas);
+    const summaryExpenseCents = parseCents(financeiro?.total_despesas);
+    const revenueDifferenceCents = summaryRevenueCents === null ? null : receitaCents - summaryRevenueCents;
+    const expenseDifferenceCents = summaryExpenseCents === null ? null : despesaCents - summaryExpenseCents;
+
+    const today = todayInCuiaba();
+    const accountMetrics = {
+      pagarPendente: 0n, pagarVencido: 0n, pagarHoje: 0n,
+      receberPendente: 0n, receberVencido: 0n, receberHoje: 0n,
+      pagarPendentesCount: 0, pagarVencidasCount: 0,
+      receberPendentesCount: 0, receberVencidasCount: 0,
+    };
+
+    for (const account of contas) {
+      if (String(account.status || "pendente").toLowerCase() !== "pendente") continue;
+      const value = parseCents(account.valor);
+      if (value === null) continue;
+      const situation = accountSituation(account, today);
+
+      if (account.tipo === "pagar") {
+        accountMetrics.pagarPendente += value;
+        accountMetrics.pagarPendentesCount += 1;
+        if (situation === "Vencida") {
+          accountMetrics.pagarVencido += value;
+          accountMetrics.pagarVencidasCount += 1;
+        } else if (situation === "Vence hoje") accountMetrics.pagarHoje += value;
+      } else if (account.tipo === "receber") {
+        accountMetrics.receberPendente += value;
+        accountMetrics.receberPendentesCount += 1;
+        if (situation === "Vencida") {
+          accountMetrics.receberVencido += value;
+          accountMetrics.receberVencidasCount += 1;
+        } else if (situation === "Vence hoje") accountMetrics.receberHoje += value;
+      }
+    }
+
+    const animals = rebanho;
+    const currentWeights = animals.map((animal: any) => finiteMetric(animal.peso_atual))
+      .filter((value: number | null): value is number => value !== null);
+    const entryWeights = animals.map((animal: any) => finiteMetric(animal.peso_entrada))
+      .filter((value: number | null): value is number => value !== null);
+    const suppliedGmd = animals.map((animal: any) => finiteMetric(animal.gmd, true))
+      .filter((value: number | null): value is number => value !== null);
+
+    const buildAnimalGroups = (field: "lote" | "raca" | "sexo") => {
+      const groups = new Map<string, { quantidade: number; pesos: number[]; gmds: number[] }>();
+      for (const animal of animals) {
+        const key = String(animal[field] || "(Não informado)").trim();
+        const group = groups.get(key) || { quantidade: 0, pesos: [], gmds: [] };
+        group.quantidade += 1;
+        const weight = finiteMetric(animal.peso_atual);
+        const gmd = finiteMetric(animal.gmd, true);
+        if (weight !== null) group.pesos.push(weight);
+        if (gmd !== null) group.gmds.push(gmd);
+        groups.set(key, group);
+      }
+      return [...groups.entries()].sort((a, b) => b[1].quantidade - a[1].quantidade);
+    };
 
     // ============================================================
     // MONTAR PLANILHA EXCEL
     // ============================================================
     const workbook = XLSX.utils.book_new();
 
-    // ABA 1 – Resumo Executivo
+    // ABA 1 – Resumo Executivo.
+    const receitaReal = centsToNumber(receitaCents);
+    const despesaReal = centsToNumber(despesaCents);
+    const resultadoReal = centsToNumber(resultadoCents);
     const resumo = [
-      ["INDICADOR", "VALOR"],
-      ["ROI", `${dados?.roi || 0}%`],
-      ["Margem", `${dados?.margem || 0}%`],
-      ["EBITDA", `R$ ${(dados?.ebitda || 0).toLocaleString()}`],
-      ["Score π", dados?.score_pi || 0],
-      ["Capital Score", dados?.capital_score || 0],
-      ["GMD", `${dados?.gmd || 0} kg/dia`],
-      ["Lotação", `${dados?.lotacao || 0} UA/ha`],
-      ["Risco", dados?.risco_estrutural || "N/D"],
+      ["INDICADOR", "VALOR", "BASE / OBSERVAÇÃO"],
+      ["Receita registrada", receitaReal, "Soma de movimentações classificadas como receita"],
+      ["Despesa registrada", despesaReal, "Soma de movimentações classificadas como despesa"],
+      ["Resultado operacional registrado", resultadoReal, "Receitas registradas menos despesas registradas"],
+      ["Margem sobre receita", margemPercent === null ? "N/D" : margemPercent, "Resultado / receita × 100"],
+      ["Resultado sobre despesas", resultadoSobreDespesasPercent === null ? "N/D" : resultadoSobreDespesasPercent, "Não equivale a ROI sobre capital investido"],
+      ["Movimentações analisadas", movimentacoes.length, "View unificada, filtrada por user_id"],
+      ["Linhas com valor inválido", invalidValueRows, "Excluídas das somas"],
+      ["Linhas com tipo não reconhecido", unclassifiedRows, "Excluídas das somas classificadas"],
+      ["Contas a pagar pendentes", centsToNumber(accountMetrics.pagarPendente), accountMetrics.pagarPendentesCount + " conta(s)"],
+      ["Contas a pagar vencidas", centsToNumber(accountMetrics.pagarVencido), accountMetrics.pagarVencidasCount + " conta(s)"],
+      ["Contas a receber pendentes", centsToNumber(accountMetrics.receberPendente), accountMetrics.receberPendentesCount + " conta(s)"],
+      ["Contas a receber vencidas", centsToNumber(accountMetrics.receberVencido), accountMetrics.receberVencidasCount + " conta(s)"],
+      ["Contas a pagar que vencem hoje", centsToNumber(accountMetrics.pagarHoje), "Data local America/Cuiaba"],
+      ["Contas a receber que vencem hoje", centsToNumber(accountMetrics.receberHoje), "Data local America/Cuiaba"],
+      ["EBITDA / EBIT", "N/D", "Faltam depreciação, amortização e classificação contábil"],
+      ["Score π / Capital Score", "N/D", "Sem modelo validado e variáveis suficientes"],
+      ["GMD médio informado", average(suppliedGmd) ?? "N/D", suppliedGmd.length + " de " + animals.length + " animal(is) com GMD informado"],
+      ["Rebanho exportado", rebanhoAccess.allowed ? animals.length : "Não incluído", rebanhoAccess.allowed ? "Benefício Rebanho validado" : "Benefício Rebanho inativo"],
+      ["Conciliação receita x view", revenueDifferenceCents === null ? "N/D" : centsToNumber(revenueDifferenceCents), "Detalhe menos vw_financeiro_resumo"],
+      ["Conciliação despesa x view", expenseDifferenceCents === null ? "N/D" : centsToNumber(expenseDifferenceCents), "Detalhe menos vw_financeiro_resumo"],
     ];
     const wsResumo = XLSX.utils.aoa_to_sheet(resumo);
-    wsResumo["!cols"] = [{ wch: 30 }, { wch: 25 }];
+    wsResumo["!cols"] = [{ wch: 36 }, { wch: 24 }, { wch: 68 }];
+    [1, 2, 3, 9, 10, 11, 12, 13, 14, 19, 20].forEach((row) => {
+      const cell = wsResumo[XLSX.utils.encode_cell({ r: row, c: 1 })];
+      if (cell && typeof cell.v === "number") cell.z = CURRENCY_FORMAT;
+    });
+    ["B5", "B6"].forEach((address) => {
+      const cell = wsResumo[address];
+      if (cell && typeof cell.v === "number") cell.z = PERCENT_FORMAT;
+    });
     XLSX.utils.book_append_sheet(workbook, wsResumo, "Resumo");
 
-    // ABA 2 – DRE
+    // ABA 2 – DRE gerencial; não se apresenta como demonstração contábil completa.
     const dre = [
-      ["DESCRIÇÃO", "VALOR (R$)"],
-      ["Receita Bruta", financeiro?.receita_bruta || 0],
-      ["(-) Custos Operacionais", financeiro?.custo_operacional || 0],
-      ["(=) EBITDA", financeiro?.ebitda || 0],
-      ["(-) Depreciação", financeiro?.depreciacao || 0],
-      ["(=) EBIT", financeiro?.ebit || 0],
-      ["(-) Juros", financeiro?.juros || 0],
-      ["(=) Lucro Líquido", financeiro?.lucro_liquido || 0],
+      ["DESCRIÇÃO", "VALOR (R$)", "CRITÉRIO"],
+      ["Receitas registradas", receitaReal, "Soma de lançamentos classificados como receita"],
+      ["(-) Despesas registradas", despesaReal, "Soma de lançamentos classificados como despesa"],
+      ["(=) Resultado operacional registrado", resultadoReal, "Receitas menos despesas"],
+      ["Margem sobre receita", margemPercent === null ? "N/D" : margemPercent, "Resultado / receita × 100"],
+      ["EBITDA", "N/D", "Sem depreciação e amortização identificadas"],
+      ["EBIT", "N/D", "Sem depreciação e resultado financeiro segregados"],
+      ["Resultado líquido contábil", "N/D", "Exige classificação contábil e ajustes adicionais"],
     ];
     const wsDre = XLSX.utils.aoa_to_sheet(dre);
-    wsDre["!cols"] = [{ wch: 35 }, { wch: 20 }];
+    wsDre["!cols"] = [{ wch: 40 }, { wch: 24 }, { wch: 65 }];
+    [1, 2, 3].forEach((row) => {
+      const cell = wsDre[XLSX.utils.encode_cell({ r: row, c: 1 })];
+      if (cell && typeof cell.v === "number") cell.z = CURRENCY_FORMAT;
+    });
+    if (wsDre["B5"] && typeof wsDre["B5"].v === "number") wsDre["B5"].z = PERCENT_FORMAT;
     XLSX.utils.book_append_sheet(workbook, wsDre, "DRE");
 
-    // ABA 3 – Movimentações
-    if (movimentacoes && movimentacoes.length > 0) {
-      const mov = [
-        ["DATA", "DESCRIÇÃO", "TIPO", "VALOR (R$)"],
-        ...movimentacoes.map((m: any) => [
-          new Date(m.data_lancamento).toLocaleDateString("pt-BR"),
-          m.descricao,
-          m.tipo,
-          m.valor,
-        ]),
-      ];
-      const wsMov = XLSX.utils.aoa_to_sheet(mov);
-      wsMov["!cols"] = [{ wch: 15 }, { wch: 40 }, { wch: 15 }, { wch: 20 }];
-      XLSX.utils.book_append_sheet(workbook, wsMov, "Movimentações");
+    // ABA 3 – Fluxo mensal por data de lançamento.
+    const monthlyRows: any[][] = [["MÊS", "RECEITAS (R$)", "DESPESAS (R$)", "RESULTADO (R$)", "ACUMULADO (R$)", "LANÇAMENTOS"]];
+    let cumulativeCents = 0n;
+    for (const [month, totals] of [...monthly.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const monthResult = totals.receita - totals.despesa;
+      cumulativeCents += monthResult;
+      monthlyRows.push([month, centsToNumber(totals.receita), centsToNumber(totals.despesa),
+        centsToNumber(monthResult), centsToNumber(cumulativeCents), totals.quantidade]);
     }
+    if (monthlyRows.length === 1) monthlyRows.push(["Sem movimentações com data válida", null, null, null, null, 0]);
+    const wsMonthly = XLSX.utils.aoa_to_sheet(monthlyRows);
+    wsMonthly["!cols"] = [{ wch: 20 }, { wch: 19 }, { wch: 19 }, { wch: 19 }, { wch: 22 }, { wch: 16 }];
+    [1, 2, 3, 4].forEach((column) => applyNumberFormat(wsMonthly, column, CURRENCY_FORMAT));
+    XLSX.utils.book_append_sheet(workbook, wsMonthly, "Fluxo Mensal");
 
-    // ABA 4 – Contas a Pagar
-    if (contas) {
-      const pagar = contas.filter((c: any) => c.tipo === "pagar");
-      const sheet = [
-        ["VENCIMENTO", "DESCRIÇÃO", "VALOR (R$)", "FORNECEDOR", "STATUS"],
-        ...pagar.map((c: any) => [
-          new Date(c.vencimento).toLocaleDateString("pt-BR"),
-          c.descricao,
-          c.valor,
-          c.fornecedor || "-",
-          c.status || "pendente",
-        ]),
-      ];
-      const ws = XLSX.utils.aoa_to_sheet(sheet);
-      ws["!cols"] = [{ wch: 15 }, { wch: 40 }, { wch: 20 }, { wch: 30 }, { wch: 15 }];
-      XLSX.utils.book_append_sheet(workbook, ws, "Contas a Pagar");
-
-      // ABA 5 – Contas a Receber
-      const receber = contas.filter((c: any) => c.tipo === "receber");
-      const sheet2 = [
-        ["VENCIMENTO", "DESCRIÇÃO", "VALOR (R$)", "CLIENTE", "STATUS"],
-        ...receber.map((c: any) => [
-          new Date(c.vencimento).toLocaleDateString("pt-BR"),
-          c.descricao,
-          c.valor,
-          c.cliente || "-",
-          c.status || "pendente",
-        ]),
-      ];
-      const ws2 = XLSX.utils.aoa_to_sheet(sheet2);
-      ws2["!cols"] = [{ wch: 15 }, { wch: 40 }, { wch: 20 }, { wch: 30 }, { wch: 15 }];
-      XLSX.utils.book_append_sheet(workbook, ws2, "Contas a Receber");
+    // ABA 4 – Categorias por natureza.
+    const categoryRows: any[][] = [["TIPO", "CATEGORIA", "TOTAL (R$)", "% DO TIPO", "LANÇAMENTOS"]];
+    const categoryEntries = [...categories.values()].sort((a, b) => {
+      if (a.tipo !== b.tipo) return a.tipo.localeCompare(b.tipo);
+      return a.valor === b.valor ? 0 : a.valor > b.valor ? -1 : 1;
+    });
+    for (const item of categoryEntries) {
+      const base = item.tipo === "receita" ? receitaCents : despesaCents;
+      categoryRows.push([item.tipo, item.categoria, centsToNumber(item.valor),
+        percentFromCents(item.valor, base), item.quantidade]);
     }
+    if (categoryRows.length === 1) categoryRows.push(["Sem categorias classificadas", "—", null, null, 0]);
+    const wsCategories = XLSX.utils.aoa_to_sheet(categoryRows);
+    wsCategories["!cols"] = [{ wch: 16 }, { wch: 32 }, { wch: 20 }, { wch: 18 }, { wch: 16 }];
+    applyNumberFormat(wsCategories, 2, CURRENCY_FORMAT);
+    applyNumberFormat(wsCategories, 3, PERCENT_FORMAT);
+    XLSX.utils.book_append_sheet(workbook, wsCategories, "Categorias");
 
-    // ABA 6 – Rebanho
-    if (rebanho) {
+    // ABA 5 – Metodologia e limitações.
+    const methodology = [
+      ["INDICADOR / REGRA", "METODOLOGIA"],
+      ["Fonte financeira", "financeiro_movimentos_unificados_view, filtrada pelo user_id autenticado e paginada até o fim."],
+      ["Precisão monetária", "Somas internas em centavos inteiros (BigInt); valores inválidos são excluídos e contabilizados."],
+      ["Resultado operacional registrado", "Receitas classificadas menos despesas classificadas; não substitui lucro contábil."],
+      ["Margem sobre receita", "Resultado operacional registrado dividido pela receita registrada, multiplicado por 100."],
+      ["Resultado sobre despesas", "Resultado operacional dividido pelas despesas registradas. Não é ROI sobre capital investido."],
+      ["Fluxo mensal", "Agrupamento pela data do lançamento; não é fluxo de caixa por data efetiva de liquidação."],
+      ["Contas vencidas", "Contas pendentes com vencimento anterior à data local America/Cuiaba. Pagas e canceladas ficam fora do saldo pendente."],
+      ["EBITDA / EBIT / lucro contábil", "Não calculados: faltam depreciação, amortização, juros segregados e plano de contas completo."],
+      ["Score π / Capital Score", "Não calculados por esta exportação; exigem modelo validado, variáveis e critérios explícitos."],
+      ["GMD", "Somente média dos GMDs já informados. Não inferido sem datas de pesagem confiáveis."],
+      ["Peso atual", "Médias e totais consideram apenas registros com peso_atual preenchido; peso de entrada não substitui o atual."],
+      ["Lotação real", "Não calculada: requer vínculo validado entre animais, UA, piquetes, área e ocupação na mesma data."],
+      ["Conciliação", "Diferença entre o detalhe e vw_financeiro_resumo; divergências precisam ser investigadas."],
+    ];
+    const wsMethodology = XLSX.utils.aoa_to_sheet(methodology);
+    wsMethodology["!cols"] = [{ wch: 34 }, { wch: 110 }];
+    XLSX.utils.book_append_sheet(workbook, wsMethodology, "Metodologia");
+
+    // ABA 6 – Movimentações detalhadas.
+    const mov = [
+      ["DATA", "DESCRIÇÃO", "TIPO", "CATEGORIA", "ORIGEM", "VALOR (R$)"],
+      ...movimentacoes.map((m: any) => {
+        const amount = parseCents(m.valor);
+        return [datePtBr(m.data), m.descricao || "—", m.tipo || "não classificado",
+          m.categoria || "(Sem categoria)", m.origem || "—",
+          amount === null ? null : centsToNumber(amount)];
+      }),
+    ];
+    const wsMov = XLSX.utils.aoa_to_sheet(mov);
+    wsMov["!cols"] = [{ wch: 15 }, { wch: 42 }, { wch: 17 }, { wch: 28 }, { wch: 25 }, { wch: 20 }];
+    applyNumberFormat(wsMov, 5, CURRENCY_FORMAT);
+    XLSX.utils.book_append_sheet(workbook, wsMov, "Movimentações");
+
+    // ABA 7 – Contas a pagar.
+    const pagar = contas.filter((c: any) => c.tipo === "pagar");
+    const payableSheet = [
+      ["VENCIMENTO", "DESCRIÇÃO", "VALOR (R$)", "FORNECEDOR", "STATUS", "SITUAÇÃO"],
+      ...pagar.map((c: any) => {
+        const value = parseCents(c.valor);
+        return [datePtBr(c.vencimento), c.descricao || "—",
+          value === null ? null : centsToNumber(value), c.fornecedor || "—",
+          c.status || "pendente", accountSituation(c, today)];
+      }),
+    ];
+    const wsPayable = XLSX.utils.aoa_to_sheet(payableSheet);
+    wsPayable["!cols"] = [{ wch: 15 }, { wch: 40 }, { wch: 20 }, { wch: 30 }, { wch: 15 }, { wch: 24 }];
+    applyNumberFormat(wsPayable, 2, CURRENCY_FORMAT);
+    XLSX.utils.book_append_sheet(workbook, wsPayable, "Contas a Pagar");
+
+    // ABA 8 – Contas a receber.
+    const receber = contas.filter((c: any) => c.tipo === "receber");
+    const receivableSheet = [
+      ["VENCIMENTO", "DESCRIÇÃO", "VALOR (R$)", "CLIENTE", "STATUS", "SITUAÇÃO"],
+      ...receber.map((c: any) => {
+        const value = parseCents(c.valor);
+        return [datePtBr(c.vencimento), c.descricao || "—",
+          value === null ? null : centsToNumber(value), c.cliente || "—",
+          c.status || "pendente", accountSituation(c, today)];
+      }),
+    ];
+    const wsReceivable = XLSX.utils.aoa_to_sheet(receivableSheet);
+    wsReceivable["!cols"] = [{ wch: 15 }, { wch: 40 }, { wch: 20 }, { wch: 30 }, { wch: 15 }, { wch: 24 }];
+    applyNumberFormat(wsReceivable, 2, CURRENCY_FORMAT);
+    XLSX.utils.book_append_sheet(workbook, wsReceivable, "Contas a Receber");
+
+    // ABA 9 – Rebanho: fonte oficial public.animais.
+    // Dados ausentes permanecem vazios; não substituir peso atual por peso de entrada.
+    if (rebanhoAccess.allowed) {
       const reb = [
-        ["DATA", "ANIMAL", "TIPO", "QUANTIDADE", "VALOR UNITÁRIO", "TOTAL"],
+        ["BRINCO", "LOTE", "SEXO", "RAÇA", "PESO ENTRADA (KG)", "PESO ATUAL (KG)", "GMD INFORMADO (KG/DIA)", "DATA VACINA", "PIQUETE ATUAL"],
         ...rebanho.map((r: any) => [
-          new Date(r.data_movimentacao).toLocaleDateString("pt-BR"),
-          r.animal_id || r.brinco,
-          r.tipo_movimentacao,
-          r.quantidade || 1,
-          r.valor_unitario || 0,
-          r.valor_total || 0,
+          r.brinco || "—", r.lote || "—", r.sexo || "—", r.raca || "—",
+          finiteMetric(r.peso_entrada), finiteMetric(r.peso_atual), finiteMetric(r.gmd, true),
+          datePtBr(r.data_vacina), r.piquete_atual || "—",
         ]),
       ];
       const wsReb = XLSX.utils.aoa_to_sheet(reb);
-      wsReb["!cols"] = [{ wch: 15 }, { wch: 20 }, { wch: 15 }, { wch: 12 }, { wch: 20 }, { wch: 20 }];
+      wsReb["!cols"] = [
+        { wch: 16 }, { wch: 18 }, { wch: 12 }, { wch: 18 },
+        { wch: 19 }, { wch: 19 }, { wch: 22 }, { wch: 15 }, { wch: 20 },
+      ];
+      [4, 5, 6].forEach((column) => applyNumberFormat(wsReb, column, NUMBER_FORMAT));
       XLSX.utils.book_append_sheet(workbook, wsReb, "Rebanho");
-    }
 
-    // ABA 7 – Vacinas
-    if (vacinas) {
-      const vac = [
-        ["DATA", "PRODUTO", "TIPO", "LOTE", "QUANTIDADE", "CUSTO (R$)"],
-        ...vacinas.map((v: any) => [
-          new Date(v.data_aplicacao).toLocaleDateString("pt-BR"),
-          v.produto,
-          v.tipo,
-          v.lote || "-",
-          v.quantidade,
-          v.custo_unitario || 0,
-        ]),
+      // ABA 10 – Indicadores de rebanho e distribuição.
+      const animalIndicators: any[][] = [
+        ["INDICADOR", "VALOR", "COBERTURA / CRITÉRIO"],
+        ["Animais cadastrados", animals.length, "Contagem da fonte oficial"],
+        ["Animais com peso de entrada", entryWeights.length,
+          (animals.length ? (entryWeights.length / animals.length * 100).toFixed(2) : "0.00") + "% da base"],
+        ["Animais com peso atual", currentWeights.length,
+          (animals.length ? (currentWeights.length / animals.length * 100).toFixed(2) : "0.00") + "% da base"],
+        ["Peso atual total informado (kg)", currentWeights.reduce((total, value) => total + value, 0),
+          "Soma dos pesos atuais preenchidos; sem extrapolação"],
+        ["Peso atual médio (kg)", average(currentWeights) ?? "N/D", currentWeights.length + " registro(s)"],
+        ["Peso de entrada médio (kg)", average(entryWeights) ?? "N/D", entryWeights.length + " registro(s)"],
+        ["GMD médio informado (kg/dia)", average(suppliedGmd) ?? "N/D",
+          suppliedGmd.length + " registro(s); não recalculado"],
+        ["Cobertura de GMD", (animals.length ? (suppliedGmd.length / animals.length * 100).toFixed(2) : "0.00") + "%",
+          "GMD ausente não é convertido em zero"],
+        [],
+        ["DIMENSÃO", "CATEGORIA", "ANIMAIS", "PESO ATUAL MÉDIO (KG)", "GMD MÉDIO INFORMADO (KG/DIA)"],
       ];
-      const wsVac = XLSX.utils.aoa_to_sheet(vac);
-      wsVac["!cols"] = [{ wch: 15 }, { wch: 30 }, { wch: 20 }, { wch: 15 }, { wch: 12 }, { wch: 20 }];
-      XLSX.utils.book_append_sheet(workbook, wsVac, "Vacinas");
-    }
 
-    // ABA 8 – Silagem
-    if (silagem) {
-      const sil = [
-        ["DATA", "TIPO", "QUANTIDADE (ton)", "VALOR (R$)"],
-        ...silagem.map((s: any) => [
-          new Date(s.data_producao).toLocaleDateString("pt-BR"),
-          s.tipo,
-          s.quantidade,
-          s.valor,
-        ]),
-      ];
-      const wsSil = XLSX.utils.aoa_to_sheet(sil);
-      wsSil["!cols"] = [{ wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 20 }];
-      XLSX.utils.book_append_sheet(workbook, wsSil, "Silagem");
+      for (const [field, label] of [["lote", "Lote"], ["raca", "Raça"], ["sexo", "Sexo"]] as const) {
+        for (const [category, group] of buildAnimalGroups(field)) {
+          animalIndicators.push([label, category, group.quantidade,
+            average(group.pesos), average(group.gmds)]);
+        }
+      }
+
+      const wsAnimalIndicators = XLSX.utils.aoa_to_sheet(animalIndicators);
+      wsAnimalIndicators["!cols"] = [{ wch: 22 }, { wch: 28 }, { wch: 14 }, { wch: 23 }, { wch: 32 }];
+      [3, 4].forEach((column) => applyNumberFormat(wsAnimalIndicators, column, NUMBER_FORMAT));
+      XLSX.utils.book_append_sheet(workbook, wsAnimalIndicators, "Indicadores Rebanho");
     }
 
     const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });

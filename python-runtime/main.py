@@ -8,12 +8,15 @@ import secrets
 import pandas as pd
 import io
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import uuid
 import csv
 import chardet
 import time
 import hashlib
+import unicodedata
+from decimal import Decimal, InvalidOperation
+from core.omega.motors.analytics import analisar_financeiro, analisar_rebanho, numero_json
 from supabase_client import supabase
 
 # =========================================================
@@ -186,6 +189,15 @@ class UniversalImporter:
                 return {"formato": "excel", "extensao": ext, "valido": True, "engine": "xlrd"}
             else:
                 return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo .xls esperado, mas extensão é ." + ext}
+        elif assinatura == 'zip' and ext == 'docx':
+            try:
+                from docx import Document
+                Document(io.BytesIO(conteudo))
+                return {"formato": "docx", "extensao": ext, "valido": True}
+            except ImportError:
+                return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "python-docx não instalado"}
+            except Exception:
+                return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo DOCX inválido"}
         elif assinatura == 'zip':
             try:
                 import openpyxl
@@ -195,6 +207,10 @@ class UniversalImporter:
                 return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "openpyxl não instalado"}
             except:
                 return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo ZIP não é XLSX válido"}
+        elif ext in ('txt', 'md'):
+            # A extensão explícita prevalece sobre vírgulas/ponto e vírgula no texto.
+            # O leitor tenta UTF-8, Latin-1 e CP-1252 antes da normalização.
+            return {"formato": "text", "extensao": ext, "valido": True}
         elif assinatura == 'csv':
             return {"formato": "csv", "extensao": ext, "valido": True}
         else:
@@ -209,8 +225,14 @@ class UniversalImporter:
                     return {"formato": "excel", "extensao": ext, "valido": True, "engine": "xlrd"}
             elif ext == 'pdf':
                 return {"formato": "pdf", "extensao": ext, "valido": True}
-            elif ext in ('csv', 'txt'):
+            elif ext == 'csv':
                 return {"formato": "csv", "extensao": ext, "valido": True}
+            elif ext in ('txt', 'md'):
+                try:
+                    conteudo.decode('utf-8-sig')
+                    return {"formato": "text", "extensao": ext, "valido": True}
+                except UnicodeDecodeError:
+                    return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Texto não está em UTF-8 válido"}
             return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo não reconhecido"}
 
     @staticmethod
@@ -228,6 +250,47 @@ class UniversalImporter:
                 except:
                     df = pd.read_excel(io.BytesIO(conteudo), engine='xlrd')
                 return df.to_dict(orient='records')
+
+        elif formato == "docx":
+            try:
+                from docx import Document
+                document = Document(io.BytesIO(conteudo))
+                registros = []
+                for table in document.tables:
+                    if len(table.rows) < 2:
+                        continue
+                    cabecalho = [cell.text.strip() for cell in table.rows[0].cells]
+                    for row in table.rows[1:]:
+                        values = [cell.text.strip() for cell in row.cells]
+                        if any(values):
+                            registros.append(dict(zip(cabecalho, values)))
+                if registros:
+                    return registros
+
+                linhas = [p.text.strip() for p in document.paragraphs if p.text.strip()]
+                return {
+                    "texto": "\\n".join(linhas),
+                    "linhas": linhas,
+                    "tabelas": [],
+                }
+            except ImportError:
+                raise Exception("python-docx não instalado")
+            except Exception as error:
+                raise Exception(f"Falha ao ler documento DOCX: {error}")
+
+        elif formato == "text":
+            encoding = chardet.detect(conteudo)['encoding'] or 'utf-8'
+            texto = None
+            for enc in [encoding, 'utf-8-sig', 'utf-8', 'latin1', 'cp1252']:
+                try:
+                    texto = conteudo.decode(enc)
+                    break
+                except UnicodeDecodeError:
+                    continue
+            if texto is None:
+                raise Exception("Não foi possível decodificar o rascunho textual")
+            linhas = [line.strip() for line in texto.splitlines() if line.strip()]
+            return {"texto": texto, "linhas": linhas, "tabelas": []}
 
         # =========================================================
         # 🔥 Leitor PDF corrigido (extrai tabelas)
@@ -301,71 +364,308 @@ class UniversalImporter:
 
     # --- FINANCEIRO ---
     @staticmethod
-    def normalizar_financeiro(dados_brutos, formato: str) -> list:
-        resultados = []
-        if formato == "excel":
-            for idx, row in enumerate(dados_brutos):
+    def _chave_financeira(value) -> str:
+        text = unicodedata.normalize("NFKD", str(value or ""))
+        text = text.encode("ascii", "ignore").decode("ascii").lower()
+        return re.sub(r"[^a-z0-9]", "", text)
+
+    @staticmethod
+    def _valor_financeiro(value):
+        if value is None:
+            return None
+        try:
+            if pd.isna(value):
+                return None
+        except (TypeError, ValueError):
+            pass
+
+        if isinstance(value, (int, float, Decimal)):
+            try:
+                amount = Decimal(str(value))
+                return amount if amount.is_finite() else None
+            except InvalidOperation:
+                return None
+
+        raw = str(value).strip()
+        if not raw:
+            return None
+
+        negative = (
+            raw.startswith("(") and raw.endswith(")")
+        ) or raw.endswith("-") or raw.startswith("-")
+        raw = raw.replace("R$", "").replace("BRL", "").replace(" ", "")
+        raw = re.sub(r"[^0-9,.-]", "", raw)
+        raw = raw.strip("()")
+
+        if not raw or raw in {"-", ".", ","}:
+            return None
+
+        if "," in raw and "." in raw:
+            if raw.rfind(",") > raw.rfind("."):
+                raw = raw.replace(".", "").replace(",", ".")
+            else:
+                raw = raw.replace(",", "")
+        elif "," in raw:
+            parts = raw.split(",")
+            if len(parts) == 2 and len(parts[1]) in (1, 2):
+                raw = parts[0].replace(".", "") + "." + parts[1]
+            else:
+                raw = raw.replace(",", "")
+        elif "." in raw:
+            parts = raw.split(".")
+            if len(parts) > 2 or (len(parts) == 2 and len(parts[1]) == 3):
+                raw = raw.replace(".", "")
+
+        try:
+            amount = Decimal(raw)
+            if not amount.is_finite():
+                return None
+            return -abs(amount) if negative else amount
+        except InvalidOperation:
+            return None
+
+    @staticmethod
+    def _data_financeira(value):
+        if value is None:
+            return None
+        try:
+            if pd.isna(value):
+                return None
+        except (TypeError, ValueError):
+            pass
+
+        if hasattr(value, "to_pydatetime"):
+            value = value.to_pydatetime()
+        if isinstance(value, datetime):
+            return value.strftime("%Y-%m-%d")
+        if isinstance(value, (int, float)) and 1 <= float(value) <= 100000:
+            try:
+                return (datetime(1899, 12, 30) + timedelta(days=float(value))).strftime("%Y-%m-%d")
+            except (OverflowError, ValueError):
+                return None
+
+        raw = str(value).strip()
+        if not raw:
+            return None
+        if re.match(r"^\d{4}-\d{2}-\d{2}", raw):
+            candidate = raw[:10]
+            try:
+                return datetime.strptime(candidate, "%Y-%m-%d").strftime("%Y-%m-%d")
+            except ValueError:
+                return None
+
+        for fmt in (
+            "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
+            "%d/%m/%y", "%d-%m-%y",
+            "%Y/%m/%d", "%Y.%m.%d",
+        ):
+            try:
+                return datetime.strptime(raw[:10], fmt).strftime("%Y-%m-%d")
+            except ValueError:
+                continue
+        return None
+
+    @staticmethod
+    def _tipo_financeiro(tipo_raw, descricao, valor):
+        texto = UniversalImporter._chave_financeira(tipo_raw)
+        historico = UniversalImporter._chave_financeira(descricao)
+
+        if texto in {"c", "credito", "credit"} or any(
+            token in texto for token in ("receita", "entrada", "venda", "credito")
+        ):
+            return "receita"
+        if texto in {"d", "debito", "debit"} or any(
+            token in texto for token in ("despesa", "saida", "custo", "pagamento", "compra", "debito")
+        ):
+            return "despesa"
+
+        if valor is not None and valor < 0:
+            return "despesa"
+
+        if any(token in historico for token in (
+            "venda", "recebimento", "receita", "credito", "deposito"
+        )):
+            return "receita"
+        if any(token in historico for token in (
+            "compra", "pagamento", "despesa", "custo", "debito", "boleto", "combustivel"
+        )):
+            return "despesa"
+        return None
+
+    @staticmethod
+    def _normalizar_linha_financeira(row, linha_numero):
+        if not isinstance(row, dict):
+            return None, f"Linha {linha_numero}: formato de linha inválido."
+
+        valores = {
+            UniversalImporter._chave_financeira(k): v
+            for k, v in row.items()
+            if k is not None
+        }
+
+        def pick(*aliases):
+            for alias in aliases:
+                value = valores.get(alias)
+                if value is None:
+                    continue
                 try:
-                    desc = row.get('descricao') or row.get('historico') or row.get('nome') or "Sem descrição"
-                    tipo_raw = str(row.get('tipo') or row.get('categoria') or '').lower()
-                    tipo = 'receita' if 'receita' in tipo_raw or 'entrada' in tipo_raw else 'despesa'
-                    valor = float(str(row.get('valor', 0)).replace(',', '.').replace('R$', '').strip()) or 0.0
-                    data = row.get('data_lancamento') or row.get('data') or datetime.now().strftime("%Y-%m-%d")
-                    if valor > 0:
-                        resultados.append({
-                            "descricao": str(desc).strip(),
+                    if pd.isna(value):
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                if str(value).strip() not in {"", "nan", "NaT", "None"}:
+                    return value
+            return None
+
+        descricao = pick(
+            "descricao", "historico", "lancamento", "estabelecimento",
+            "memo", "description", "fornecedor", "favorecido"
+        )
+        categoria = pick(
+            "categoria", "categoriafinanceira", "conta", "planocontas",
+            "grupo", "classificacao"
+        )
+        data = UniversalImporter._data_financeira(pick(
+            "datalancamento", "data", "datamovimento", "date",
+            "dt", "datacontabil", "datapagamento"
+        ))
+
+        debito = UniversalImporter._valor_financeiro(pick(
+            "debito", "debitos", "valordebito", "saida", "saidas", "debit"
+        ))
+        credito = UniversalImporter._valor_financeiro(pick(
+            "credito", "creditos", "valorcredito", "entrada", "entradas", "credit"
+        ))
+
+        tipo_raw = pick("tipo", "natureza", "movimento", "tipomovimento", "operacao", "debitocredito")
+        amount = None
+        if debito is not None and abs(debito) > 0 and credito is not None and abs(credito) > 0:
+            return None, f"Linha {linha_numero}: débito e crédito preenchidos simultaneamente."
+        if debito is not None and abs(debito) > 0:
+            amount = abs(debito)
+            tipo_raw = tipo_raw or "despesa"
+        elif credito is not None and abs(credito) > 0:
+            amount = abs(credito)
+            tipo_raw = tipo_raw or "receita"
+        else:
+            amount = UniversalImporter._valor_financeiro(pick(
+                "valor", "valortotal", "total", "amount", "montante",
+                "valorr", "valorrs", "valorbrl", "valorreais"
+            ))
+
+        if not descricao and categoria:
+            descricao = categoria
+        descricao = str(descricao or "").strip()
+        if not descricao:
+            return None, f"Linha {linha_numero}: descrição ausente."
+        if amount is None or amount == 0:
+            return None, f"Linha {linha_numero}: valor ausente ou inválido."
+        if not data:
+            return None, f"Linha {linha_numero}: data ausente ou inválida."
+
+        tipo = UniversalImporter._tipo_financeiro(tipo_raw, descricao, amount)
+        if not tipo:
+            return None, f"Linha {linha_numero}: não foi possível distinguir receita de despesa."
+        if tipo == "receita" and amount < 0:
+            return None, f"Linha {linha_numero}: receita com valor negativo; revisar classificação."
+
+        return {
+            "descricao": descricao[:500],
+            "tipo": tipo,
+            "valor": float(abs(amount)),
+            "categoria": str(categoria or "").strip()[:150],
+            "data_lancamento": data,
+        }, None
+
+    @staticmethod
+    def normalizar_financeiro(dados_brutos, formato: str) -> tuple:
+        resultados = []
+        avisos = []
+
+        linhas_brutas = []
+        if formato == "excel":
+            if isinstance(dados_brutos, list):
+                linhas_brutas = dados_brutos
+            else:
+                return [], ["Planilha Excel sem registros tabulares."]
+        elif formato == "csv":
+            linhas = dados_brutos.get("linhas", []) if isinstance(dados_brutos, dict) else []
+            separador = dados_brutos.get("separador", ",") if isinstance(dados_brutos, dict) else ","
+            if not linhas:
+                return [], ["CSV sem cabeçalho ou linhas."]
+            try:
+                reader = csv.reader(linhas, delimiter=separador)
+                cabecalho = [str(c or "").strip() for c in next(reader)]
+                linhas_brutas = [
+                    dict(zip(cabecalho, row))
+                    for row in reader
+                    if row and any(str(value).strip() for value in row)
+                ]
+            except (csv.Error, StopIteration, TypeError) as error:
+                return [], [f"CSV inválido: {error}."]
+        elif formato in ("pdf", "text", "docx"):
+            if isinstance(dados_brutos, list):
+                # DOCX tabular: as linhas já chegam como dicionários.
+                linhas_brutas = dados_brutos
+            else:
+                tabelas = dados_brutos.get("tabelas", []) if isinstance(dados_brutos, dict) else []
+                for tabela in tabelas:
+                    if not tabela or len(tabela) < 2:
+                        continue
+                    cabecalho = [str(c or "").strip() for c in tabela[0]]
+                    for row in tabela[1:]:
+                        if row and any(str(value or "").strip() for value in row):
+                            linhas_brutas.append(dict(zip(cabecalho, row)))
+
+                if not linhas_brutas and isinstance(dados_brutos, dict):
+                    # Fallback textual conservador: exige data, valor e tipo inferível
+                    # no histórico. Não transforma automaticamente todo valor positivo em receita.
+                    for linha in dados_brutos.get("linhas", []):
+                        texto = str(linha or "").strip()
+                        valor_match = re.search(r"(?:R\$\s*)?\(?-?\d[\d.,]*\)?-?\s*$", texto)
+                        data_match = re.search(
+                            r"(?<!\d)(\d{2}[/-]\d{2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})(?!\d)",
+                            texto,
+                        )
+                        if not valor_match or not data_match:
+                            avisos.append("Linha documental ignorada: data ou valor não identificados.")
+                            continue
+                        descricao = texto[:valor_match.start()].strip()
+                        valor = UniversalImporter._valor_financeiro(valor_match.group(0))
+                        data = UniversalImporter._data_financeira(data_match.group(1))
+                        tipo = UniversalImporter._tipo_financeiro(None, descricao, valor)
+                        if not descricao or valor is None or not data or not tipo:
+                            avisos.append("Linha documental ignorada: classificação financeira ambígua.")
+                            continue
+                        if tipo == "receita" and valor < 0:
+                            avisos.append("Linha documental ignorada: receita com valor negativo.")
+                            continue
+                        linhas_brutas.append({
+                            "descricao": descricao,
                             "tipo": tipo,
                             "valor": abs(valor),
-                            "categoria": str(row.get('categoria', '')).strip(),
-                            "data_lancamento": str(data)
+                            "data_lancamento": data,
+                            "categoria": "",
                         })
-                except (ValueError, KeyError, TypeError) as e:
-                    logger.exception(f"[Financeiro] Erro na linha {idx}: {row} | Erro: {e}")
-                    continue
-        elif formato == "pdf":
-            linhas = dados_brutos.get('linhas', [])
-            for idx, linha in enumerate(linhas):
-                try:
-                    match = re.search(r'(\d+[.,]?\d*)\s*$', linha)
-                    if match:
-                        valor = float(match.group(1).replace(',', '.'))
-                        desc = linha[:match.start()].strip()
-                        if desc and valor > 0:
-                            resultados.append({
-                                "descricao": desc,
-                                "tipo": "receita" if valor > 0 else "despesa",
-                                "valor": abs(valor),
-                                "categoria": "",
-                                "data_lancamento": datetime.now().strftime("%Y-%m-%d")
-                            })
-                except (ValueError, IndexError) as e:
-                    logger.exception(f"[Financeiro PDF] Erro na linha {idx}: {linha} | Erro: {e}")
-                    continue
-        elif formato == "csv":
-            linhas = dados_brutos.get('linhas', [])
-            separador = dados_brutos.get('separador', ',')
-            if not linhas:
-                return []
-            cabecalho = [c.strip().lower() for c in linhas[0].split(separador)]
-            for idx, linha in enumerate(linhas[1:]):
-                try:
-                    colunas = linha.split(separador)
-                    if len(colunas) >= 3:
-                        desc = colunas[0].strip()
-                        tipo = 'receita' if 'receita' in colunas[1].lower() else 'despesa'
-                        valor = float(colunas[2].replace(',', '.'))
-                        if valor > 0:
-                            resultados.append({
-                                "descricao": desc,
-                                "tipo": tipo,
-                                "valor": abs(valor),
-                                "categoria": "",
-                                "data_lancamento": datetime.now().strftime("%Y-%m-%d")
-                            })
-                except (ValueError, IndexError) as e:
-                    logger.exception(f"[Financeiro CSV] Erro na linha {idx+1}: {linha} | Erro: {e}")
-                    continue
-        return resultados
+        else:
+            return [], [f"Formato financeiro não suportado: {formato}."]
+
+        for idx, row in enumerate(linhas_brutas, start=2):
+            registro, aviso = UniversalImporter._normalizar_linha_financeira(row, idx)
+            if registro:
+                resultados.append(registro)
+            elif aviso:
+                avisos.append(aviso)
+
+        if not resultados and not avisos:
+            avisos.append("Nenhum lançamento financeiro válido foi reconhecido.")
+
+        logger.info(
+            "[Financeiro] Normalização concluída: %s válidos, %s avisos.",
+            len(resultados),
+            len(avisos),
+        )
+        return resultados, avisos
 
     @staticmethod
     def validar_financeiro(movimentacoes: list) -> tuple:
@@ -488,141 +788,157 @@ class UniversalImporter:
             "erros": erros
         }
 
-    # --- REBANHO (com logs detalhados e separador detectado) ---
+    # --- REBANHO: normalização tabular com valores/datas brasileiros ---
     @staticmethod
-    def normalizar_rebanho(dados_brutos, formato: str) -> list:
+    def _numero_operacional(valor):
+        if valor is None or str(valor).strip() == "":
+            return None
+        parsed = UniversalImporter._valor_financeiro(valor)
+        return float(parsed) if parsed is not None else None
+
+    @staticmethod
+    def normalizar_rebanho(dados_brutos, formato: str) -> tuple:
         resultados = []
+        avisos = []
+        linhas_brutas = []
+
         if formato == "csv" and isinstance(dados_brutos, dict):
-            linhas = dados_brutos.get('linhas', [])
-            separador = dados_brutos.get('separador', ',')
-            logger.info(f"[Rebanho] CSV recebido: {len(linhas)} linhas, separador='{separador}'")
+            linhas = dados_brutos.get("linhas", [])
+            separador = dados_brutos.get("separador", ",")
             if not linhas:
-                logger.warning("[Rebanho] CSV vazio")
-                return []
+                return [], ["CSV do Rebanho sem cabeçalho ou linhas."]
             try:
-                for i, linha in enumerate(linhas[:3]):
-                    logger.info(f"[Rebanho] Linha {i}: {linha}")
                 reader = csv.reader(linhas, delimiter=separador)
-                cabecalho = [c.strip().lower() for c in next(reader)]
-                logger.info(f"[Rebanho] Cabeçalho: {cabecalho}")
-                for idx, row in enumerate(reader):
-                    if len(row) < len(cabecalho):
-                        logger.warning(f"[Rebanho] Linha {idx} ignorada (colunas insuficientes): {row}")
-                        continue
-                    try:
-                        brinco = row[cabecalho.index("brinco")].strip() if "brinco" in cabecalho else ""
-                        peso_entrada = float(row[cabecalho.index("peso_entrada")].strip() or 0) if "peso_entrada" in cabecalho else 0
-                        if brinco and peso_entrada > 0:
-                            resultados.append({
-                                "brinco": brinco,
-                                "lote": row[cabecalho.index("lote")].strip() if "lote" in cabecalho else "",
-                                "sexo": row[cabecalho.index("sexo")].strip() if "sexo" in cabecalho else "",
-                                "raca": row[cabecalho.index("raca")].strip() if "raca" in cabecalho else "",
-                                "peso_entrada": peso_entrada,
-                                "peso_atual": float(row[cabecalho.index("peso_atual")].strip() or 0) if "peso_atual" in cabecalho else 0,
-                                "gmd": float(row[cabecalho.index("gmd")].strip() or 0) if "gmd" in cabecalho else 0,
-                                "data_vacina": (row[cabecalho.index("data_vacina")].strip() or None) if "data_vacina" in cabecalho else None,
-                                "piquete_atual": row[cabecalho.index("piquete_atual")].strip() if "piquete_atual" in cabecalho else ""
-                            })
-                        else:
-                            logger.debug(f"[Rebanho] Linha {idx} ignorada (brinco ou peso inválido): {row}")
-                    except ValueError as ve:
-                        logger.warning(f"[Rebanho] Linha {idx} valor inválido: {row} | Erro: {ve}")
-                    except Exception as e:
-                        logger.exception(f"[Rebanho] Linha {idx} erro: {row} | Erro: {e}")
-                logger.info(f"[Rebanho] Extraídos {len(resultados)} animais válidos")
-            except Exception as e:
-                logger.exception(f"[Rebanho] Erro ao processar CSV: {e}")
+                cabecalho = [str(c or "").strip() for c in next(reader)]
+                linhas_brutas = [
+                    dict(zip(cabecalho, row))
+                    for row in reader
+                    if row and any(str(value).strip() for value in row)
+                ]
+            except (csv.Error, StopIteration, TypeError) as error:
+                return [], [f"CSV do Rebanho inválido: {error}."]
 
-        # =========================================================
-        # 🔥 Processa tabelas extraídas do PDF
-        # =========================================================
-        elif formato == "pdf":
-            tabelas = dados_brutos.get("tabelas", []) if isinstance(dados_brutos, dict) else []
-            if not tabelas:
-                logger.warning("[Rebanho] PDF sem tabelas extraídas")
-                return []
-
-            tabela_rebanho = None
+        elif formato == "pdf" and isinstance(dados_brutos, dict):
+            tabelas = dados_brutos.get("tabelas", [])
+            tabela_encontrada = False
             for tabela in tabelas:
                 if not tabela or len(tabela) < 2:
                     continue
-                cabecalho_teste = [str(c or "").strip().lower() for c in tabela[0]]
-                if "brinco" in cabecalho_teste and "peso_entrada" in cabecalho_teste:
-                    tabela_rebanho = tabela
-                    break
+                cabecalho = [str(c or "").strip() for c in tabela[0]]
+                cabecalho_norm = {
+                    UniversalImporter._chave_financeira(c)
+                    for c in cabecalho
+                }
+                if not {"brinco", "pesoentrada"}.issubset(cabecalho_norm):
+                    continue
+                tabela_encontrada = True
+                for row in tabela[1:]:
+                    if row and any(str(value or "").strip() for value in row):
+                        linhas_brutas.append(dict(zip(cabecalho, row)))
+            if not tabela_encontrada:
+                return [], ["PDF não contém tabela estruturada compatível com Rebanho."]
 
-            if tabela_rebanho is None:
-                logger.warning("[Rebanho] Nenhuma tabela PDF compatível com rebanho encontrada")
-                return []
+        elif formato == "docx" and isinstance(dados_brutos, list):
+            linhas_brutas = dados_brutos
 
-            cabecalho = [str(c or "").strip().lower() for c in tabela_rebanho[0]]
-            logger.info(f"[Rebanho] Cabeçalho PDF: {cabecalho}")
-
-            def texto_coluna(row, nome):
-                if nome not in cabecalho:
-                    return ""
-                idx = cabecalho.index(nome)
-                return str(row[idx] if idx < len(row) and row[idx] is not None else "").strip()
-
-            def numero_coluna(row, nome):
-                valor = texto_coluna(row, nome)
-                if not valor:
-                    return 0.0
-                valor = valor.replace("R$", "").strip()
-                if "," in valor:
-                    valor = valor.replace(".", "").replace(",", ".")
-                else:
-                    valor = valor.replace(" ", "")
-                try:
-                    return float(valor)
-                except ValueError:
-                    return 0.0
-
-            for row in tabela_rebanho[1:]:
-                try:
-                    brinco = texto_coluna(row, "brinco")
-                    peso_entrada = numero_coluna(row, "peso_entrada")
-                    if not brinco or peso_entrada <= 0:
-                        continue
-                    resultados.append({
-                        "brinco": brinco,
-                        "lote": texto_coluna(row, "lote"),
-                        "sexo": texto_coluna(row, "sexo"),
-                        "raca": texto_coluna(row, "raca"),
-                        "peso_entrada": peso_entrada,
-                        "peso_atual": numero_coluna(row, "peso_atual"),
-                        "gmd": numero_coluna(row, "gmd"),
-                        "data_vacina": texto_coluna(row, "data_vacina") or None,
-                        "piquete_atual": texto_coluna(row, "piquete_atual"),
-                    })
-                except Exception as e:
-                    logger.warning(f"[Rebanho] Erro na linha PDF: {row} | {e}")
-            logger.info(f"[Rebanho] Extraídos {len(resultados)} animais do PDF")
-            return resultados
+        elif formato == "excel" and isinstance(dados_brutos, list):
+            linhas_brutas = dados_brutos
 
         else:
-            # Excel
-            for row in dados_brutos:
-                try:
-                    brinco = str(row.get("brinco") or "").strip()
-                    peso_entrada = float(row.get("peso_entrada") or 0)
-                    if brinco and peso_entrada > 0:
-                        resultados.append({
-                            "brinco": brinco,
-                            "lote": str(row.get("lote") or "").strip(),
-                            "sexo": str(row.get("sexo") or "").strip(),
-                            "raca": str(row.get("raca") or "").strip(),
-                            "peso_entrada": peso_entrada,
-                            "peso_atual": float(row.get("peso_atual") or 0),
-                            "gmd": float(row.get("gmd") or 0),
-                            "data_vacina": str(row.get("data_vacina") or "").strip() or None,
-                            "piquete_atual": str(row.get("piquete_atual") or "").strip()
-                        })
-                except Exception as e:
-                    logger.exception(f"[Rebanho] Erro na linha: {e}")
-            logger.info(f"[Rebanho] Extraídos {len(resultados)} animais (Excel)")
-        return resultados
+            return [], [f"Formato {formato} não possui adaptador de leitura para Rebanho."]
+
+        aliases = {
+            "brinco": ("brinco", "tag", "identificacao", "identificador"),
+            "lote": ("lote", "loteanimal", "identificacaolote"),
+            "sexo": ("sexo", "sex"),
+            "raca": ("raca", "racabovina", "breed"),
+            "peso_entrada": ("pesoentrada", "pesoinicial", "pesoentradakg", "pesoinicialkg"),
+            "peso_atual": ("pesoatual", "pesoatualkg", "peso"),
+            "gmd": ("gmd", "ganhomediario", "ganhomediariodiario"),
+            "data_vacina": ("datavacina", "ultimavacina", "dataultimavacina"),
+            "piquete_atual": ("piqueteatual", "piquete", "pastagematual"),
+        }
+
+        def limpar_texto(valor):
+            if valor is None:
+                return ""
+            try:
+                if pd.isna(valor):
+                    return ""
+            except (TypeError, ValueError):
+                pass
+            return str(valor).strip()
+
+        def obter(campos, nome):
+            for alias in aliases[nome]:
+                value = campos.get(alias)
+                if value is not None and limpar_texto(value) != "":
+                    return value
+            return None
+
+        for idx, row in enumerate(linhas_brutas, start=2):
+            if not isinstance(row, dict):
+                avisos.append(f"Linha {idx}: registro do Rebanho em formato inválido.")
+                continue
+
+            campos = {
+                UniversalImporter._chave_financeira(key): value
+                for key, value in row.items()
+                if key is not None
+            }
+
+            brinco = limpar_texto(obter(campos, "brinco"))
+            if not brinco:
+                avisos.append(f"Linha {idx}: brinco ausente.")
+                continue
+
+            peso_entrada_raw = obter(campos, "peso_entrada")
+            peso_entrada = UniversalImporter._numero_operacional(peso_entrada_raw)
+            if peso_entrada is None or peso_entrada <= 0:
+                avisos.append(f"Linha {idx}: peso de entrada ausente ou inválido para o brinco {brinco}.")
+                continue
+
+            peso_atual_raw = obter(campos, "peso_atual")
+            peso_atual = UniversalImporter._numero_operacional(peso_atual_raw)
+            if peso_atual_raw is not None and peso_atual is None:
+                avisos.append(f"Linha {idx}: peso atual inválido para o brinco {brinco}.")
+                continue
+
+            gmd_raw = obter(campos, "gmd")
+            gmd = UniversalImporter._numero_operacional(gmd_raw)
+            if gmd_raw is not None and gmd is None:
+                avisos.append(f"Linha {idx}: GMD inválido para o brinco {brinco}.")
+                continue
+
+            data_vacina_raw = obter(campos, "data_vacina")
+            data_vacina = None
+            if limpar_texto(data_vacina_raw):
+                data_vacina = UniversalImporter._data_financeira(data_vacina_raw)
+                if not data_vacina:
+                    avisos.append(f"Linha {idx}: data da vacina inválida para o brinco {brinco}.")
+                    continue
+
+            resultados.append({
+                "brinco": brinco[:120],
+                "lote": limpar_texto(obter(campos, "lote"))[:120],
+                "sexo": limpar_texto(obter(campos, "sexo"))[:30],
+                "raca": limpar_texto(obter(campos, "raca"))[:120],
+                "peso_entrada": peso_entrada,
+                "peso_atual": peso_atual,
+                "gmd": gmd,
+                "data_vacina": data_vacina,
+                "piquete_atual": limpar_texto(obter(campos, "piquete_atual"))[:120],
+            })
+
+        if not resultados and not avisos:
+            avisos.append("Nenhum animal válido foi reconhecido no documento.")
+
+        logger.info(
+            "[Rebanho] Normalização concluída: %s animais válidos, %s avisos.",
+            len(resultados),
+            len(avisos),
+        )
+        return resultados, avisos
 
     @staticmethod
     def validar_rebanho(animais: list) -> tuple:
@@ -1076,15 +1392,20 @@ async def importar_arquivo(
         quantidade_extraida = 0
         if isinstance(dados_brutos, list):
             quantidade_extraida = len(dados_brutos)
-        elif isinstance(dados_brutos, dict) and info["formato"] == "pdf":
+        elif isinstance(dados_brutos, dict) and info["formato"] in ("pdf", "docx"):
             tabelas = dados_brutos.get("tabelas", [])
             for tabela in tabelas:
                 if tabela and len(tabela) > 1:
                     quantidade_extraida += len(tabela) - 1  # exclui cabeçalho
+            if quantidade_extraida == 0 and info["formato"] == "docx":
+                quantidade_extraida = len(dados_brutos.get("linhas", []))
         elif isinstance(dados_brutos, dict):
-            quantidade_extraida = len(dados_brutos.get("linhas", [])) - 1  # exclui cabeçalho
-            if quantidade_extraida < 0:
-                quantidade_extraida = 0
+            linhas = dados_brutos.get("linhas", [])
+            quantidade_extraida = (
+                max(0, len(linhas) - 1)
+                if info["formato"] == "csv"
+                else len(linhas)
+            )
 
         TraceResonance.emit(
             trace_id=trace_id,
@@ -1120,103 +1441,314 @@ async def importar_arquivo(
             )
 
         facts = resultado_omega["facts"]
-        tipo_final = facts.get("tipo", {}).get("value", "financeiro")
+        tipo_final = facts.get("tipo", {}).get("value", "unknown")
         inseridos = facts.get("inseridos", {}).get("value", 0)
         erros = facts.get("erros", {}).get("value", 0)
         proj = resultado_omega["projection"]
 
-        # Monta relatório de resposta (formato completo para front-end)
+        if tipo_final == "unknown":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "type_unresolved",
+                    "error": "O formato foi lido, mas o módulo de destino não pôde ser identificado com segurança. Selecione Financeiro ou Rebanho manualmente e confira os cabeçalhos.",
+                    "arquivo": file.filename,
+                    "formato": info["formato"].upper(),
+                    "avisos_normalizacao": kernel.center.read("normalization.errors", []) or [],
+                    "trace_id": trace_id,
+                },
+                status_code=422,
+            )
+
+        # O retorno só é considerado concluído depois de confirmar
+        # canonicalização e persistência efetiva.
         canonical = kernel.center.read("canonical_model") or []
+        persistence_status = kernel.center.read("persistence.status", "pending")
+        normalization_warnings = kernel.center.read("normalization.errors", []) or []
+        validation_errors = kernel.center.read("validation.errors", []) or []
+        persistence_errors = kernel.center.read("persistence.errors", []) or []
+        novos_confirmados = int(kernel.center.read("persistence.novos_confirmados", 0) or 0)
+        ja_existiam = int(kernel.center.read("persistence.reutilizados", 0) or 0)
+
+        if persistence_status == "adapter_required":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "adapter_required",
+                    "module": tipo_final,
+                    "error": kernel.center.read(
+                        "persistence.block_reason",
+                        "O módulo exige um adaptador oficial ainda não homologado. Nenhum dado foi gravado.",
+                    ),
+                    "inseridos": 0,
+                    "erros": len(canonical),
+                    "trace_id": trace_id,
+                },
+                status_code=409,
+            )
+
+        if persistence_status == "unknown":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "unknown",
+                    "error": "O Motor π não conseguiu confirmar o resultado completo no Supabase. Parte ou todo o lote pode ter sido gravado; consulte o módulo antes de reenviar o arquivo.",
+                    "possibly_persisted": True,
+                    "reenvio_automatico": False,
+                    "inseridos": inseridos,
+                    "novos_confirmados": novos_confirmados,
+                    "ja_existiam": ja_existiam,
+                    "erros": erros,
+                    "erros_validacao": validation_errors + persistence_errors,
+                    "trace_id": trace_id,
+                },
+                status_code=503,
+            )
+
+        if not canonical:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "not_normalized",
+                    "error": "Nenhum lançamento válido foi reconhecido. Revise datas, valores, descrições e a classificação de receitas/despesas.",
+                    "arquivo": file.filename,
+                    "formato": info["formato"].upper(),
+                    "linhas_extraidas": quantidade_extraida,
+                    "avisos_normalizacao": normalization_warnings,
+                    "trace_id": trace_id,
+                },
+                status_code=422,
+            )
+
+        if persistence_status not in {"done", "partial"} or inseridos <= 0:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "not_persisted",
+                    "error": "A persistência não foi confirmada pelo Supabase. Nenhuma importação foi declarada como concluída.",
+                    "inseridos": inseridos,
+                    "erros": erros,
+                    "total_validado": len(canonical),
+                    "persistence_status": persistence_status,
+                    "trace_id": trace_id,
+                },
+                status_code=422,
+            )
+
+        if erros > 0 or inseridos != len(canonical):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "partial",
+                    "error": f"Importação parcial: {inseridos} de {len(canonical)} registros confirmados. Não reenvie o arquivo sem revisar os registros já gravados.",
+                    "module": tipo_final,
+                    "inseridos": inseridos,
+                    "novos_confirmados": novos_confirmados,
+                    "ja_existiam": ja_existiam,
+                    "erros": erros,
+                    "total_validado": len(canonical),
+                    "persistence_status": persistence_status,
+                    "avisos_normalizacao": normalization_warnings,
+                    "erros_validacao": validation_errors + persistence_errors,
+                    "trace_id": trace_id,
+                },
+                status_code=207,
+            )
 
         # RESONÂNCIA: NORMALIZAÇÃO
         TraceResonance.emit(
             trace_id=trace_id,
             stage="NORMALIZACAO",
-            status="RESONANDO" if canonical else "FALHA_CONVERSAO",
+            status="RESONANDO",
             count=len(canonical),
             data=canonical,
         )
 
         # RESONÂNCIA: CANONICAL MODEL
-        canonical_check = kernel.center.read("canonical_model") or []
         TraceResonance.emit(
             trace_id=trace_id,
             stage="CANONICAL_MODEL",
-            status="RESONANDO" if canonical_check else "FALHA_CONVERSAO",
-            count=len(canonical_check),
-            data=canonical_check,
+            status="RESONANDO",
+            count=len(canonical),
+            data=canonical,
         )
 
-        # RESONÂNCIA: PERSISTÊNCIA RESULTADO (baseado nos fatos do Ω)
+        # RESONÂNCIA: PERSISTÊNCIA RESULTADO
         TraceResonance.emit(
             trace_id=trace_id,
             stage="PERSISTENCIA_RESULTADO",
-            status="PERSISTENCIA_OK" if inseridos > 0 else "PERSISTENCIA_NAO_CONFIRMADA",
+            status="PERSISTENCIA_OK",
             count=inseridos,
-            extra={
-                "erros": erros,
-                "total_enviado": len(canonical_check),
-            },
+            extra={"erros": erros, "total_enviado": len(canonical)},
         )
 
-        # ⚡ CORREÇÃO: elapsed movido para ANTES do relatorio
         elapsed = round(time.time() - start_time, 2)
+        validation_score = float(kernel.center.read("validation.score", 0.0) or 0.0)
+        validation_percent = round(max(0.0, min(1.0, validation_score)) * 100, 2)
+        persisted_percent = round((inseridos / len(canonical)) * 100, 2) if canonical else 0
+
+        datas = sorted(
+            str(row.get("data_lancamento"))
+            for row in canonical
+            if row.get("data_lancamento")
+        )
+
+        analise_operacional = None
+        financeiro_analytics = None
+
+        if tipo_final == "financeiro":
+            financeiro_analytics = analisar_financeiro(canonical)
+            analise_operacional = financeiro_analytics["payload"]
+            total_receitas_decimal = financeiro_analytics["total_receitas_decimal"]
+            total_despesas_decimal = financeiro_analytics["total_despesas_decimal"]
+            resultado_decimal = financeiro_analytics["resultado_decimal"]
+            margem_decimal = financeiro_analytics["margem_decimal"]
+            total_receitas = float(total_receitas_decimal)
+            total_despesas = float(total_despesas_decimal)
+            resultado_financeiro = float(resultado_decimal)
+            roi = financeiro_analytics["roi"]
+            categorias = financeiro_analytics["categorias"]
+            despesas_por_categoria = financeiro_analytics["despesas_por_categoria"]
+            receitas_por_categoria = financeiro_analytics["receitas_por_categoria"]
+        elif tipo_final == "rebanho":
+            analise_operacional = analisar_rebanho(canonical)
+            total_receitas_decimal = Decimal("0.00")
+            total_despesas_decimal = Decimal("0.00")
+            resultado_decimal = Decimal("0.00")
+            margem_decimal = None
+            total_receitas = 0.0
+            total_despesas = 0.0
+            resultado_financeiro = 0.0
+            roi = None
+            categorias = {}
+            despesas_por_categoria = {}
+            receitas_por_categoria = {}
+        else:
+            total_receitas_decimal = Decimal("0.00")
+            total_despesas_decimal = Decimal("0.00")
+            resultado_decimal = Decimal("0.00")
+            margem_decimal = None
+            total_receitas = 0.0
+            total_despesas = 0.0
+            resultado_financeiro = 0.0
+            roi = None
+            categorias = {}
+            despesas_por_categoria = {}
+            receitas_por_categoria = {}
+
+        centro_custo = "Não identificado"
+        fonte_receita = "Não identificada"
+        if tipo_final == "financeiro":
+            if despesas_por_categoria:
+                centro_custo = max(despesas_por_categoria, key=despesas_por_categoria.get)
+            if receitas_por_categoria:
+                fonte_receita = max(receitas_por_categoria, key=receitas_por_categoria.get)
+
+        qualidade_extracao = (
+            round(min(100.0, (len(canonical) / quantidade_extraida) * 100), 2)
+            if quantidade_extraida > 0 else None
+        )
+        cobertura_categoria = (
+            round(sum(1 for row in canonical if str(row.get("categoria") or "").strip()) / len(canonical) * 100, 2)
+            if canonical and tipo_final == "financeiro" else None
+        )
+
+        if tipo_final == "financeiro":
+            if resultado_financeiro < 0:
+                risco = "Resultado negativo nos registros importados"
+                recomendacao = "Revisar despesas e confirmar a classificação dos lançamentos antes de tomar decisões."
+            elif margem_decimal is not None and margem_decimal < Decimal("10.00"):
+                risco = "Margem inferior a 10% nos registros importados"
+                recomendacao = "Revisar a composição de receitas e custos; o cálculo considera somente os registros deste arquivo."
+            else:
+                risco = "Resultado positivo nos registros importados"
+                recomendacao = "Conferir a conciliação com extratos e documentos de origem antes de usar os indicadores."
+        else:
+            risco = "Não avaliado para este módulo"
+            recomendacao = "Revise os registros importados no dashboard do módulo."
+
+        modulo_destino = {
+            "financeiro": "financeiro",
+            "rebanho": "rebanho",
+            "pastagem": "pastagem",
+            "engorda": "engorda",
+        }.get(tipo_final, "desconhecido")
 
         relatorio = {
-            "mensagem": f"✅ Dados de {tipo_final} importados com sucesso!",
+            "ok": True,
+            "status": "completed",
+            "mensagem": f"✅ {inseridos} registros de {tipo_final} persistidos e confirmados.",
             "arquivo": file.filename,
             "formato": info["formato"].upper(),
             "tamanho": f"{tamanho} bytes",
-            "planilhas_encontradas": 1,
+            "planilhas_encontradas": 1 if info["formato"] == "excel" else 0,
             "lancamentos_estimados": len(canonical),
-            "periodo_inicio": "—",
-            "periodo_fim": "—",
-            "documento_tipo": "Planilha",
-            "confianca_documento": 95,
-            "indice_implantacao": 85,
-            "confiabilidade": 90,
-            "qualidade_documento": 88,
-            "cobertura_financeira": 80,
+            "periodo_inicio": datas[0] if datas else "Não informado",
+            "periodo_fim": datas[-1] if datas else "Não informado",
+            "documento_tipo": f"Dados de {tipo_final}",
+            "modulo_importado": tipo_final,
+            "confianca_documento": validation_percent,
+            "indice_implantacao": persisted_percent,
+            "confiabilidade": validation_percent,
+            "qualidade_documento": qualidade_extracao if qualidade_extracao is not None else 0,
+            "cobertura_financeira": cobertura_categoria if cobertura_categoria is not None else 0,
             "tempo_processamento": f"{elapsed}s",
-            "receitas": sum(1 for r in canonical if r.get("tipo") == "receita") if tipo_final == "financeiro" else 0,
-            "despesas": sum(1 for r in canonical if r.get("tipo") == "despesa") if tipo_final == "financeiro" else 0,
-            "categorias": len(set(r.get("categoria", "") for r in canonical)),
-            "duplicidades": 0,
-            "inconsistencia": erros,
+            "receitas": sum(1 for row in canonical if row.get("tipo") == "receita") if tipo_final == "financeiro" else 0,
+            "despesas": sum(1 for row in canonical if row.get("tipo") == "despesa") if tipo_final == "financeiro" else 0,
+            "categorias": len(categorias),
+            "duplicidades": None,
+            "duplicidades_verificadas": False,
+            "inconsistencia": len(normalization_warnings) + len(validation_errors),
+            "avisos_normalizacao": normalization_warnings,
+            "erros_validacao": validation_errors,
             "confianca_ia": 0,
             "auditoria": {
-                "receita_total": sum(r.get("valor", 0) for r in canonical if r.get("tipo") == "receita") if tipo_final == "financeiro" else 0,
-                "despesa_total": sum(r.get("valor", 0) for r in canonical if r.get("tipo") == "despesa") if tipo_final == "financeiro" else 0,
-                "lucro": 0,
-                "roi": 0,
+                "receita_total": round(total_receitas, 2),
+                "despesa_total": round(total_despesas, 2),
+                "lucro": round(resultado_financeiro, 2),
+                "roi": roi,
+                "margem": numero_json(margem_decimal),
+                "resultado_sobre_despesas_percentual": roi,
             },
-            "risco": "Baixo",
-            "oportunidade": "Aumentar margem",
-            "centro_custo": "Alimentação",
-            "fonte_receita": "Venda de bovinos",
-            "recomendacao": "Otimizar custos operacionais.",
+            "analise_operacional": analise_operacional,
+            "risco": risco,
+            "oportunidade": "Não calculada por este importador",
+            "centro_custo": centro_custo,
+            "fonte_receita": fonte_receita,
+            "recomendacao": recomendacao,
             "modulos": {
                 "financeiro": tipo_final == "financeiro",
-                "dashboard": True,
-                "views": True,
+                "dashboard": tipo_final == "financeiro",
+                "views": tipo_final == "financeiro",
                 "motor_pi": True,
-                "linha_tempo": True,
-                "planilha_operacional": True,
-                "especialistas": True
+                "linha_tempo": False,
+                "planilha_operacional": False,
+                "especialistas": False,
             },
-            "especialistas": ["CFO Inteligente", "Veterinário Digital"],
-            "proximas_acoes": ["Abrir Dashboard Financeiro", "Ver recomendações do CFO"],
+            "especialistas": [],
+            "proximas_acoes": [
+                {
+                    "financeiro": "Abrir Dashboard Financeiro",
+                    "rebanho": "Abrir Dashboard Rebanho",
+                    "pastagem": "Abrir Dashboard Pastagem",
+                    "engorda": "Abrir Dashboard Engorda",
+                }.get(tipo_final, "Revisar registros importados")
+            ],
             "ia_usada": False,
             "inseridos": inseridos,
+            "novos_confirmados": novos_confirmados,
+            "ja_existiam": ja_existiam,
+            "idempotencia_verificada": True,
             "erros": erros,
+            "erros_validacao": validation_errors + persistence_errors,
+            "persistence_status": persistence_status,
             "projection": proj,
-            # === RESONÂNCIA: mapa transversal temporário ===
             "trace_id": trace_id,
             "ressonancia": {
                 "upload": 1,
                 "extracao": quantidade_extraida,
                 "normalizacao": len(canonical),
-                "canonical_model": len(canonical_check),
+                "canonical_model": len(canonical),
                 "persistencia_real": inseridos,
                 "erros": erros,
             },
