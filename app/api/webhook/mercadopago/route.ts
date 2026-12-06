@@ -315,7 +315,7 @@ export async function POST(req: NextRequest) {
       const { data: upgrade, error: upgradeLookupError } = await supabase
         .from("historico_assinaturas")
         .select(
-          "id,user_id,assinatura_id,plano_antigo,plano_novo,periodo,status,external_reference,quote_expires_at,valor_orcado,credito_utilizado,valor_destino_proporcional"
+          "id,user_id,assinatura_id,plano_antigo,plano_novo,periodo,status,external_reference,quote_expires_at,valor_orcado,credito_utilizado,valor_destino_proporcional,cobertura_payment_id,desconto_percentual"
         )
         .eq("id", upgradeId)
         .maybeSingle();
@@ -344,7 +344,11 @@ export async function POST(req: NextRequest) {
         String(metadata.plano_origem ?? "") !== upgrade.plano_antigo ||
         String(metadata.plano_destino ?? "") !== upgrade.plano_novo ||
         String(metadata.periodo ?? "") !== upgrade.periodo ||
-        String(metadata.payment_id_origem ?? "") === ""
+        String(metadata.payment_id_origem ?? "") !== upgrade.cobertura_payment_id ||
+        Number(metadata.credito_centavos) !== Math.round(Number(upgrade.credito_utilizado) * 100) ||
+        Number(metadata.valor_destino_proporcional_centavos) !== Math.round(Number(upgrade.valor_destino_proporcional) * 100) ||
+        Number(metadata.valor_cobrado_centavos) !== Math.round(Number(upgrade.valor_orcado) * 100) ||
+        Number(metadata.desconto_percentual ?? 0) !== Number(upgrade.desconto_percentual ?? 0)
       ) {
         return NextResponse.json(
           { ok: false, error: "upgrade_payment_metadata_mismatch" },
