@@ -371,7 +371,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
           <div>
             <h2 className="text-lg font-black text-[#173222]">Comissões RTV</h2>
             <p className="mt-1 text-sm text-[#557564]">
-              Livro-razão das comissões originadas por pagamentos confirmados no Mercado Pago. O percentual é o registrado para cada pagamento.
+              Livro-razão das comissões originadas por pagamentos confirmados no Mercado Pago. O percentual é o registrado para cada pagamento. A lista mostra os 200 registros mais recentes; os totais consideram o histórico completo.
             </p>
           </div>
           {resumoComissoes && (
