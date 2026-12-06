@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getModulesForPlan } from "@/app/lib/planos";
 
 const pecuariaTheme = {
@@ -41,6 +41,8 @@ export default function Sidebar({
   const [isRtv, setIsRtv] = useState(initialIsRtv);
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileTriggerRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     async function fetchPlano() {
@@ -118,6 +120,58 @@ export default function Sidebar({
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const focusableSelector = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    const focusFirstItem = () => {
+      mobileMenuRef.current?.querySelector<HTMLElement>(focusableSelector)?.focus();
+    };
+
+    focusFirstItem();
+
+    function handleMenuKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMobileOpen(false);
+        mobileTriggerRef.current?.focus();
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+
+      const items = Array.from(
+        mobileMenuRef.current?.querySelectorAll<HTMLElement>(focusableSelector) ?? []
+      ).filter((item) => item.offsetParent !== null);
+
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+
+      const first = items[0];
+      const last = items[items.length - 1];
+
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleMenuKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleMenuKeyDown);
+      mobileTriggerRef.current?.focus();
+    };
+  }, [mobileOpen]);
   const allowedModules = loading ? [] : getModulesForPlan(plano);
 
   const filteredItems = isRtv && !isAdmin
@@ -142,6 +196,7 @@ export default function Sidebar({
             </p>
           </div>
           <button
+            ref={mobileTriggerRef}
             type="button"
             aria-label={mobileOpen ? (lang === "es" ? "Cerrar menú" : "Fechar menu") : (lang === "es" ? "Abrir menu" : "Abrir menu")}
             aria-expanded={mobileOpen}
@@ -162,7 +217,11 @@ export default function Sidebar({
               className="fixed inset-0 z-40 cursor-default bg-black/60 lg:hidden"
             />
             <div
+              ref={mobileMenuRef}
               id="pecuariatech-mobile-menu"
+              role="dialog"
+              aria-modal="true"
+              aria-label={lang === "es" ? "Menú de navegación" : "Menu de navegação"}
               className="absolute inset-x-0 top-full z-50 max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-[#355845] bg-[#0F2A1A] px-3 pb-5 pt-3 shadow-2xl"
             >
               <div className="mb-3 rounded-xl border border-[#355845] bg-[#173126] px-4 py-3">
