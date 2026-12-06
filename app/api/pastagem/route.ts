@@ -4,10 +4,13 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -41,18 +44,32 @@ export async function GET(req: NextRequest) {
         }
       );
     }
+    if (authorization.actor !== "admin_master") {
+      const benefit = await requireBenefitSSR("pastagem", req);
+
+      if (!benefit.allowed) {
+        return respond(null, benefit.reason, benefit.httpStatus);
+      }
+    }
     const { searchParams } = new URL(req.url);
     const requestedUserId = searchParams.get("user_id");
-    const supabase = getSupabase();
-    let query = supabase.from("vw_pastagem").select("*");
+    const targetUserId =
+      authorization.actor === "admin_master"
+        ? String(requestedUserId ?? "").trim()
+        : authorization.userId;
 
-    if (authorization.actor === "admin_master") {
-      if (requestedUserId) {
-        query = query.eq("user_id", requestedUserId);
-      }
-    } else {
-      query = query.eq("user_id", authorization.userId);
+    if (
+      authorization.actor === "admin_master" &&
+      (!targetUserId || !UUID_RE.test(targetUserId))
+    ) {
+      return respond(null, "Selecione um cliente válido para consultar as pastagens", 400);
     }
+
+    const supabase = getSupabase();
+    const query = supabase
+      .from("vw_pastagem")
+      .select("*")
+      .eq("user_id", targetUserId);
     const { data, error } = await query;
     if (error) {
       console.error("[Pastagem GET] Erro:", error);
@@ -79,6 +96,13 @@ export async function POST(req: NextRequest) {
         }
       );
     }
+    if (authorization.actor !== "admin_master") {
+      const benefit = await requireBenefitSSR("pastagem", req);
+
+      if (!benefit.allowed) {
+        return respond(null, benefit.reason, benefit.httpStatus);
+      }
+    }
 const body = await req.json();
     const {
       user_id,
@@ -98,14 +122,18 @@ const body = await req.json();
       capacidade_suporte,    // UA/ha
     } = body;
 
-    if (!user_id || !nome || !area) {
-      return respond(null, "Campos obrigatorios: user_id, nome, area", 400);
+    if (!nome || !area) {
+      return respond(null, "Campos obrigatorios: nome, area", 400);
     }
 
     const targetUserId =
       authorization.actor === "admin_master"
-        ? user_id
+        ? String(user_id ?? "").trim()
         : authorization.userId;
+
+    if (!UUID_RE.test(targetUserId)) {
+      return respond(null, "Selecione um cliente válido para cadastrar a pastagem", 400);
+    }
 
     const supabase = getSupabase();
 
@@ -165,13 +193,28 @@ export async function PUT(req: NextRequest) {
         }
       );
     }
-const body = await req.json();
-    const { id, ...updates } = body;
-    if (!id) return respond(null, "ID do piquete e obrigatorio", 400);
-
     if (authorization.actor !== "admin_master") {
-      delete updates.user_id;
+      const benefit = await requireBenefitSSR("pastagem", req);
+
+      if (!benefit.allowed) {
+        return respond(null, benefit.reason, benefit.httpStatus);
+      }
     }
+const body = await req.json();
+    const { id, user_id: requestedUserId, ...updates } = body;
+    if (!id) return respond(null, "ID do registro e obrigatorio", 400);
+
+    const targetUserId =
+      authorization.actor === "admin_master"
+        ? String(requestedUserId ?? "").trim()
+        : authorization.userId;
+
+    if (!UUID_RE.test(targetUserId)) {
+      return respond(null, "Selecione um cliente válido para atualizar a pastagem", 400);
+    }
+
+    // A titularidade nunca pode ser alterada por este endpoint.
+    delete updates.user_id;
 
     const supabase = getSupabase();
     const updatePayload = {
@@ -185,14 +228,11 @@ const body = await req.json();
       capacidade_suporte: updates.capacidade_suporte ? parseFloat(updates.capacidade_suporte) : null,
     };
 
-    let updateQuery = supabase
+    const updateQuery = supabase
       .from("pastagem")
       .update(updatePayload)
-      .eq("id", id);
-
-    if (authorization.actor !== "admin_master") {
-      updateQuery = updateQuery.eq("user_id", authorization.userId);
-    }
+      .eq("id", id)
+      .eq("user_id", targetUserId);
 
     const { data, error } = await updateQuery.select().single();
     if (error) {
@@ -220,18 +260,33 @@ export async function DELETE(req: NextRequest) {
         }
       );
     }
+    if (authorization.actor !== "admin_master") {
+      const benefit = await requireBenefitSSR("pastagem", req);
+
+      if (!benefit.allowed) {
+        return respond(null, benefit.reason, benefit.httpStatus);
+      }
+    }
 const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
-    if (!id) return respond(null, "ID do piquete e obrigatorio", 400);
+    if (!id) return respond(null, "ID do registro e obrigatorio", 400);
+
+    const requestedUserId = searchParams.get("user_id");
+    const targetUserId =
+      authorization.actor === "admin_master"
+        ? String(requestedUserId ?? "").trim()
+        : authorization.userId;
+
+    if (!UUID_RE.test(targetUserId)) {
+      return respond(null, "Selecione um cliente válido para remover a pastagem", 400);
+    }
+
     const supabase = getSupabase();
-    let deleteQuery = supabase
+    const deleteQuery = supabase
       .from("pastagem")
       .delete()
-      .eq("id", id);
-
-    if (authorization.actor !== "admin_master") {
-      deleteQuery = deleteQuery.eq("user_id", authorization.userId);
-    }
+      .eq("id", id)
+      .eq("user_id", targetUserId);
 
     const { error } = await deleteQuery;
     if (error) {

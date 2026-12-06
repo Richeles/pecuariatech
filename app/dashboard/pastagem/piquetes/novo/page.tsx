@@ -40,13 +40,20 @@ export default function NovoPiquete() {
   const [loadingPastagens, setLoadingPastagens] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [targetUserId, setTargetUserId] = useState("");
 
   useEffect(() => {
     let active = true;
+    const selectedUserId =
+      new URLSearchParams(window.location.search).get("user_id") ?? "";
+    setTargetUserId(selectedUserId);
+    const tenantQuery = selectedUserId
+      ? `?user_id=${encodeURIComponent(selectedUserId)}`
+      : "";
 
     async function loadPastagens() {
       try {
-        const res = await fetch("/api/pastagem/piquetes", {
+        const res = await fetch(`/api/pastagem/piquetes${tenantQuery}`, {
           cache: "no-store",
           credentials: "include",
         });
@@ -112,6 +119,7 @@ export default function NovoPiquete() {
       }
 
       const payload = {
+        ...(targetUserId ? { user_id: targetUserId } : {}),
         pastagem_id: form.pastagem_id,
         numero: Number(form.numero),
         nome: form.nome.trim(),
@@ -138,7 +146,11 @@ export default function NovoPiquete() {
         throw new Error(json?.error || "Não foi possível cadastrar o piquete.");
       }
 
-      router.push("/dashboard/pastagem");
+      router.push(
+        targetUserId
+          ? `/dashboard/pastagem?user_id=${encodeURIComponent(targetUserId)}`
+          : "/dashboard/pastagem"
+      );
       router.refresh();
     } catch (err) {
       setError(
