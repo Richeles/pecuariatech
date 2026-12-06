@@ -47,8 +47,21 @@ type TenantFinanceMetric = {
   totalReceitas: number | null;
   totalDespesas: number | null;
   resultado: number | null;
+  volumeMovimentado: number | null;
   quantidadeReceitas: number | null;
   quantidadeDespesas: number | null;
+  totalMovimentacoes: number | null;
+  complete: boolean;
+  issue?: string;
+  note: string;
+};
+
+type ProducerAccountsMetric = {
+  source: "public.animais";
+  status: SourceStatus;
+  accountsWithHerd: number | null;
+  animals: number | null;
+  analyzedAnimals: number;
   complete: boolean;
   issue?: string;
   note: string;
@@ -94,6 +107,7 @@ export type NuraOperationalSnapshot =
       pagamentosGateway: GatewayMetric;
       precosConfigurados: PricingMetric;
       financeiroTitulares: TenantFinanceMetric;
+      produtores: ProducerAccountsMetric;
       rtv: {
         colaboradoresAtivos: CountMetric;
         carteira: CountMetric;
@@ -252,11 +266,62 @@ async function readGatewayEvents(db: any): Promise<GatewayMetric> {
   }
 }
 
+async function readProducerAccounts(db: any): Promise<ProducerAccountsMetric> {
+  try {
+    const { data, error, count } = await db
+      .from("animais")
+      .select("user_id", { count: "exact" })
+      .not("user_id", "is", null)
+      .limit(5000);
+
+    if (error) {
+      console.error("[NURA_DIRETORIA][PRODUTORES]", error.code ?? "query_failed");
+      return {
+        source: "public.animais",
+        status: "unavailable",
+        accountsWithHerd: null,
+        animals: null,
+        analyzedAnimals: 0,
+        complete: false,
+        issue: "producer_accounts_query_failed",
+        note: "Não foi possível contar titulares com rebanho cadastrado.",
+      };
+    }
+
+    const rows = (data ?? []) as Array<{ user_id?: string | null }>;
+    const complete = typeof count === "number" && count === rows.length;
+    const distinctAccounts = new Set(
+      rows.map((row) => row.user_id).filter((value): value is string => Boolean(value))
+    );
+
+    return {
+      source: "public.animais",
+      status: !complete ? "partial" : rows.length === 0 ? "empty" : "available",
+      accountsWithHerd: complete ? distinctAccounts.size : null,
+      animals: complete ? rows.length : null,
+      analyzedAnimals: rows.length,
+      complete,
+      note: "Conta distinta com ao menos um animal cadastrado. É um indicador operacional de titulares com rebanho, não uma classificação cadastral de todos os pecuaristas.",
+    };
+  } catch {
+    return {
+      source: "public.animais",
+      status: "unavailable",
+      accountsWithHerd: null,
+      animals: null,
+      analyzedAnimals: 0,
+      complete: false,
+      issue: "producer_accounts_runtime_error",
+      note: "Falha de execução ao contar titulares com rebanho.",
+    };
+  }
+}
+
 async function readTenantFinance(db: any): Promise<TenantFinanceMetric> {
   try {
     const { data, error, count } = await db
       .from("vw_financeiro_resumo")
-      .select("user_id, total_receitas, total_despesas, lucro, qtde_receitas, qtde_despesas", { count: "exact" })
+      .select("user_id, total_receitas, total_despesas, lucro, receita_bruta, custo_operacional, lucro_liquido, qtde_receitas, qtde_despesas", { count: "exact" })
       .limit(500);
 
     if (error) {
@@ -264,7 +329,7 @@ async function readTenantFinance(db: any): Promise<TenantFinanceMetric> {
       return {
         source: "public.vw_financeiro_resumo", status: "unavailable", holders: null,
         totalReceitas: null, totalDespesas: null, resultado: null,
-        quantidadeReceitas: null, quantidadeDespesas: null, complete: false,
+        quantidadeReceitas: null, quantidadeDespesas: null, totalMovimentacoes: null, volumeMovimentado: null, complete: false,
         issue: "tenant_finance_query_failed",
         note: "Visão financeira dos titulares indisponível.",
       };
@@ -288,14 +353,22 @@ async function readTenantFinance(db: any): Promise<TenantFinanceMetric> {
       resultado: complete ? sum("lucro") : null,
       quantidadeReceitas: complete ? sum("qtde_receitas") : null,
       quantidadeDespesas: complete ? sum("qtde_despesas") : null,
+      totalMovimentacoes:
+        complete && sum("qtde_receitas") !== null && sum("qtde_despesas") !== null
+          ? (sum("qtde_receitas") ?? 0) + (sum("qtde_despesas") ?? 0)
+          : null,
+      volumeMovimentado:
+        complete && sum("total_receitas") !== null && sum("total_despesas") !== null
+          ? (sum("total_receitas") ?? 0) + (sum("total_despesas") ?? 0)
+          : null,
       complete,
-      note: "Dados financeiros agregados dos titulares/propriedades clientes. Não representam faturamento, caixa ou resultado contábil da PecuariaTech.",
+      note: "Agregação financeira das contas/titulares com registros. Volume movimentado soma receitas e despesas registradas; resultado é receita menos despesa classificada. Não representa faturamento, caixa ou lucro contábil da PecuariaTech.",
     };
   } catch {
     return {
       source: "public.vw_financeiro_resumo", status: "unavailable", holders: null,
       totalReceitas: null, totalDespesas: null, resultado: null,
-      quantidadeReceitas: null, quantidadeDespesas: null, complete: false,
+      quantidadeReceitas: null, quantidadeDespesas: null, totalMovimentacoes: null, volumeMovimentado: null, complete: false,
       issue: "tenant_finance_runtime_error",
       note: "Falha de execução ao consultar a visão financeira dos titulares.",
     };
@@ -407,9 +480,16 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       financeiroTitulares: {
         source: "public.vw_financeiro_resumo", status: "unavailable", holders: null,
         totalReceitas: null, totalDespesas: null, resultado: null,
-        quantidadeReceitas: null, quantidadeDespesas: null, complete: false,
+        quantidadeReceitas: null, quantidadeDespesas: null, totalMovimentacoes: null,
+        volumeMovimentado: null, complete: false,
         issue: "supabase_server_config_missing",
         note: "Visão financeira dos titulares indisponível.",
+      },
+      produtores: {
+        source: "public.animais", status: "unavailable", accountsWithHerd: null,
+        animals: null, analyzedAnimals: 0, complete: false,
+        issue: "supabase_server_config_missing",
+        note: "Base de titulares com rebanho indisponível.",
       },
       rtv: {
         colaboradoresAtivos: unavailable("public.rtv_colaboradores"),
@@ -447,6 +527,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       assinaturas,
       pagamentosGateway,
       financeiroTitulares,
+      produtores,
       precosConfigurados,
       perfis,
       moduleResults,
@@ -458,6 +539,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       readSubscriptions(db),
       readGatewayEvents(db),
       readTenantFinance(db),
+      readProducerAccounts(db),
       readConfiguredPrices(db),
       countRows(db, "profiles"),
       Promise.all(moduleSources.map(async ([key, table]) => [key, await countRows(db, table)] as const)),
@@ -500,6 +582,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       pagamentosGateway,
       precosConfigurados,
       financeiroTitulares,
+      produtores,
       rtv: { colaboradoresAtivos, carteira, atribuicoes, comissoes },
       telemetria: {
         status: "not_connected",
