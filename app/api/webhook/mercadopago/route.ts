@@ -382,6 +382,23 @@ export async function POST(req: NextRequest) {
         throw new Error("upgrade_source_payment_no_longer_eligible");
       }
 
+      const { data: sourceLedger, error: sourceLedgerError } = await supabase
+        .from("financeiro_logs")
+        .select("user_id,valor,validado,evento")
+        .eq("payment_id", upgrade.cobertura_payment_id)
+        .maybeSingle();
+
+      if (
+        sourceLedgerError ||
+        !sourceLedger ||
+        sourceLedger.user_id !== upgrade.user_id ||
+        sourceLedger.validado !== true ||
+        String(sourceLedger.evento).toLowerCase() !== "approved" ||
+        !isValidValue(Number(sourceLedger.valor), Number(sourcePayment.transaction_amount))
+      ) {
+        throw new Error("upgrade_source_payment_ledger_mismatch");
+      }
+
       const sourceRefundsResponse = await fetch(
         `https://api.mercadopago.com/v1/payments/${encodeURIComponent(upgrade.cobertura_payment_id)}/refunds`,
         {
