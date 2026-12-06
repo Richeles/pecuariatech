@@ -11,7 +11,7 @@ from typing import Any, Optional
 import httpx
 
 NOTION_API_BASE = "https://api.notion.com/v1"
-NOTION_API_VERSION = "2026-12-01"
+NOTION_API_VERSION = "2026-03-11"
 REQUEST_INTERVAL_SECONDS = 0.4
 MAX_PAGES_PER_SOURCE = 4
 MAX_BLOCKS_PER_SOURCE = 160
