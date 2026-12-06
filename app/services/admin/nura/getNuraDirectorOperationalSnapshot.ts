@@ -496,11 +496,15 @@ async function readAdminFinance(
   }
 }
 
-async function readTenantFinance(db: any): Promise<TenantFinanceMetric> {
+async function readTenantFinance(
+  db: any,
+  excludedAdminUserId: string
+): Promise<TenantFinanceMetric> {
   try {
     const { data, error, count } = await db
       .from("vw_financeiro_resumo")
       .select("user_id, total_receitas, total_despesas, lucro, receita_bruta, custo_operacional, lucro_liquido, qtde_receitas, qtde_despesas", { count: "exact" })
+      .neq("user_id", excludedAdminUserId)
       .limit(500);
 
     if (error) {
@@ -541,7 +545,7 @@ async function readTenantFinance(db: any): Promise<TenantFinanceMetric> {
           ? (sum("total_receitas") ?? 0) + (sum("total_despesas") ?? 0)
           : null,
       complete,
-      note: "Agregação financeira das contas/titulares com registros. Volume movimentado soma receitas e despesas registradas; resultado é receita menos despesa classificada. Não representa faturamento, caixa ou lucro contábil da PecuariaTech.",
+      note: "Agregação financeira de outros titulares, excluindo a identidade Admin Master. Volume movimentado soma receitas e despesas registradas; resultado é receita menos despesa classificada. Não representa faturamento, caixa ou lucro contábil da PecuariaTech.",
     };
   } catch {
     return {
@@ -733,7 +737,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
     ] = await Promise.all([
       readSubscriptions(db),
       readGatewayEvents(db),
-      readTenantFinance(db),
+      readTenantFinance(db, authorization.userId),
       readAdminFinance(db, authorization.userId),
       readProducerAccounts(db),
       readCheckoutLeads(db),
