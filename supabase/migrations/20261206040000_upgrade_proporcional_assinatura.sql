@@ -336,8 +336,10 @@ DECLARE
   v_periodo_dias integer;
   v_preco_periodo numeric(14,2);
   v_data_transicao date;
-  v_payment_id text;
   v_log_id uuid;
+  v_nivel_atual integer;
+  v_nivel_novo integer;
+  v_coberturas_ativas integer;
 BEGIN
   IF COALESCE(auth.role(), '') <> 'service_role' THEN
     RAISE EXCEPTION 'service_role_required' USING ERRCODE = '42501';
@@ -407,6 +409,36 @@ BEGIN
     RAISE EXCEPTION 'subscription_changed_after_upgrade_quote' USING ERRCODE = '23514';
   END IF;
 
+  SELECT p.nivel_ordem
+    INTO v_nivel_atual
+    FROM public.planos p
+   WHERE p.codigo = v_hist.plano_antigo
+     AND p.ativo = true;
+
+  SELECT p.nivel_ordem
+    INTO v_nivel_novo
+    FROM public.planos p
+   WHERE p.codigo = v_hist.plano_novo
+     AND p.ativo = true;
+
+  IF v_nivel_atual IS NULL OR v_nivel_novo IS NULL
+     OR v_nivel_novo <= v_nivel_atual THEN
+    RAISE EXCEPTION 'upgrade_target_not_higher' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT count(*)::integer
+    INTO v_coberturas_ativas
+    FROM public.financeiro_logs fl
+   WHERE fl.assinatura_id = v_hist.assinatura_id
+     AND fl.cobertura_ativa = true
+     AND fl.validado = true
+     AND lower(fl.evento) = 'approved'
+     AND fl.cobertura_fim >= v_hist.cobertura_inicio;
+
+  IF v_coberturas_ativas <> 1 THEN
+    RAISE EXCEPTION 'upgrade_requires_single_active_paid_cycle' USING ERRCODE = '22023';
+  END IF;
+
   IF v_hist.cobertura_inicio > v_hist.cobertura_fim
      OR v_hist.cobertura_dias IS NULL
      OR v_hist.ciclo_dias IS NULL
@@ -443,6 +475,10 @@ BEGIN
     RAISE EXCEPTION 'upgrade_days_invalid' USING ERRCODE = '22023';
   END IF;
 
+  IF v_hist.cobertura_dias IS DISTINCT FROM v_dias_restantes THEN
+    RAISE EXCEPTION 'upgrade_days_snapshot_mismatch' USING ERRCODE = '23514';
+  END IF;
+
   v_credito := round(
     v_cobertura.cobertura_valor * v_dias_restantes / v_cobertura.cobertura_dias,
     2
@@ -476,6 +512,8 @@ BEGIN
     2
   );
 
+  -- Crédito excedente não é convertido em saldo futuro.
+  v_credito := least(v_credito, v_destino);
   v_cobrado := greatest(0, v_destino - v_credito);
 
   IF round(COALESCE(v_hist.valor_orcado, 0), 2) <> v_cobrado THEN
