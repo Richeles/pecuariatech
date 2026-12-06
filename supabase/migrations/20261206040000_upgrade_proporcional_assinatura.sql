@@ -106,6 +106,54 @@ CREATE UNIQUE INDEX IF NOT EXISTS historico_assinaturas_pending_user_uidx
 CREATE INDEX IF NOT EXISTS financeiro_logs_assinatura_cobertura_idx
   ON public.financeiro_logs(assinatura_id, cobertura_ativa, cobertura_fim);
 
+-- Backfill conservador: só habilita upgrade legado quando existe exatamente
+-- um pagamento aprovado válido e o intervalo fecha exatamente com a assinatura.
+-- Históricos acumulados/ambíguos ficam sem cobertura_ativa e falham fechados.
+WITH pagamentos_unicos AS (
+  SELECT
+    s.id AS assinatura_id,
+    s.user_id,
+    s.plano,
+    s.data_inicio,
+    s.data_fim,
+    fl.id AS financeiro_log_id,
+    fl.valor,
+    fl.periodo,
+    count(*) OVER (PARTITION BY s.id) AS quantidade_pagamentos,
+    CASE fl.periodo
+      WHEN 'mensal' THEN (s.data_inicio + interval '1 month')::date - 1
+      WHEN 'trimestral' THEN (s.data_inicio + interval '3 months')::date - 1
+      WHEN 'anual' THEN (s.data_inicio + interval '12 months')::date - 1
+      ELSE NULL
+    END AS fim_calculado
+  FROM public.assinaturas s
+  JOIN public.financeiro_logs fl
+    ON fl.user_id = s.user_id
+   AND fl.plano = s.plano
+   AND fl.validado = true
+   AND lower(fl.evento) = 'approved'
+  WHERE s.status = 'ativo'
+    AND s.data_inicio <= (now() AT TIME ZONE 'America/Cuiaba')::date
+    AND s.data_fim >= (now() AT TIME ZONE 'America/Cuiaba')::date
+    AND fl.periodo IN ('mensal', 'trimestral', 'anual')
+)
+UPDATE public.financeiro_logs fl
+   SET assinatura_id = p.assinatura_id,
+       cobertura_inicio = p.data_inicio,
+       cobertura_fim = p.data_fim,
+       cobertura_dias = (p.data_fim - p.data_inicio) + 1,
+       ciclo_dias = (p.data_fim - p.data_inicio) + 1,
+       cobertura_valor = round(p.valor, 2),
+       plano_cobertura = p.plano,
+       cobertura_ativa = true,
+       operacao = 'assinatura',
+       credito_utilizado = 0
+  FROM pagamentos_unicos p
+ WHERE fl.id = p.financeiro_log_id
+   AND p.quantidade_pagamentos = 1
+   AND p.fim_calculado = p.data_fim
+   AND p.valor > 0;
+
 CREATE OR REPLACE FUNCTION public.processar_pagamento_mercadopago(
   p_payment_id text,
   p_user_id uuid,
