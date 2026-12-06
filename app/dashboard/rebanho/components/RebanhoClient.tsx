@@ -187,11 +187,17 @@ export default function RebanhoClient() {
     return { total: filtered.length, semLocalizacao, semPeso, machos, femeas, racasTop };
   }, [filtered]);
 
-  const scoreBiologico = data?.score_pi ?? runtimeAI?.diagnostico?.score_biologico ?? 0;
+  const scoreBiologico = data?.score_pi ?? runtimeAI?.diagnostico?.score_biologico ?? "—";
   const risco = data?.risco_estrutural?.toUpperCase() ?? runtimeAI?.diagnostico?.risco ?? "INDISPONÍVEL";
-  const compliance = data?.capital_score ?? runtimeAI?.diagnostico?.compliance ?? 0;
-  const gmd = data?.gmd ?? 0;
+  const compliance = data?.capital_score ?? runtimeAI?.diagnostico?.compliance ?? "—";
+  const gmd = data?.gmd ?? null;
   const quantidade = (data as any)?.quantidade ?? resumo.total;
+  const runtimeStatusLabel =
+    runtimeAI?.runtime_online === true
+      ? "ONLINE"
+      : runtimeAI?.runtime_online === false
+        ? runtimeAI.runtime_status?.toUpperCase() || "OFFLINE"
+        : "INDISPONÍVEL";
 
   if (loading || dtoLoading) {
     return (
@@ -248,8 +254,15 @@ export default function RebanhoClient() {
               </div>
               <div className="rounded-2xl border border-[#34D399]/20 bg-[#0F2A1A]/60 p-4 text-center">
                 <div className="text-xs text-[#A7F3D0]/50">STATUS</div>
-                <div className="inline-flex rounded-full bg-emerald-500/20 px-4 py-1.5 text-sm font-black text-emerald-100">
-                  ONLINE
+                <div
+                  className={`inline-flex rounded-full px-4 py-1.5 text-sm font-black ${
+                    runtimeAI?.runtime_online === true
+                      ? "bg-emerald-500/20 text-emerald-100"
+                      : "bg-amber-500/15 text-amber-200"
+                  }`}
+                  role="status"
+                >
+                  {runtimeStatusLabel}
                 </div>
               </div>
             </div>
