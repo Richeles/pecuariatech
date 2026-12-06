@@ -178,6 +178,27 @@ export async function POST(req: NextRequest) {
         return jsonError("source_payment_not_eligible_for_upgrade_credit", 409);
       }
 
+      const { data: sourceLedger, error: sourceLedgerError } = await service
+        .from("financeiro_logs")
+        .select("user_id,valor,validado,evento")
+        .eq("payment_id", intent.cobertura_payment_id)
+        .maybeSingle();
+
+      if (
+        sourceLedgerError ||
+        !sourceLedger ||
+        sourceLedger.user_id !== userId ||
+        sourceLedger.validado !== true ||
+        String(sourceLedger.evento).toLowerCase() !== "approved" ||
+        cents(sourceLedger.valor) !== cents(originalPayment.transaction_amount)
+      ) {
+        return jsonError(
+          "source_payment_ledger_mismatch",
+          409,
+          "O pagamento original não confere com o livro financeiro. A evolução foi bloqueada."
+        );
+      }
+
       const refundsResponse = await fetch(
         `https://api.mercadopago.com/v1/payments/${encodeURIComponent(intent.cobertura_payment_id)}/refunds`,
         {
