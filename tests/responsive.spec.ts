@@ -26,6 +26,13 @@ async function createViewportPage(
   };
 }
 
+async function expectDeviceViewportMeta(
+  page: import("@playwright/test").Page,
+) {
+  const viewport = await page.locator('meta[name="viewport"]').getAttribute("content");
+  expect(viewport ?? "").toContain("width=device-width");
+}
+
 async function expectNoHorizontalOverflow(
   page: import("@playwright/test").Page,
 ) {
@@ -60,6 +67,7 @@ for (const viewport of viewports) {
         await expect(page.getByText(plan, { exact: true }).first()).toBeVisible();
       }
 
+      await expectDeviceViewportMeta(page);
       await expectNoHorizontalOverflow(page);
     } finally {
       await context.close();
@@ -116,6 +124,7 @@ test("jornadas autenticadas do dashboard responsivas — Admin Master", async ({
         ).toBeLessThan(400);
 
         await expect(page.locator("body")).toBeVisible();
+        await expectDeviceViewportMeta(page);
         await expectNoHorizontalOverflow(page);
         expect(
           pageErrors,
