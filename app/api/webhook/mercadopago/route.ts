@@ -296,10 +296,150 @@ export async function POST(req: NextRequest) {
     }
 
     // --------------------------------------------------------
-    // IDENTIDADE, PLANO E PERÍODO
+    // UPGRADE PROPORCIONAL — mesma rota e mesma assinatura HMAC.
+    // O checkout normal mantém o formato user_id|plano|periodo.
     // --------------------------------------------------------
 
     const externalReference = payment.external_reference ?? null;
+    if (externalReference?.startsWith("upgrade|")) {
+      const partesUpgrade = externalReference.split("|");
+      const upgradeId = partesUpgrade.length === 2 ? partesUpgrade[1] : "";
+
+      if (!/^[0-9a-f-]{36}$/i.test(upgradeId)) {
+        return NextResponse.json(
+          { ok: false, error: "invalid_upgrade_reference" },
+          { status: 400 }
+        );
+      }
+
+      const { data: upgrade, error: upgradeLookupError } = await supabase
+        .from("historico_assinaturas")
+        .select(
+          "id,user_id,assinatura_id,plano_antigo,plano_novo,periodo,status,external_reference,quote_expires_at,valor_orcado,credito_utilizado,valor_destino_proporcional"
+        )
+        .eq("id", upgradeId)
+        .maybeSingle();
+
+      if (upgradeLookupError || !upgrade) {
+        console.error("[MP_WEBHOOK][UPGRADE_LOOKUP]", upgradeLookupError?.code);
+        throw new Error("upgrade_intent_lookup_failed");
+      }
+
+      if (
+        upgrade.external_reference !== externalReference ||
+        !["pendente", "aprovada"].includes(String(upgrade.status))
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "upgrade_intent_not_valid" },
+          { status: 409 }
+        );
+      }
+
+      const metadata = (payment.metadata ?? {}) as Record<string, unknown>;
+      if (
+        String(metadata.tipo_operacao ?? "") !== "upgrade" ||
+        String(metadata.upgrade_id ?? "") !== upgrade.id ||
+        String(metadata.user_id ?? "") !== upgrade.user_id ||
+        String(metadata.assinatura_id ?? "") !== upgrade.assinatura_id ||
+        String(metadata.plano_origem ?? "") !== upgrade.plano_antigo ||
+        String(metadata.plano_destino ?? "") !== upgrade.plano_novo ||
+        String(metadata.periodo ?? "") !== upgrade.periodo ||
+        String(metadata.payment_id_origem ?? "") === ""
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "upgrade_payment_metadata_mismatch" },
+          { status: 400 }
+        );
+      }
+
+      const valorUpgrade = Number(payment.transaction_amount);
+      const moedaUpgrade = payment.currency_id ?? "";
+      if (
+        moedaUpgrade !== "BRL" ||
+        !Number.isFinite(valorUpgrade) ||
+        !isValidValue(Number(upgrade.valor_orcado), valorUpgrade)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "upgrade_payment_amount_mismatch" },
+          { status: 400 }
+        );
+      }
+
+      const dataAprovacaoUpgrade = new Date(
+        String(payment.date_approved ?? payment.date_created ?? "")
+      );
+      if (!Number.isFinite(dataAprovacaoUpgrade.getTime())) {
+        throw new Error("invalid_upgrade_approval_date");
+      }
+
+      const { data: upgradePersistido, error: upgradeRpcError } = await supabase.rpc(
+        "processar_upgrade_assinatura_mercadopago",
+        {
+          p_historico_id: upgrade.id,
+          p_payment_id: String(paymentId),
+          p_valor_pago: valorUpgrade,
+          p_external_reference: externalReference,
+          p_data_aprovacao: dataAprovacaoUpgrade.toISOString(),
+        }
+      );
+
+      if (upgradeRpcError) {
+        console.error("[MP_WEBHOOK][UPGRADE_RPC]", {
+          code: upgradeRpcError.code,
+          message: upgradeRpcError.message,
+        });
+        throw new Error(`upgrade_transaction_failed:${upgradeRpcError.code ?? "unknown"}`);
+      }
+
+      if (!upgradePersistido?.ok) {
+        throw new Error("upgrade_transaction_invalid_result");
+      }
+
+      // Mantém a comissão RTV ligada ao valor efetivamente recebido pela evolução.
+      // A RPC usa payment_id/chave_evento para tornar o retry idempotente.
+      const { data: rtvResultadoUpgrade, error: rtvUpgradeError } = await supabase.rpc(
+        "rtv_processar_pagamento_confirmado",
+        {
+          p_assinatura_id: upgrade.assinatura_id,
+          p_payment_id: String(paymentId),
+          p_valor_pago: valorUpgrade,
+          p_pago_em: dataAprovacaoUpgrade.toISOString(),
+        }
+      );
+
+      if (rtvUpgradeError || !rtvResultadoUpgrade?.processed) {
+        console.error("[MP_WEBHOOK][UPGRADE_RTV]", {
+          code: rtvUpgradeError?.code,
+          message: rtvUpgradeError?.message,
+        });
+        throw new Error("upgrade_rtv_processing_failed");
+      }
+
+      console.log("[MP_WEBHOOK] Upgrade proporcional processado.", {
+        paymentId: String(paymentId),
+        upgradeId,
+        userId: upgrade.user_id,
+        planoAnterior: upgrade.plano_antigo,
+        planoNovo: upgrade.plano_novo,
+        valorPago: valorUpgrade,
+        idempotente: upgradePersistido.idempotente === true,
+        commission_created: rtvResultadoUpgrade.commission_created === true,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        status: "upgrade_approved",
+        payment_id: String(paymentId),
+        upgrade_id: upgradeId,
+        plano: upgrade.plano_novo,
+        idempotente: upgradePersistido.idempotente === true,
+      });
+    }
+
+    // --------------------------------------------------------
+    // COMPRA/RENOVAÇÃO NORMAL — contrato atual preservado
+    // --------------------------------------------------------
+
     const referencia = parseExternalReference(externalReference);
 
     if (!referencia) {
