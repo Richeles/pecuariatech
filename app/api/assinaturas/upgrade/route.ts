@@ -415,7 +415,7 @@ export async function POST(req: NextRequest) {
     promoUrl.searchParams.set("ativo", "eq.true");
     promoUrl.searchParams.set("data_inicio", `lte.${nowIso}`);
     promoUrl.searchParams.set("data_fim", `gte.${nowIso}`);
-    promoUrl.searchParams.set("limit", "1");
+    promoUrl.searchParams.set("limit", "100");
 
     const promoResponse = await fetch(promoUrl.toString(), {
       method: "GET",
@@ -428,32 +428,36 @@ export async function POST(req: NextRequest) {
     }
 
     const promotions = await promoResponse.json();
-    const campaign = Array.isArray(promotions) ? promotions[0] : null;
-    const campaignDiscount = Number(campaign?.desconto);
-    const campaignStart = campaign?.data_inicio
-      ? new Date(campaign.data_inicio).getTime()
-      : NaN;
-    const campaignEnd = campaign?.data_fim
-      ? new Date(campaign.data_fim).getTime()
-      : NaN;
+    const promotion = Array.isArray(promotions)
+      ? promotions.find((campaign: any) => {
+          const campaignDiscount = Number(campaign?.desconto);
+          const campaignStart = campaign?.data_inicio
+            ? new Date(campaign.data_inicio).getTime()
+            : NaN;
+          const campaignEnd = campaign?.data_fim
+            ? new Date(campaign.data_fim).getTime()
+            : NaN;
 
-    const promotionIsValid =
-      !!campaign?.id &&
-      Number.isInteger(campaignDiscount) &&
-      campaignDiscount >= 0 &&
-      campaignDiscount <= 75 &&
-      Array.isArray(campaign.planos) &&
-      campaign.planos.includes(planoNovo) &&
-      Array.isArray(campaign.periodos) &&
-      campaign.periodos.includes(cobertura.periodo) &&
-      Number.isFinite(campaignStart) &&
-      Number.isFinite(campaignEnd) &&
-      now.getTime() >= campaignStart &&
-      now.getTime() <= campaignEnd;
+          return (
+            !!campaign?.id &&
+            Number.isInteger(campaignDiscount) &&
+            campaignDiscount >= 0 &&
+            campaignDiscount <= 75 &&
+            Array.isArray(campaign.planos) &&
+            campaign.planos.includes(planoNovo) &&
+            Array.isArray(campaign.periodos) &&
+            campaign.periodos.includes(cobertura.periodo) &&
+            Number.isFinite(campaignStart) &&
+            Number.isFinite(campaignEnd) &&
+            now.getTime() >= campaignStart &&
+            now.getTime() <= campaignEnd
+          );
+        })
+      : null;
 
-    if (promotionIsValid) {
-      promocaoId = String(campaign.id);
-      descontoPercentual = campaignDiscount;
+    if (promotion) {
+      promocaoId = String(promotion.id);
+      descontoPercentual = Number(promotion.desconto);
     }
 
     const precoComDescontoCentavos = Math.round(
