@@ -288,14 +288,14 @@ function AdminMasterOperationalView({
         </section>
 
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          <article className="rounded-2xl border border-[#34D399]/15 bg-[#153A27]/70 p-5">
+          <article className="min-w-0 rounded-2xl border border-[#34D399]/15 bg-[#153A27]/70 p-4 sm:p-5">
             <SectionTitle
               eyebrow="Fontes operacionais"
               title="Contagem por domínio"
               description="Comparação de registros atuais; não representa evolução temporal nem produtividade."
             />
             {bars.length > 0 ? (
-              <div className="mt-5 h-72">
+              <div className="mt-5 h-64 min-w-0 sm:h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={bars} layout="vertical" margin={{ left: 12, right: 20 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#28563D" />
@@ -764,14 +764,14 @@ export default function PlanilhaOperacionalHub() {
         </section>
 
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          <article className="rounded-2xl border border-[#34D399]/15 bg-[#153A27]/70 p-5">
+          <article className="min-w-0 rounded-2xl border border-[#34D399]/15 bg-[#153A27]/70 p-4 sm:p-5">
             <SectionTitle
               eyebrow="Financeiro • registros reais"
               title="Movimentação por competência"
               description="Entradas e saídas agrupadas por mês a partir da view de fluxo existente."
             />
             {state.benefits.financeiro && flowChart.length > 0 ? (
-              <div className="mt-5 h-72">
+              <div className="mt-5 h-64 min-w-0 sm:h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={flowChart}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#28563D" />
@@ -794,14 +794,14 @@ export default function PlanilhaOperacionalHub() {
             )}
           </article>
 
-          <article className="rounded-2xl border border-[#34D399]/15 bg-[#153A27]/70 p-5">
+          <article className="min-w-0 rounded-2xl border border-[#34D399]/15 bg-[#153A27]/70 p-4 sm:p-5">
             <SectionTitle
               eyebrow="Logística • rastreabilidade"
               title="Distribuição do rebanho por localização"
               description="Agrupamento dos animais pelo piquete ou lote atualmente informado no cadastro."
             />
             {state.benefits.rebanho && locationChart.length > 0 ? (
-              <div className="mt-5 h-72">
+              <div className="mt-5 h-64 min-w-0 sm:h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={locationChart} layout="vertical" margin={{ left: 10, right: 16 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#28563D" />
@@ -829,7 +829,7 @@ export default function PlanilhaOperacionalHub() {
                 description="Dados lidos da API já integrada ao módulo Rebanho."
               />
             </div>
-            <div className="overflow-x-auto">
+            <div className="max-w-full overflow-x-auto overscroll-x-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-[#34D399]" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
               <table className="min-w-[620px] w-full text-left text-xs">
                 <thead className="bg-[#0D2B1D] text-[#A7F3D0]/60">
                   <tr>
@@ -868,7 +868,7 @@ export default function PlanilhaOperacionalHub() {
                 description="Piquetes retornados pelo cadastro existente, com área, capacidade e status."
               />
             </div>
-            <div className="overflow-x-auto">
+            <div className="max-w-full overflow-x-auto overscroll-x-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-[#34D399]" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
               <table className="min-w-[560px] w-full text-left text-xs">
                 <thead className="bg-[#0D2B1D] text-[#A7F3D0]/60">
                   <tr>
@@ -906,7 +906,7 @@ export default function PlanilhaOperacionalHub() {
               description="Somente valores informados no cadastro de Engorda; nenhum ganho médio é estimado."
             />
           </div>
-          <div className="overflow-x-auto">
+          <div className="max-w-full overflow-x-auto overscroll-x-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-[#34D399]" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
             <table className="min-w-[700px] w-full text-left text-xs">
               <thead className="bg-[#0D2B1D] text-[#A7F3D0]/60">
                 <tr>
@@ -947,7 +947,7 @@ export default function PlanilhaOperacionalHub() {
               description="A view existente apresenta entradas e saídas assinadas; o saldo é o acumulado da fonte."
             />
           </div>
-          <div className="overflow-x-auto">
+          <div className="max-w-full overflow-x-auto overscroll-x-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-[#34D399]" tabIndex={0} role="region" aria-label="Tabela com rolagem horizontal">
             <table className="min-w-[620px] w-full text-left text-xs">
               <thead className="bg-[#0D2B1D] text-[#A7F3D0]/60">
                 <tr>
