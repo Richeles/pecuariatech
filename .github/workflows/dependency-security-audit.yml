@@ -49,6 +49,9 @@ jobs:
           echo "npm audit fix exit=$code (no --force used)"
           exit 0
 
+      - name: Update vulnerable brace-expansion within minimatch 3 semver range
+        run: npm update brace-expansion --no-fund --no-progress
+
       - name: Verify clean lockfile installation
         run: npm ci --no-audit
 
