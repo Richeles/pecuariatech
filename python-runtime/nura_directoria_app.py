@@ -89,6 +89,8 @@ REGRAS DE EVIDÊNCIA E ESCOPO:
   Só pode ser tratado como escrituração corporativa se os lançamentos tiverem sido feitos
   especificamente para a própria PecuariaTech. Se status=empty, diga que não há lançamentos
   nessa fonte para a conta Admin Master; NÃO conclua que a receita corporativa é zero.
+  volumeMovimentado soma receitas e despesas registradas; não representa saldo bancário,
+  entrada líquida de caixa, recebimentos liquidados ou fluxo de caixa conciliado.
   Caixa, lucro líquido contábil, pagamentos e receita SaaS dependem de fontes corporativas
   próprias, conciliadas e semanticamente validadas.
 - pagamentosGateway informa eventos marcados pelo campo validado. Esse marcador não
