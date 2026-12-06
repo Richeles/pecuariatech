@@ -21,7 +21,7 @@ type CarteiraItem = {
   status: "ativa" | "encerrada";
   data_atribuicao: string;
   data_encerramento: string | null;
-  rtv_colaboradores?: { nome?: string; email?: string }[] | null;
+  rtv_colaboradores?: { nome?: string; email?: string } | null;
 };
 type Venda = {
   id: string;
@@ -48,7 +48,7 @@ type Comissao = {
   limite_comissao_em: string;
   pago_em: string | null;
   liberado_em: string | null;
-  rtv_colaboradores?: { nome?: string; email?: string } | null;
+  rtv_colaboradores?: { nome?: string; email?: string }[] | null;
 };
 
 type ResumoComissoes = {
@@ -353,7 +353,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
             <tbody>
               {carteira.map((item) => (
                 <tr key={item.id} className="border-b border-[#edf2ee]">
-                  <td className="py-3 pr-3">{item.rtv_colaboradores?.[0]?.nome ?? item.rtv_id}</td>
+                  <td className="py-3 pr-3">{item.rtv_colaboradores?.nome ?? item.rtv_id}</td>
                   <td className="py-3 pr-3">{item.produtor_email || item.produtor_user_id}</td>
                   <td className="py-3 pr-3">{formatDate(item.data_atribuicao)}</td>
                   <td className="py-3 pr-3">{item.status === "ativa" ? "Ativa" : "Encerrada"}</td>
@@ -411,7 +411,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
               {comissoes.map((item) => (
                 <tr key={item.id} className="border-b border-[#edf2ee]">
                   <td className="py-3 pr-3 font-semibold text-[#173222]">
-                    {item.rtv_colaboradores?.nome ?? item.rtv_id}
+                    {item.rtv_colaboradores?.[0]?.nome ?? item.rtv_id}
                   </td>
                   <td className="py-3 pr-3 font-mono text-xs" title={item.assinatura_id}>
                     {item.assinatura_id.slice(0, 8)}
