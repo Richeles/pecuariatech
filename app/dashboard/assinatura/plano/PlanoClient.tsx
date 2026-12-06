@@ -44,6 +44,22 @@ type StatusAssinatura = {
   is_admin?: boolean;
 };
 
+type UpgradeQuote = {
+  init_point: string;
+  quote: {
+    plano_atual: string;
+    plano_novo: string;
+    periodo: Periodo;
+    dias_restantes: number;
+    credito_utilizado: number;
+    valor_destino_proporcional: number;
+    valor_a_pagar: number;
+    desconto_percentual: number;
+    data_fim: string;
+    expira_em: string;
+  };
+};
+
 const PLANOS: Plano[] = [
   {
     id: "basico",
@@ -172,6 +188,7 @@ export default function PlanoClient() {
   const [adminMaster, setAdminMaster] = useState(false);
 
   const [mensagem, setMensagem] = useState("");
+  const [upgradeQuote, setUpgradeQuote] = useState<UpgradeQuote | null>(null);
 
   // =====================================================
   // AUTENTICAÇÃO
@@ -392,12 +409,59 @@ export default function PlanoClient() {
       return;
     }
 
-    // Não cobrar novamente enquanto houver assinatura paga ativa
-    // e o crédito proporcional ainda não estiver integrado.
     if (assinaturaPagaAtiva) {
-      setMensagem(
-        "Sua assinatura paga ainda possui período ativo. A migração com crédito proporcional será disponibilizada após a integração segura do histórico financeiro. Nenhuma cobrança foi iniciada."
-      );
+      const indiceDestino = ORDEM_PLANOS.indexOf(plano.id);
+      if (indiceAtual < 0 || indiceDestino <= indiceAtual) {
+        setMensagem("A migração proporcional está disponível somente para um plano superior. A redução de plano não está habilitada nesta etapa.");
+        return;
+      }
+
+      setLoading(plano.id);
+      setMensagem("");
+      setUpgradeQuote(null);
+
+      try {
+        const res = await fetch("/api/assinaturas/upgrade", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ novo_plano: plano.codigoCheckout }),
+        });
+
+        const data = await res.json().catch(() => null);
+        if (!res.ok || data?.ok !== true) {
+          throw new Error(
+            data?.message ||
+            data?.error ||
+            "Não foi possível calcular a migração proporcional."
+          );
+        }
+
+        if (data.upgraded_without_charge === true) {
+          setMensagem("Seu crédito cobriu integralmente a evolução. O novo plano foi aplicado sem nova cobrança.");
+          window.location.reload();
+          return;
+        }
+
+        if (
+          typeof data.init_point !== "string" ||
+          !data.init_point ||
+          !data.quote
+        ) {
+          throw new Error("A cotação de migração retornou dados incompletos.");
+        }
+
+        setUpgradeQuote(data as UpgradeQuote);
+      } catch (error) {
+        console.error("[PLANOS][UPGRADE]", error);
+        setMensagem(
+          error instanceof Error
+            ? error.message
+            : "Erro ao preparar a migração. Nenhuma alteração foi aplicada."
+        );
+      } finally {
+        setLoading(null);
+      }
       return;
     }
 
@@ -546,7 +610,7 @@ export default function PlanoClient() {
                   setPeriodo(item.id);
                   setMensagem("");
                 }}
-                disabled={loading !== null}
+                disabled={loading !== null || assinaturaPagaAtiva}
                 aria-pressed={periodo === item.id}
                 className={`rounded-xl border p-4 text-center transition ${
                   periodo === item.id
@@ -570,6 +634,11 @@ export default function PlanoClient() {
               </button>
             ))}
           </div>
+          {assinaturaPagaAtiva && (
+            <p className="mt-3 text-center text-xs text-[#A7F3D0]/60">
+              A migração preserva o período já contratado. A cotação usa o ciclo vigente e o crédito dos dias não utilizados.
+            </p>
+          )}
         </div>
 
         {/* PLANOS */}
@@ -592,6 +661,12 @@ export default function PlanoClient() {
             {PLANOS.map((p) => {
               const isActive = planoAtual === p.id;
 
+              const indicePlano = ORDEM_PLANOS.indexOf(p.id);
+              const podeUpgrade =
+                assinaturaPagaAtiva &&
+                indiceAtual >= 0 &&
+                indicePlano > indiceAtual;
+
               const isRecommended =
                 planoRecomendado === p.id;
 
@@ -605,7 +680,7 @@ export default function PlanoClient() {
                 !statusPronto ||
                 !!statusErro ||
                 adminMaster ||
-                assinaturaPagaAtiva ||
+                (assinaturaPagaAtiva && !podeUpgrade) ||
                 indisponivel;
 
               return (
@@ -670,10 +745,14 @@ export default function PlanoClient() {
                       }`}
                     >
                       {loading === p.id
-                        ? "⏳ Processando..."
-                        : isRecommended
-                          ? "⬆ Evoluir para este plano"
-                          : "Escolher este plano"}
+                        ? "⏳ Calculando crédito..."
+                        : assinaturaPagaAtiva
+                          ? podeUpgrade
+                            ? "Evoluir com crédito"
+                            : "Redução indisponível nesta etapa"
+                          : isRecommended
+                            ? "⬆ Evoluir para este plano"
+                            : "Escolher este plano"}
                     </button>
                   )}
                 </div>
@@ -700,6 +779,104 @@ export default function PlanoClient() {
         </div>
 
       </div>
+
+      {upgradeQuote && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="upgrade-quote-title"
+            className="w-full max-w-xl rounded-3xl border border-emerald-400/30 bg-[#102b1d] p-6 text-white shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-300">
+                  Migração com crédito
+                </p>
+                <h2 id="upgrade-quote-title" className="mt-2 text-2xl font-black">
+                  Confirmar evolução de plano
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUpgradeQuote(null)}
+                className="rounded-lg px-3 py-1 text-xl text-emerald-100/70 hover:bg-white/10"
+                aria-label="Fechar cotação"
+              >
+                ×
+              </button>
+            </div>
+
+            <p className="mt-3 text-sm text-emerald-100/70">
+              O ciclo contratado e a data final são preservados. O crédito considera o valor líquido já pago e somente os dias ainda não utilizados.
+            </p>
+
+            <div className="mt-5 rounded-2xl border border-emerald-400/20 bg-black/15 p-4">
+              <div className="flex justify-between gap-4 text-sm">
+                <span className="text-emerald-100/60">De</span>
+                <strong>{PLANOS.find((item) => item.id === planoAtual)?.nome ?? upgradeQuote.quote.plano_atual}</strong>
+              </div>
+              <div className="mt-2 flex justify-between gap-4 text-sm">
+                <span className="text-emerald-100/60">Para</span>
+                <strong>{PLANOS.find((item) => item.id === upgradeQuote.quote.plano_novo)?.nome ?? upgradeQuote.quote.plano_novo}</strong>
+              </div>
+              <div className="mt-2 flex justify-between gap-4 text-sm">
+                <span className="text-emerald-100/60">Período preservado</span>
+                <strong>{upgradeQuote.quote.periodo}</strong>
+              </div>
+              <div className="mt-2 flex justify-between gap-4 text-sm">
+                <span className="text-emerald-100/60">Dias restantes</span>
+                <strong>{upgradeQuote.quote.dias_restantes}</strong>
+              </div>
+              <div className="mt-2 flex justify-between gap-4 text-sm">
+                <span className="text-emerald-100/60">Fim do ciclo</span>
+                <strong>{new Date(`${upgradeQuote.quote.data_fim}T00:00:00`).toLocaleDateString("pt-BR")}</strong>
+              </div>
+              <div className="my-4 border-t border-emerald-400/15" />
+              <div className="flex justify-between gap-4 text-sm">
+                <span className="text-emerald-100/60">Valor proporcional do novo plano</span>
+                <strong>{formatarMoeda(upgradeQuote.quote.valor_destino_proporcional)}</strong>
+              </div>
+              <div className="mt-2 flex justify-between gap-4 text-sm">
+                <span className="text-emerald-100/60">Crédito do plano atual</span>
+                <strong className="text-emerald-300">− {formatarMoeda(upgradeQuote.quote.credito_utilizado)}</strong>
+              </div>
+              {upgradeQuote.quote.desconto_percentual > 0 && (
+                <div className="mt-2 flex justify-between gap-4 text-sm">
+                  <span className="text-emerald-100/60">Promoção atual</span>
+                  <strong>{upgradeQuote.quote.desconto_percentual}%</strong>
+                </div>
+              )}
+              <div className="my-4 border-t border-emerald-400/15" />
+              <div className="flex justify-between gap-4">
+                <span className="font-bold">Diferença a pagar</span>
+                <strong className="text-2xl text-emerald-300">{formatarMoeda(upgradeQuote.quote.valor_a_pagar)}</strong>
+              </div>
+            </div>
+
+            <p className="mt-3 text-xs text-emerald-100/50">
+              A cotação expira em {new Date(upgradeQuote.quote.expira_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. Nenhuma alteração de plano ocorre antes da confirmação do Mercado Pago.
+            </p>
+
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setUpgradeQuote(null)}
+                className="rounded-xl border border-emerald-200/20 px-5 py-3 text-sm font-bold text-emerald-100 hover:bg-white/5"
+              >
+                Voltar
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.assign(upgradeQuote.init_point)}
+                className="rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-[#062017] hover:bg-emerald-400"
+              >
+                Continuar ao Mercado Pago
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
