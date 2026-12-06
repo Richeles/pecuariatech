@@ -208,7 +208,7 @@ export default function CFOInsightsClient() {
             </span>
           </div>
           <div className="text-3xl font-black text-slate-900 mt-1">{lotacao.toFixed(2)}</div>
-          <div className="text-xs text-emerald-500 mt-1">→ Estável</div>
+          <div className="text-xs text-slate-500 mt-1">Sem série histórica</div>
         </div>
       </div>
 
