@@ -56,6 +56,20 @@ type TenantFinanceMetric = {
   note: string;
 };
 
+type AdminFinanceMetric = {
+  source: "public.vw_financeiro_resumo";
+  status: SourceStatus;
+  receitaBruta: number | null;
+  despesas: number | null;
+  resultadoOperacional: number | null;
+  quantidadeReceitas: number | null;
+  quantidadeDespesas: number | null;
+  totalMovimentacoes: number | null;
+  complete: boolean;
+  issue?: string;
+  note: string;
+};
+
 type ProducerAccountsMetric = {
   source: "public.animais";
   status: SourceStatus;
@@ -120,6 +134,7 @@ export type NuraOperationalSnapshot =
       pagamentosGateway: GatewayMetric;
       precosConfigurados: PricingMetric;
       financeiroTitulares: TenantFinanceMetric;
+      financeiroAdmin: AdminFinanceMetric;
       produtores: ProducerAccountsMetric;
       leadsCheckout: CheckoutLeadMetric;
       rtv: {
@@ -388,6 +403,99 @@ async function readProducerAccounts(db: any): Promise<ProducerAccountsMetric> {
   }
 }
 
+async function readAdminFinance(
+  db: any,
+  adminUserId: string
+): Promise<AdminFinanceMetric> {
+  try {
+    // Mesma view financeira oficial do CFO, limitada à identidade Admin Master autenticada.
+    const { data, error, count } = await db
+      .from("vw_financeiro_resumo")
+      .select(
+        "total_receitas, total_despesas, lucro, qtde_receitas, qtde_despesas",
+        { count: "exact" }
+      )
+      .eq("user_id", adminUserId)
+      .maybeSingle();
+
+    if (error) {
+      console.error("[NURA_DIRETORIA][FINANCEIRO_ADMIN]", error.code ?? "query_failed");
+      return {
+        source: "public.vw_financeiro_resumo",
+        status: "unavailable",
+        receitaBruta: null,
+        despesas: null,
+        resultadoOperacional: null,
+        quantidadeReceitas: null,
+        quantidadeDespesas: null,
+        totalMovimentacoes: null,
+        complete: false,
+        issue: "admin_finance_query_failed",
+        note: "Financeiro da conta Admin Master indisponível.",
+      };
+    }
+
+    if (!data) {
+      return {
+        source: "public.vw_financeiro_resumo",
+        status: count === 0 ? "empty" : "unavailable",
+        receitaBruta: null,
+        despesas: null,
+        resultadoOperacional: null,
+        quantidadeReceitas: null,
+        quantidadeDespesas: null,
+        totalMovimentacoes: null,
+        complete: count === 0,
+        ...(count === 0 ? {} : { issue: "admin_finance_count_unavailable" }),
+        note: "A view foi consultada para a identidade Admin Master e não encontrou lançamentos. Isso não prova receita corporativa zero fora desta fonte.",
+      };
+    }
+
+    const row = data as Record<string, unknown>;
+    const receitaBruta = toFiniteNumber(row.total_receitas);
+    const despesas = toFiniteNumber(row.total_despesas);
+    const resultadoOperacional = toFiniteNumber(row.lucro);
+    const quantidadeReceitas = toFiniteNumber(row.qtde_receitas);
+    const quantidadeDespesas = toFiniteNumber(row.qtde_despesas);
+    const complete = [
+      receitaBruta,
+      despesas,
+      resultadoOperacional,
+      quantidadeReceitas,
+      quantidadeDespesas,
+    ].every((value) => value !== null);
+
+    return {
+      source: "public.vw_financeiro_resumo",
+      status: complete ? "available" : "partial",
+      receitaBruta,
+      despesas,
+      resultadoOperacional,
+      quantidadeReceitas,
+      quantidadeDespesas,
+      totalMovimentacoes:
+        complete ? (quantidadeReceitas ?? 0) + (quantidadeDespesas ?? 0) : null,
+      complete,
+      ...(complete ? {} : { issue: "admin_finance_partial" }),
+      note: "Indicadores da conta vinculada à identidade Admin Master. Só representam escrituração corporativa se os lançamentos dessa conta forem destinados à própria PecuariaTech; não misturar com finanças dos titulares.",
+    };
+  } catch {
+    return {
+      source: "public.vw_financeiro_resumo",
+      status: "unavailable",
+      receitaBruta: null,
+      despesas: null,
+      resultadoOperacional: null,
+      quantidadeReceitas: null,
+      quantidadeDespesas: null,
+      totalMovimentacoes: null,
+      complete: false,
+      issue: "admin_finance_runtime_error",
+      note: "Falha ao consultar o financeiro da conta Admin Master.",
+    };
+  }
+}
+
 async function readTenantFinance(db: any): Promise<TenantFinanceMetric> {
   try {
     const { data, error, count } = await db
@@ -556,6 +664,13 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
         issue: "supabase_server_config_missing",
         note: "Visão financeira dos titulares indisponível.",
       },
+      financeiroAdmin: {
+        source: "public.vw_financeiro_resumo", status: "unavailable",
+        receitaBruta: null, despesas: null, resultadoOperacional: null,
+        quantidadeReceitas: null, quantidadeDespesas: null, totalMovimentacoes: null,
+        complete: false, issue: "supabase_server_config_missing",
+        note: "Financeiro da conta Admin Master indisponível.",
+      },
       produtores: {
         source: "public.animais", status: "unavailable", accountsWithHerd: null,
         animals: null, analyzedAnimals: 0, complete: false,
@@ -605,6 +720,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       assinaturas,
       pagamentosGateway,
       financeiroTitulares,
+      financeiroAdmin,
       produtores,
       leadsCheckout,
       precosConfigurados,
@@ -618,6 +734,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       readSubscriptions(db),
       readGatewayEvents(db),
       readTenantFinance(db),
+      readAdminFinance(db, authorization.userId),
       readProducerAccounts(db),
       readCheckoutLeads(db),
       readConfiguredPrices(db),
@@ -665,6 +782,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       pagamentosGateway,
       precosConfigurados,
       financeiroTitulares,
+      financeiroAdmin,
       produtores,
       leadsCheckout,
       rtv: { colaboradoresAtivos, carteira, atribuicoes, comissoes },
