@@ -576,8 +576,9 @@ export default function PlanoClient() {
           </h1>
 
           <p className="text-[#A7F3D0]/60 max-w-2xl mx-auto">
-            Evolua sua propriedade com os recursos da PecuariaTech.
-            Escolha o plano e o período de contratação.
+            {assinaturaPagaAtiva
+              ? "Evolua para um plano superior com crédito proporcional do ciclo já pago."
+              : "Evolua sua propriedade com os recursos da PecuariaTech. Escolha o plano e o período de contratação."}
           </p>
 
           {planoAtualInfo && (
@@ -820,12 +821,15 @@ export default function PlanoClient() {
           </p>
 
           <p>
-            O valor exibido corresponde ao período selecionado.
+            {assinaturaPagaAtiva
+              ? "O período e a data final do ciclo atual são preservados na cotação."
+              : "O valor exibido corresponde ao período selecionado."}
           </p>
 
           <p>
-            A contratação somente é efetivada após confirmação do pagamento
-            pelo Mercado Pago e processamento do webhook.
+            {assinaturaPagaAtiva
+              ? "A evolução só é aplicada após pagamento aprovado ou confirmação explícita de crédito suficiente."
+              : "A contratação só é efetivada após confirmação do pagamento pelo Mercado Pago e processamento do webhook."}
           </p>
         </div>
 
