@@ -67,12 +67,29 @@ for (const viewport of viewports) {
   });
 }
 
-test("dashboard de assinatura responsivo — sessão autenticada", async ({ browser }) => {
+test("jornadas autenticadas do dashboard responsivas — Admin Master", async ({ browser }) => {
   const storageState = process.env.PLAYWRIGHT_AUTH_STATE;
   test.skip(
     !storageState,
-    "Defina PLAYWRIGHT_AUTH_STATE com um storageState de uma conta de teste autorizada.",
+    "Defina PLAYWRIGHT_AUTH_STATE com storageState local de uma conta Admin Master de teste.",
   );
+
+  const routes = [
+    "/pt/dashboard",
+    "/pt/dashboard/rebanho",
+    "/pt/dashboard/pastagem",
+    "/pt/dashboard/financeiro",
+    "/pt/dashboard/financeiro/contas",
+    "/pt/dashboard/engorda",
+    "/pt/dashboard/engorda/nutricao",
+    "/pt/dashboard/cfo",
+    "/pt/dashboard/nura",
+    "/pt/dashboard/planilha-operacional",
+    "/pt/dashboard/linha-do-tempo",
+    "/pt/dashboard/admin",
+    "/pt/dashboard/admin/rtv",
+    "/pt/dashboard/assinatura/plano",
+  ];
 
   for (const viewport of viewports) {
     const context = await browser.newContext({
@@ -84,21 +101,28 @@ test("dashboard de assinatura responsivo — sessão autenticada", async ({ brow
     });
 
     try {
-      const page = await context.newPage();
-      await page.goto("/pt/dashboard/assinatura/plano", {
-        waitUntil: "domcontentloaded",
-      });
+      for (const route of routes) {
+        const page = await context.newPage();
+        const pageErrors: string[] = [];
+        page.on("pageerror", (error) => pageErrors.push(error.message));
 
-      await expect(
-        page.getByRole("heading", { name: /Escolha o Plano Ideal/i }),
-      ).toBeVisible();
+        const response = await page.goto(route, {
+          waitUntil: "domcontentloaded",
+        });
 
-      await expectNoHorizontalOverflow(page);
+        expect(
+          response?.status() ?? 500,
+          `${route} falhou em ${viewport.name}`,
+        ).toBeLessThan(400);
 
-      if (viewport.mobile) {
-        await expect(
-          page.getByRole("heading", { name: /Escolha o Plano Ideal/i }),
-        ).toBeVisible();
+        await expect(page.locator("body")).toBeVisible();
+        await expectNoHorizontalOverflow(page);
+        expect(
+          pageErrors,
+          `Exceções JavaScript em ${route} / ${viewport.name}`,
+        ).toEqual([]);
+
+        await page.close();
       }
     } finally {
       await context.close();
