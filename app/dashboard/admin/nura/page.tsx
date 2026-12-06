@@ -251,7 +251,7 @@ export default async function NuraDirectorPage() {
           </a>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Perfis registrados</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.perfis.records)}</p>
@@ -270,6 +270,11 @@ export default async function NuraDirectorPage() {
               {moduleEntries.filter(([, metric]) => metric.status === "available" || metric.status === "empty").length}/{moduleEntries.length}
             </p>
             <p className="mt-1 text-xs text-[#668071]">Fontes consultadas sem erro de leitura</p>
+          </article>
+          <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Contas com rebanho</p>
+            <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.produtores.accountsWithHerd)}</p>
+            <p className="mt-1 text-xs text-[#668071]">{countText(report.produtores.animals)} animais · {statusText(report.produtores.status)}</p>
           </article>
           <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Financeiro dos titulares</p>
@@ -337,8 +342,16 @@ export default async function NuraDirectorPage() {
                   <p className="text-xs text-[#668071]">Leitura</p>
                   <p className="mt-1 text-sm font-black text-[#173222]">{statusText(report.financeiroTitulares.status)}</p>
                 </div>
+                <div>
+                  <p className="text-xs text-[#668071]">Volume movimentado (entradas + saídas)</p>
+                  <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroTitulares.volumeMovimentado)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#668071]">Lançamentos analisados</p>
+                  <p className="mt-1 text-sm font-black text-[#173222]">{countText(report.financeiroTitulares.totalMovimentacoes)}</p>
+                </div>
               </div>
-              <p className="mt-3 text-xs leading-relaxed text-[#668071]">{report.financeiroTitulares.note}</p>
+              <p className="mt-3 text-xs leading-relaxed text-[#668071]">{report.financeiroTitulares.note} Receita e despesas são registros agregados dos titulares; não representam receita da PecuariaTech. O resultado não equivale a lucro líquido contábil.</p>
             </article>
 
             <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
@@ -390,7 +403,7 @@ export default async function NuraDirectorPage() {
           </p>
 
           <p className="mt-4 text-xs font-semibold text-amber-700">
-            Conexão no runtime do aplicativo ainda pendente.
+            Conector de leitura instalado no runtime dedicado. A conexão é confirmada por consulta e depende da credencial interna Notion e do compartilhamento destas páginas com a integração.
           </p>
         </article>
 
