@@ -148,7 +148,7 @@ function addSource(
 export async function GET(request: NextRequest) {
   try {
     const access = await requireNonRtvOperationalAccess();
-    if (!access.allowed) return fail(access.reason, access.status);
+    if (access.allowed === false) return fail(access.reason, access.status);
 
     const isAdmin = access.actor === "admin_master";
     const scope: "tenant" | "platform" = isAdmin ? "platform" : "tenant";
@@ -172,7 +172,7 @@ export async function GET(request: NextRequest) {
       ]);
       const keys: ModuleKey[] = ["financeiro", "rebanho", "pastagem", "engorda"];
       checks.forEach((check, index) => {
-        if (!check.allowed && check.httpStatus === 503) {
+        if (check.allowed === false && check.httpStatus === 503) {
           throw new Error("subscription_status_unavailable");
         }
         gates[keys[index]] = check.allowed;
@@ -564,7 +564,7 @@ export async function GET(request: NextRequest) {
           for (const row of uniqueRows) {
             pushCreated(events, {
               id: `icbc:${row.user_id}:${row.mes}`, at: row.criado_em,
-              module: "financeiro" as ModuleKey, kind: "icbc_snapshot",
+              module: "icbc", kind: "icbc_snapshot",
               title: "Snapshot ICBC registrado",
               description: `Competência ${row.mes}; caixa acumulado ${amount(row.caixa_acumulado) ?? "N/D"}; dívida exigível ${amount(row.divida_exigivel) ?? "N/D"}.`,
               scope,
