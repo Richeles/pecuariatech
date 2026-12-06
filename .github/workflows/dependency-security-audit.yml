@@ -49,6 +49,24 @@ jobs:
           echo "npm audit fix exit=$code (no --force used)"
           exit 0
 
+      - name: Restrict patched glob to Sentry build plugin
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'package.json';
+          const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
+          pkg.overrides = {
+            ...(pkg.overrides || {}),
+            '@sentry/bundler-plugin-core': {
+              ...((pkg.overrides || {})['@sentry/bundler-plugin-core'] || {}),
+              glob: '14.0.7'
+            }
+          };
+          fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\\n');
+          NODE
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
       - name: Update vulnerable brace-expansion within minimatch 3 semver range
         run: npm update brace-expansion --no-fund --no-progress
 
