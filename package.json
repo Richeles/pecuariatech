@@ -70,6 +70,9 @@
   "overrides": {
     "@sentry/bundler-plugin-core": {
       "glob": "14.0.7"
+    },
+    "@sentry/bundler-plugins": {
+      "glob": "14.0.7"
     }
   }
 }
