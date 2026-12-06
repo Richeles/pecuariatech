@@ -90,7 +90,7 @@ function pushEvent(
 function pushCreated(
   events: TimelineEvent[],
   item: {
-    id: string; at: unknown; module: ModuleKey; kind: string;
+    id: string; at: unknown; module: ModuleKey | "icbc"; kind: string;
     title: string; description: string; scope: "tenant" | "platform";
   }
 ) {
