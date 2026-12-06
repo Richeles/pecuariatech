@@ -5,15 +5,36 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { FormEvent } from "react";
 
+type NotionSource = {
+  title: string;
+  url: string;
+  last_edited_time?: string | null;
+  blocks_read?: number;
+  truncated?: boolean;
+};
+
+type NotionMetadata = {
+  connected: boolean;
+  status: string;
+  note: string;
+  sources?: NotionSource[];
+  context_chars?: number;
+};
+
 type DirectorMessage = {
   role: "user" | "assistant";
   content: string;
+  notion?: NotionMetadata;
 };
 
 type DirectorApiResponse = {
   ok?: boolean;
   resposta?: string;
   error?: string;
+  metadata?: {
+    notion_connected?: boolean;
+    notion?: NotionMetadata;
+  };
 };
 
 const MAX_QUESTION_LENGTH = 8000;
@@ -87,7 +108,11 @@ export default function NuraDirectorChat() {
       setMessages((current) => [
         ...current,
         { role: "user", content: text },
-        { role: "assistant", content: payload.resposta!.trim() },
+        {
+          role: "assistant",
+          content: payload.resposta!.trim(),
+          ...(payload.metadata?.notion ? { notion: payload.metadata.notion } : {}),
+        },
       ]);
       setQuestion("");
     } catch (cause) {
@@ -118,7 +143,7 @@ export default function NuraDirectorChat() {
       </div>
 
       <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950">
-        A NURA recebe um snapshot agregado e somente leitura das fontes operacionais disponíveis. Logs de aplicação, latência, navegação e falhas de autenticação ainda não estão conectados. Não informe senhas, tokens ou credenciais.
+        A NURA recebe um snapshot agregado somente leitura. A documentação institucional do Notion, quando conectada, é usada apenas como referência; os dados operacionais e financeiros continuam vindo do Supabase. Logs de aplicação, latência, navegação e falhas de autenticação ainda não estão conectados. Não informe senhas, tokens ou credenciais.
       </div>
 
       <div
@@ -235,6 +260,32 @@ export default function NuraDirectorChat() {
                 >
                   {normalizeAssistantMarkdown(message.content)}
                 </ReactMarkdown>
+                {message.notion && (
+                  <div className="mt-4 rounded-xl border border-[#dbe7de] bg-[#f7faf7] p-3 text-xs leading-relaxed text-[#557564]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong>Conhecimento institucional Notion</strong>
+                      <span className={`rounded-full px-2 py-1 font-bold ${message.notion.connected ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+                        {message.notion.connected ? "Consultado" : "Não conectado"}
+                      </span>
+                    </div>
+                    <p className="mt-2">{message.notion.note}</p>
+                    {message.notion.sources && message.notion.sources.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                        {message.notion.sources.map((source) => (
+                          <a
+                            key={source.url}
+                            href={source.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-semibold underline underline-offset-2"
+                          >
+                            {source.title}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <p className="whitespace-pre-wrap">{message.content}</p>
