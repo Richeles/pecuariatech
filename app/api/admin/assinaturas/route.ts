@@ -1,51 +1,155 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { createServerClient } from "@supabase/ssr";
+import { createClient } from "@supabase/supabase-js";
+import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const RESPONSE_HEADERS = {
+  "Cache-Control": "private, no-store, no-cache, must-revalidate",
+};
+
+function responseError(error: string, status: number) {
+  return NextResponse.json(
+    { error },
+    { status, headers: RESPONSE_HEADERS }
+  );
+}
+
+function createAdminClient() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (!url || !serviceRoleKey) return null;
+
+  return createClient(url, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
+
+type AssinaturaRow = {
+  id: string;
+  user_id: string;
+  plano: string;
+  status: string;
+  valor_pago: number | string;
+  data_inicio: string;
+  data_fim: string;
+  criado_em: string | null;
+  atualizado_em: string | null;
+};
+
+type PlanoRow = {
+  codigo: string;
+  nivel_ordem: number;
+};
 
 export async function GET() {
   try {
-    const cookieStore = await cookies();
+    // Z: autorização central antes de qualquer leitura privilegiada.
+    const authorization = await requireAdminMaster();
 
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          getAll() {
-            return cookieStore.getAll();
-          },
-          setAll() {}
-        }
+    if (!authorization.authorized) {
+      const status = authorization.status;
+      const error =
+        status === 401
+          ? "no_session"
+          : status === 403
+            ? "not_admin_master"
+            : "admin_authorization_failed";
+
+      return responseError(error, status);
+    }
+
+    const service = createAdminClient();
+
+    if (!service) {
+      return responseError("supabase_server_config_missing", 500);
+    }
+
+    // Y: usa somente colunas existentes em public.assinaturas.
+    // A Service Role permanece no servidor e a rota é exclusiva do Admin Master.
+    const pageSize = 500;
+    const rows: AssinaturaRow[] = [];
+    let totalRecords = 0;
+    let offset = 0;
+
+    while (true) {
+      const { data, error, count } = await service
+        .from("assinaturas")
+        .select(
+          "id,user_id,plano,status,valor_pago,data_inicio,data_fim,criado_em,atualizado_em",
+          { count: offset === 0 ? "exact" : undefined }
+        )
+        .order("criado_em", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) {
+        console.error("[ADMIN_ASSINATURAS][QUERY]", {
+          code: error.code,
+        });
+        return responseError("subscriptions_query_failed", 500);
       }
+
+      if (offset === 0) {
+        totalRecords = typeof count === "number" ? count : (data?.length ?? 0);
+      }
+
+      const batch = (data ?? []) as AssinaturaRow[];
+      rows.push(...batch);
+
+      if (batch.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    // O nível comercial é derivado do catálogo oficial, não de uma coluna
+    // inexistente na tabela de assinaturas.
+    const planCodes = Array.from(
+      new Set(rows.map((row) => row.plano).filter(Boolean))
     );
+    const levels = new Map<string, number>();
 
-    // valida sessão
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      return NextResponse.json({ error: "no_session" }, { status: 401 });
+    if (planCodes.length > 0) {
+      const { data: plans, error: plansError } = await service
+        .from("planos")
+        .select("codigo,nivel_ordem")
+        .in("codigo", planCodes);
+
+      if (plansError) {
+        console.error("[ADMIN_ASSINATURAS][PLAN_CATALOG]", {
+          code: plansError.code,
+        });
+        return responseError("plan_catalog_query_failed", 500);
+      }
+
+      for (const plan of (plans ?? []) as PlanoRow[]) {
+        levels.set(plan.codigo, Number(plan.nivel_ordem));
+      }
     }
 
-    // valida admin
-    const { data: admin } = await supabase
-      .from("admin_users")
-      .select("role, ativo")
-      .eq("user_id", user.id)
-      .eq("ativo", true)
-      .maybeSingle();
+    const result = rows.map((row) => ({
+      id: row.id,
+      user_id: row.user_id,
+      status: row.status,
+      plano: row.plano,
+      nivel: levels.get(row.plano) ?? null,
+      valor_pago: Number(row.valor_pago),
+      data_inicio: row.data_inicio,
+      data_fim: row.data_fim,
+      created_at: row.criado_em ?? row.atualizado_em ?? null,
+    }));
 
-    if (admin?.role !== "master") {
-      return NextResponse.json({ error: "forbidden" }, { status: 403 });
-    }
-
-    // busca assinaturas
-    const { data } = await supabase
-      .from("assinaturas")
-      .select("user_id, status, plano, nivel, created_at")
-      .order("created_at", { ascending: false });
-
-    return NextResponse.json(data ?? []);
-
-  } catch {
-    return NextResponse.json({ error: "internal_error" }, { status: 500 });
+    return NextResponse.json(result, {
+      status: 200,
+      headers: RESPONSE_HEADERS,
+    });
+  } catch (error) {
+    console.error("[ADMIN_ASSINATURAS][UNHANDLED]", error);
+    return responseError("internal_error", 500);
   }
 }
