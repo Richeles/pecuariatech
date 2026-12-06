@@ -479,6 +479,7 @@ async function readAdminFinance(
       receitaBruta,
       despesas,
       resultadoOperacional,
+      volumeMovimentado,
       quantidadeReceitas,
       quantidadeDespesas,
       totalMovimentacoes:
@@ -680,6 +681,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       financeiroAdmin: {
         source: "public.vw_financeiro_resumo", status: "unavailable",
         receitaBruta: null, despesas: null, resultadoOperacional: null,
+        volumeMovimentado: null,
         quantidadeReceitas: null, quantidadeDespesas: null, totalMovimentacoes: null,
         complete: false, issue: "supabase_server_config_missing",
         note: "Financeiro da conta Admin Master indisponível.",
