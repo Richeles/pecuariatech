@@ -44,17 +44,15 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const requestedUserId = searchParams.get("user_id");
     const supabase = getSupabase();
-    // Admin Master opera na própria conta por padrão, como um produtor.
-    // A consulta de outro cliente continua possível somente com user_id explícito.
-    const targetUserId =
-      authorization.actor === "admin_master" && requestedUserId
-        ? requestedUserId.trim()
-        : authorization.userId;
+    let query = supabase.from("vw_pastagem").select("*");
 
-    let query = supabase
-      .from("vw_pastagem")
-      .select("*")
-      .eq("user_id", targetUserId);
+    if (authorization.actor === "admin_master") {
+      if (requestedUserId) {
+        query = query.eq("user_id", requestedUserId);
+      }
+    } else {
+      query = query.eq("user_id", authorization.userId);
+    }
     const { data, error } = await query;
     if (error) {
       console.error("[Pastagem GET] Erro:", error);
