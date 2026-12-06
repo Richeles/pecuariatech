@@ -1,7 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 
-import { getNuraDirectorOverview } from "@/app/services/admin/nura/getNuraDirectorOverview";
+import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
 import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
@@ -16,7 +16,7 @@ const DIRECTOR_TIMEOUT_MS = 60000;
 
 export async function GET() {
   try {
-    const report = await getNuraDirectorOverview();
+    const report = await getNuraDirectorOperationalSnapshot();
 
     if ("reason" in report) {
       return NextResponse.json(
