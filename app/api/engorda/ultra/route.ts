@@ -70,6 +70,15 @@ export async function GET(req: Request) {
       auth: { persistSession: false },
     });
 
+    const {
+      data: userData,
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !userData?.user) {
+      return json(false, 401, { error: "Unauthorized: invalid token" });
+    }
+
     if (operationalAccess.userId !== userData.user.id) {
       return json(false, 403, { error: "Sessão e token não correspondem." });
     }
