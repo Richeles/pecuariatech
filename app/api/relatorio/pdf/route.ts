@@ -57,6 +57,38 @@ function datePtBr(value: unknown): string {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : "—";
 }
 
+function parseCents(value: unknown): bigint | null {
+  if (value === null || value === undefined || value === "") return null;
+  let raw = String(value).trim().replace(/R\$/gi, "").replace(/BRL/gi, "").replace(/\s/g, "");
+  if (!raw) return null;
+
+  const negativeByParentheses = raw.startsWith("(") && raw.endsWith(")");
+  raw = raw.replace(/[()]/g, "");
+
+  if (raw.includes(",") && raw.includes(".")) {
+    if (raw.lastIndexOf(",") > raw.lastIndexOf(".")) {
+      raw = raw.replace(/\./g, "").replace(",", ".");
+    } else {
+      raw = raw.replace(/,/g, "");
+    }
+  } else if (raw.includes(",")) {
+    raw = raw.replace(",", ".");
+  }
+
+  const match = raw.match(/^([+-]?)(\d+)(?:\.(\d+))?$/);
+  if (!match) return null;
+
+  const sign = match[1] === "-" || negativeByParentheses ? -1n : 1n;
+  const fraction = (match[3] || "").padEnd(3, "0");
+  let cents = BigInt(match[2]) * 100n + BigInt(fraction.slice(0, 2) || "0");
+  if (fraction.charAt(2) >= "5") cents += 1n;
+  return cents * sign;
+}
+
+function centsToNumber(value: bigint): number {
+  return Number(value) / 100;
+}
+
 function todayInCuiaba(): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Cuiaba",
@@ -240,37 +272,47 @@ function createPdfBuffer(
     doc.on("error", reject);
     doc.on("end", () => resolve(Buffer.concat(chunks)));
 
-    const revenue = data.movimentacoes
-      .filter((row) => String(row.tipo).toLowerCase() === "receita")
-      .reduce((sum, row) => sum + (Number(row.valor) || 0), 0);
-    const expenses = data.movimentacoes
-      .filter((row) => String(row.tipo).toLowerCase() === "despesa")
-      .reduce((sum, row) => sum + (Number(row.valor) || 0), 0);
-    const result = revenue - expenses;
-    const margin = revenue !== 0 ? (result / revenue) * 100 : null;
-    const summaryRevenue = Number(data.financeiro?.total_receitas);
-    const reconciliationDifference = Number.isFinite(summaryRevenue)
-      ? revenue - summaryRevenue
-      : null;
+    let revenueCents = 0n;
+    let expenseCents = 0n;
+    const monthlyMap = new Map<string, { revenue: bigint; expenses: bigint }>();
 
-    const monthlyMap = new Map<string, { revenue: number; expenses: number }>();
     for (const row of data.movimentacoes) {
+      const amount = parseCents(row.valor);
+      if (amount === null) continue;
+
+      const type = String(row.tipo).toLowerCase();
+      if (type !== "receita" && type !== "despesa") continue;
+
+      if (type === "receita") revenueCents += amount;
+      if (type === "despesa") expenseCents += amount;
+
       const date = String(row.data ?? "").slice(0, 7);
       if (!/^\d{4}-\d{2}$/.test(date)) continue;
-      const item = monthlyMap.get(date) ?? { revenue: 0, expenses: 0 };
-      const amount = Number(row.valor);
-      if (!Number.isFinite(amount)) continue;
-      if (String(row.tipo).toLowerCase() === "receita") item.revenue += amount;
-      if (String(row.tipo).toLowerCase() === "despesa") item.expenses += amount;
+      const item = monthlyMap.get(date) ?? { revenue: 0n, expenses: 0n };
+      if (type === "receita") item.revenue += amount;
+      if (type === "despesa") item.expenses += amount;
       monthlyMap.set(date, item);
     }
+
+    const revenue = centsToNumber(revenueCents);
+    const expenses = centsToNumber(expenseCents);
+    const result = centsToNumber(revenueCents - expenseCents);
+    const margin = revenueCents !== 0n
+      ? Number(((revenueCents - expenseCents) * 10000n / revenueCents)) / 100
+      : null;
+    const summaryRevenueCents = parseCents(data.financeiro?.total_receitas);
+    const reconciliationDifference = summaryRevenueCents === null
+      ? null
+      : centsToNumber(revenueCents - summaryRevenueCents);
+
     const monthly = [...monthlyMap.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .slice(-12)
       .map(([month, value]) => ({
         month: new Intl.DateTimeFormat("pt-BR", { month: "short", year: "2-digit", timeZone: "America/Cuiaba" })
           .format(new Date(`${month}-01T12:00:00-04:00`)),
-        ...value,
+        revenue: centsToNumber(value.revenue),
+        expenses: centsToNumber(value.expenses),
       }));
 
     const today = todayInCuiaba();
@@ -280,7 +322,10 @@ function createPdfBuffer(
     const pendingReceivables = data.contas.filter((item) =>
       item.tipo === "receber" && String(item.status || "pendente").toLowerCase() === "pendente"
     );
-    const sumAccounts = (rows: any[]) => rows.reduce((sum, row) => sum + (Number(row.valor) || 0), 0);
+    const sumAccounts = (rows: any[]) => centsToNumber(rows.reduce(
+      (sum, row) => sum + (parseCents(row.valor) ?? 0n),
+      0n
+    ));
 
     doc.font("Helvetica-Bold").fontSize(9).fillColor("#16845b").text("PECUARIATECH • CENTRO OPERACIONAL 360°");
     doc.moveDown(0.5);
@@ -320,18 +365,24 @@ function createPdfBuffer(
     addSection(doc, "Movimentação financeira por competência");
     addMonthlyChart(doc, monthly);
 
-    const categoryTotals = new Map<string, number>();
+    const categoryTotals = new Map<string, bigint>();
     for (const row of data.movimentacoes) {
       const type = String(row.tipo || "").toLowerCase();
       if (type !== "receita" && type !== "despesa") continue;
+      const amount = parseCents(row.valor);
+      if (amount === null) continue;
       const category = String(row.categoria || "(Sem categoria)");
       const key = `${type} • ${category}`;
-      categoryTotals.set(key, (categoryTotals.get(key) ?? 0) + (Number(row.valor) || 0));
+      categoryTotals.set(key, (categoryTotals.get(key) ?? 0n) + amount);
     }
     const categoryRows = [...categoryTotals.entries()]
-      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .sort((a, b) => {
+        const absA = a[1] < 0n ? -a[1] : a[1];
+        const absB = b[1] < 0n ? -b[1] : b[1];
+        return absA === absB ? 0 : absA > absB ? -1 : 1;
+      })
       .slice(0, 15)
-      .map(([name, value]) => [name, money(value)]);
+      .map(([name, value]) => [name, money(centsToNumber(value))]);
     addSection(doc, "Principais categorias financeiras");
     addSimpleTable(doc, ["Natureza • categoria", "Total registrado"], categoryRows.length ? categoryRows : [["Sem categorias classificadas", "—"]], [350, 157]);
 

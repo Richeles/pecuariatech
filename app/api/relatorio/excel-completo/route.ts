@@ -798,6 +798,7 @@ export async function POST(req: NextRequest) {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": `attachment; filename=relatorio_completo_${new Date().toISOString().slice(0,10)}.xlsx`,
+        "Cache-Control": "private, no-store, no-cache, must-revalidate",
       },
     });
   } catch (error: any) {
