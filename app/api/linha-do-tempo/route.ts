@@ -20,7 +20,7 @@ type TimelineEvent = {
   amount: number | null;
   records: number;
   scope: "tenant" | "platform";
-  nature: "demonstration";
+  nature: "operational" | "demonstration";
 };
 
 function fail(error: string, status: number) {
@@ -81,10 +81,10 @@ function fromCents(value: bigint) { return Number(value) / 100; }
 
 function pushEvent(
   events: TimelineEvent[],
-  item: Omit<TimelineEvent, "nature">
+  item: Omit<TimelineEvent, "nature"> & { nature?: TimelineEvent["nature"] }
 ) {
   if (!iso(item.occurredAt)) return;
-  events.push({ ...item, nature: "demonstration" });
+  events.push({ ...item, nature: item.nature ?? "operational" });
 }
 
 function pushCreated(
@@ -92,6 +92,7 @@ function pushCreated(
   item: {
     id: string; at: unknown; module: ModuleKey | "icbc"; kind: string;
     title: string; description: string; scope: "tenant" | "platform";
+    nature?: TimelineEvent["nature"];
   }
 ) {
   const occurredAt = iso(item.at);
@@ -99,7 +100,7 @@ function pushCreated(
   pushEvent(events, {
     id: item.id, occurredAt, module: item.module, kind: item.kind,
     title: item.title, description: item.description,
-    amount: null, records: 1, scope: item.scope,
+    amount: null, records: 1, scope: item.scope, nature: item.nature,
   });
 }
 
@@ -612,7 +613,7 @@ export async function GET(request: NextRequest) {
       ok: true,
       scope,
       actor: access.actor,
-      nature: "demonstration",
+      nature: "operational",
       generatedAt: new Date().toISOString(),
       summary,
       events: latest,
