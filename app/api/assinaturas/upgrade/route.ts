@@ -415,7 +415,7 @@ export async function POST(req: NextRequest) {
     promoUrl.searchParams.set("ativo", "eq.true");
     promoUrl.searchParams.set("data_inicio", `lte.${nowIso}`);
     promoUrl.searchParams.set("data_fim", `gte.${nowIso}`);
-    promoUrl.searchParams.set("limit", "100");
+    promoUrl.searchParams.set("limit", "1");
 
     const promoResponse = await fetch(promoUrl.toString(), {
       method: "GET",
@@ -428,36 +428,34 @@ export async function POST(req: NextRequest) {
     }
 
     const promotions = await promoResponse.json();
-    const promotion = Array.isArray(promotions)
-      ? promotions.find((campaign: any) => {
-          const campaignDiscount = Number(campaign?.desconto);
-          const campaignStart = campaign?.data_inicio
-            ? new Date(campaign.data_inicio).getTime()
-            : NaN;
-          const campaignEnd = campaign?.data_fim
-            ? new Date(campaign.data_fim).getTime()
-            : NaN;
+    // Preserva exatamente a política atual do checkout normal:
+    // examina somente a primeira campanha ativa retornada pelo Supabase.
+    const promotion = Array.isArray(promotions) ? promotions[0] : null;
+    const promotionDiscount = Number(promotion?.desconto);
+    const promotionStart = promotion?.data_inicio
+      ? new Date(promotion.data_inicio).getTime()
+      : NaN;
+    const promotionEnd = promotion?.data_fim
+      ? new Date(promotion.data_fim).getTime()
+      : NaN;
 
-          return (
-            !!campaign?.id &&
-            Number.isInteger(campaignDiscount) &&
-            campaignDiscount >= 0 &&
-            campaignDiscount <= 75 &&
-            Array.isArray(campaign.planos) &&
-            campaign.planos.includes(planoNovo) &&
-            Array.isArray(campaign.periodos) &&
-            campaign.periodos.includes(cobertura.periodo) &&
-            Number.isFinite(campaignStart) &&
-            Number.isFinite(campaignEnd) &&
-            now.getTime() >= campaignStart &&
-            now.getTime() <= campaignEnd
-          );
-        })
-      : null;
+    const promotionIsValid =
+      !!promotion?.id &&
+      Number.isInteger(promotionDiscount) &&
+      promotionDiscount >= 0 &&
+      promotionDiscount <= 75 &&
+      Array.isArray(promotion.planos) &&
+      Array.isArray(promotion.periodos) &&
+      promotion.planos.includes(planoNovo) &&
+      promotion.periodos.includes(cobertura.periodo) &&
+      Number.isFinite(promotionStart) &&
+      Number.isFinite(promotionEnd) &&
+      now.getTime() >= promotionStart &&
+      now.getTime() <= promotionEnd;
 
-    if (promotion) {
+    if (promotionIsValid) {
       promocaoId = String(promotion.id);
-      descontoPercentual = Number(promotion.desconto);
+      descontoPercentual = promotionDiscount;
     }
 
     const precoComDescontoCentavos = Math.round(
