@@ -11,7 +11,6 @@ export default function NovoPiquete() {
   const [erro, setErro] = useState<string | null>(null);
 
   const [form, setForm] = useState({
-    user_id: "96a1a441-c0f6-43b2-9cb7-4fadc17fd261",
     nome: "",
     tipo_forragem: "",
     area: "",
@@ -63,14 +62,14 @@ export default function NovoPiquete() {
         <div className="mb-8">
           <h1 className="text-3xl md:text-4xl font-black text-white flex items-center gap-3">
             <span className="bg-[#34D399]/20 p-3 rounded-2xl"><Leaf className="w-8 h-8 text-[#34D399]" /></span>
-            Central PecuariaTech – Gestão Estratégica de Pastagens
+            Central PecuariaTech – Cadastro de Pastagem
           </h1>
           <p className="text-[#A7F3D0]/70 text-lg">Cadastro e gestão nutricional premium</p>
         </div>
         <div className="rounded-3xl border border-[#34D399]/20 bg-[#1A3F2A]/80 backdrop-blur-sm p-6 md:p-10 shadow-2xl">
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div><label className="text-sm text-[#A7F3D0]/80">Nome do Piquete *</label><input type="text" name="nome" value={form.nome} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="Piquete 4" required /></div>
+              <div><label className="text-sm text-[#A7F3D0]/80">Nome da Pastagem *</label><input type="text" name="nome" value={form.nome} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="Pasto principal" required /></div>
               <div><label className="text-sm text-[#A7F3D0]/80">Área (ha) *</label><input type="number" name="area" value={form.area} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white focus:ring-2 focus:ring-[#34D399]/60" placeholder="25" step="0.1" required /></div>
               <div><label className="text-sm text-[#A7F3D0]/80">Tipo de Forragem</label><input type="text" name="tipo_forragem" value={form.tipo_forragem} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="Brachiaria" /></div>
               <div><label className="text-sm text-[#A7F3D0]/80">Data Plantio</label><input type="date" name="data_plantio" value={form.data_plantio} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white focus:ring-2 focus:ring-[#34D399]/60" /></div>
