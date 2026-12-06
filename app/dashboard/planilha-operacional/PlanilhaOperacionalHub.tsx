@@ -62,6 +62,7 @@ type HubState = {
   active: boolean;
   isAdmin: boolean;
   benefits: Record<string, boolean>;
+  adminSnapshot: any | null;
   finance: Record<string, unknown> | null;
   flow: FlowRow[];
   animals: AnimalRow[];
@@ -79,6 +80,7 @@ const initialState: HubState = {
   active: false,
   isAdmin: false,
   benefits: {},
+  adminSnapshot: null,
   finance: null,
   flow: [],
   animals: [],
@@ -196,6 +198,178 @@ function SectionTitle({
   );
 }
 
+function AdminMasterOperationalView({
+  snapshot,
+  loading,
+  onRefresh,
+}: {
+  snapshot: any | null;
+  loading: boolean;
+  onRefresh: () => void;
+}) {
+  const modules = snapshot?.modulos ?? {};
+  const producers = snapshot?.produtores ?? {};
+  const tenantFinance = snapshot?.financeiroTitulares ?? {};
+  const adminFinance = snapshot?.financeiroAdmin ?? {};
+
+  const readCount = (metric: any) =>
+    metric?.records === null || metric?.records === undefined
+      ? "Indisponível"
+      : Number(metric.records).toLocaleString("pt-BR");
+
+  const readStatus = (metric: any) =>
+    metric?.status === "available"
+      ? "Disponível"
+      : metric?.status === "empty"
+        ? "Sem registros"
+        : metric?.status === "partial"
+          ? "Parcial"
+          : "Indisponível";
+
+  const bars = [
+    { name: "Animais", value: numberOrNull(modules.rebanho?.records) },
+    { name: "Engorda", value: numberOrNull(modules.engorda?.records) },
+    { name: "Pastagens", value: numberOrNull(modules.pastagens?.records) },
+    { name: "Piquetes", value: numberOrNull(modules.piquetes?.records) },
+  ].filter((item) => item.value !== null);
+
+  return (
+    <main className="min-h-screen space-y-8 bg-gradient-to-br from-[#0F2A1A] via-[#123622] to-[#0A2117] p-4 md:p-8">
+      <div className="mx-auto max-w-7xl space-y-8">
+        <header className="rounded-3xl border border-[#34D399]/20 bg-gradient-to-br from-[#1A3F2A] to-[#0B2418] p-6 shadow-xl md:p-8">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <p className="text-[10px] font-black uppercase tracking-[0.28em] text-[#34D399]">
+                ADMIN MASTER • NURA • FONTES AGREGADAS
+              </p>
+              <h1 className="mt-2 text-3xl font-black text-white md:text-4xl">
+                Centro Operacional 360°
+              </h1>
+              <p className="mt-3 max-w-3xl text-sm leading-relaxed text-[#A7F3D0]/70">
+                Visão administrativa agregada das fontes operacionais e financeiras já conectadas.
+                Valores dos titulares permanecem separados dos registros da própria PecuariaTech.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full border border-[#34D399]/25 bg-[#34D399]/10 px-3 py-2 text-xs font-bold text-[#A7F3D0]">
+                ADMIN MASTER • SOMENTE LEITURA
+              </span>
+              <button
+                onClick={onRefresh}
+                disabled={loading}
+                className="rounded-xl border border-[#34D399]/30 px-4 py-2 text-xs font-bold text-[#A7F3D0] disabled:opacity-50"
+              >
+                {loading ? "Atualizando…" : "↻ Atualizar leitura"}
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {!snapshot?.ok && (
+          <div className="rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100">
+            A leitura agregada da NURA não está disponível nesta consulta.
+          </div>
+        )}
+
+        <section className="space-y-3">
+          <SectionTitle
+            eyebrow="Operação • titulares e propriedades"
+            title="Estrutura agropecuária da plataforma"
+            description="Contagens consolidadas pelas fontes administrativas existentes; cada cartão preserva o estado de disponibilidade da fonte."
+          />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <MetricCard title="Contas com rebanho" value={producers.accountsWithHerd == null ? "Indisponível" : Number(producers.accountsWithHerd).toLocaleString("pt-BR")} note={readStatus(producers)} />
+            <MetricCard title="Animais cadastrados" value={producers.animals == null ? readCount(modules.rebanho) : Number(producers.animals).toLocaleString("pt-BR")} note={readStatus(modules.rebanho)} />
+            <MetricCard title="Lotes de engorda" value={readCount(modules.engorda)} note={readStatus(modules.engorda)} />
+            <MetricCard title="Pastagens" value={readCount(modules.pastagens)} note={readStatus(modules.pastagens)} />
+            <MetricCard title="Piquetes" value={readCount(modules.piquetes)} note={readStatus(modules.piquetes)} />
+            <MetricCard title="Movimentações de titulares" value={readCount(modules.movimentacoesTitulares)} note={readStatus(modules.movimentacoesTitulares)} />
+          </div>
+        </section>
+
+        <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <article className="rounded-2xl border border-[#34D399]/15 bg-[#153A27]/70 p-5">
+            <SectionTitle
+              eyebrow="Fontes operacionais"
+              title="Contagem por domínio"
+              description="Comparação de registros atuais; não representa evolução temporal nem produtividade."
+            />
+            {bars.length > 0 ? (
+              <div className="mt-5 h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={bars} layout="vertical" margin={{ left: 12, right: 20 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#28563D" />
+                    <XAxis type="number" stroke="#A7F3D0" allowDecimals={false} />
+                    <YAxis type="category" dataKey="name" stroke="#A7F3D0" width={95} />
+                    <Tooltip contentStyle={{ backgroundColor: "#102D1F", border: "1px solid #2A7050", borderRadius: 12, color: "#fff" }} />
+                    <Bar dataKey="value" name="Registros" fill="#34D399" radius={[0, 5, 5, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="mt-5 flex h-64 items-center justify-center rounded-xl border border-dashed border-[#34D399]/15 text-sm text-[#A7F3D0]/45">
+                Sem contagens operacionais consolidadas para gerar o gráfico.
+              </div>
+            )}
+          </article>
+
+          <article className="space-y-4 rounded-2xl border border-[#34D399]/15 bg-[#153A27]/70 p-5">
+            <SectionTitle
+              eyebrow="Financeiro • clientes"
+              title="Agregado financeiro dos titulares"
+              description="Indicadores das propriedades clientes. Não representam faturamento nem caixa da PecuariaTech."
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <MetricCard title="Titulares com registros" value={tenantFinance.holders == null ? "Indisponível" : Number(tenantFinance.holders).toLocaleString("pt-BR")} note={readStatus(tenantFinance)} />
+              <MetricCard title="Volume movimentado" value={formatCurrency(numberOrNull(tenantFinance.volumeMovimentado))} note="Receitas + despesas dos titulares" />
+              <MetricCard title="Receitas declaradas" value={formatCurrency(numberOrNull(tenantFinance.totalReceitas))} note="Contas de clientes" />
+              <MetricCard title="Despesas declaradas" value={formatCurrency(numberOrNull(tenantFinance.totalDespesas))} note="Contas de clientes" />
+              <MetricCard title="Resultado informado" value={formatCurrency(numberOrNull(tenantFinance.resultado))} note="Receitas menos despesas classificadas" />
+              <MetricCard title="Lançamentos" value={tenantFinance.totalMovimentacoes == null ? "Indisponível" : Number(tenantFinance.totalMovimentacoes).toLocaleString("pt-BR")} note="Quantidade agregada" />
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#A7F3D0]/45">{tenantFinance.note ?? "Fonte financeira dos titulares."}</p>
+          </article>
+        </section>
+
+        <section className="rounded-2xl border border-sky-300/20 bg-sky-300/5 p-5">
+          <SectionTitle
+            eyebrow="Controladoria • empresa"
+            title="Financeiro da conta Admin Master"
+            description="Separado do dinheiro movimentado pelos produtores e propriedades clientes."
+          />
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <MetricCard title="Receita da conta administrativa" value={formatCurrency(numberOrNull(adminFinance.receitaBruta))} note={readStatus(adminFinance)} />
+            <MetricCard title="Despesas da conta administrativa" value={formatCurrency(numberOrNull(adminFinance.despesas))} note="Registros vinculados ao Admin Master" />
+            <MetricCard title="Resultado operacional" value={formatCurrency(numberOrNull(adminFinance.resultadoOperacional))} note="Não equivale automaticamente ao caixa liquidado" />
+          </div>
+          <p className="mt-3 text-[11px] leading-relaxed text-sky-100/60">{adminFinance.note ?? "Fonte financeira da conta Admin Master."}</p>
+        </section>
+
+        <section className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/70 p-5 md:p-7">
+          <SectionTitle
+            eyebrow="Integração preservada"
+            title="Detalhamento e importações por propriedade"
+            description="A visão agregada do Admin Master é somente leitura. A importação operacional permanece vinculada à sessão autenticada do produtor."
+          />
+          <p className="mt-3 text-sm leading-relaxed text-[#A7F3D0]/70">
+            Para evitar gravar dados de um cliente na identidade administrativa, o Admin Master não recebe aqui um formulário de importação sem seleção explícita de uma propriedade. A NURA Diretoria mantém a visão empresarial consolidada.
+          </p>
+          <a
+            href="/pt/dashboard/admin/nura"
+            className="mt-4 inline-flex rounded-xl border border-[#34D399]/30 px-4 py-2 text-xs font-bold text-[#A7F3D0] hover:bg-[#34D399]/10"
+          >
+            Abrir NURA Diretoria Executiva
+          </a>
+        </section>
+
+        <p className="text-[10px] text-[#A7F3D0]/35">
+          Fonte: GET /api/admin/nura • somente leitura • {snapshot?.generatedAt ? new Date(snapshot.generatedAt).toLocaleString("pt-BR", { timeZone: "America/Cuiaba" }) : "consulta não concluída"}
+        </p>
+      </div>
+    </main>
+  );
+}
+
 export default function PlanilhaOperacionalHub() {
   const { dashboardRefreshKey } = useDashboard();
   const [state, setState] = useState<HubState>(initialState);
@@ -214,6 +388,37 @@ export default function PlanilhaOperacionalHub() {
       try {
         const status = await getJson("/api/assinaturas/status");
         const benefits = (status?.beneficios ?? {}) as Record<string, boolean>;
+
+        if (status?.is_admin === true) {
+          try {
+            const snapshot = await getJson("/api/admin/nura");
+            if (controller.signal.aborted) return;
+            setState({
+              ...initialState,
+              loading: false,
+              plan: "Admin Master",
+              active: true,
+              isAdmin: true,
+              benefits,
+              adminSnapshot: snapshot?.ok === true ? snapshot : null,
+              errors: snapshot?.ok === true ? {} : { admin: snapshot?.error ?? "NURA snapshot indisponível" },
+              loadedAt: new Date().toISOString(),
+            });
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            setState({
+              ...initialState,
+              loading: false,
+              plan: "Admin Master",
+              active: true,
+              isAdmin: true,
+              benefits,
+              errors: { admin: error instanceof Error ? error.message : "NURA snapshot indisponível" },
+              loadedAt: new Date().toISOString(),
+            });
+          }
+          return;
+        }
 
         const jobs: Array<Promise<{ key: string; payload?: any; error?: string }>> = [];
         const add = (key: string, enabled: boolean, url: string) => {
@@ -244,6 +449,7 @@ export default function PlanilhaOperacionalHub() {
           active: status?.ativo === true,
           isAdmin: status?.is_admin === true,
           benefits,
+          adminSnapshot: null,
           finance: null,
           flow: [],
           animals: [],
@@ -368,6 +574,16 @@ export default function PlanilhaOperacionalHub() {
   ];
 
   const enabledCount = featureCards.filter((item) => state.benefits[item.key] === true).length;
+
+  if (!state.loading && state.isAdmin) {
+    return (
+      <AdminMasterOperationalView
+        snapshot={state.adminSnapshot}
+        loading={state.loading}
+        onRefresh={refresh}
+      />
+    );
+  }
 
   return (
     <main className="min-h-screen space-y-8 bg-gradient-to-br from-[#0F2A1A] via-[#123622] to-[#0A2117] p-4 md:p-8">
