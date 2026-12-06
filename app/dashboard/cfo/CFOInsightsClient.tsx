@@ -204,7 +204,7 @@ export default function CFOInsightsClient() {
           <div className="flex items-center justify-between">
             <span className="text-sm text-slate-500">Lotação (UA/ha)</span>
             <span className="text-xs font-bold text-emerald-600">
-              "INDICADOR OPERACIONAL"
+              INDICADOR OPERACIONAL
             </span>
           </div>
           <div className="text-3xl font-black text-slate-900 mt-1">{lotacao.toFixed(2)}</div>
