@@ -245,6 +245,7 @@ export async function POST(req: NextRequest) {
       Number(cobertura.ciclo_dias) <= 0 ||
       Number(cobertura.cobertura_dias) !== diasInclusivos(cobertura.cobertura_inicio, cobertura.cobertura_fim) ||
       Number(cobertura.ciclo_dias) < Number(cobertura.cobertura_dias) ||
+      !Number.isFinite(Number(cobertura.cobertura_valor)) ||
       Number(cobertura.cobertura_valor) <= 0
     ) {
       return jsonError(
@@ -373,6 +374,16 @@ export async function POST(req: NextRequest) {
     // Quando o crédito cobre integralmente a evolução, aplica-se somente
     // o valor necessário; qualquer excedente não vira carteira para uso futuro.
     if (valorCobradoCentavos === 0) {
+      const { error: markPendingError } = await service
+        .from("historico_assinaturas")
+        .update({ status: "pendente" })
+        .eq("id", historyId)
+        .eq("status", "preparando");
+
+      if (markPendingError) {
+        return jsonError("upgrade_intent_state_failed", 500);
+      }
+
       const { data: applied, error: applyError } = await service.rpc(
         "processar_upgrade_assinatura_mercadopago",
         {
