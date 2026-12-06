@@ -37,7 +37,7 @@ jobs:
         run: npm install --save-exact "xlsx@https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
 
       - name: Upgrade direct critical dependencies within the same major
-        run: npm install --save-exact next@16.5.0 @sentry/nextjs@10.78.0
+        run: npm install --save-exact next@16.5.0 @sentry/nextjs@10.75.2
 
       - name: Apply remaining non-breaking npm remediations
         shell: bash
