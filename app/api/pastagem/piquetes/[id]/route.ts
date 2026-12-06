@@ -48,7 +48,7 @@ async function validatePastagem(
 
 export async function GET(req: NextRequest) {
   try {
-    const context = await getPiqueteContext();
+    const context = await getPiqueteContext(req);
 
     if (context.ok === false) {
       return failure(context.error, context.status);
@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const context = await getPiqueteContext();
+    const context = await getPiqueteContext(req);
 
     if (context.ok === false) {
       return failure(context.error, context.status);
@@ -221,7 +221,7 @@ export async function PUT(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const context = await getPiqueteContext();
+    const context = await getPiqueteContext(req);
 
     if (context.ok === false) {
       return failure(context.error, context.status);
