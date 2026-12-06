@@ -298,6 +298,30 @@ export async function POST(req: NextRequest) {
       return jsonError("upgrade_days_invalid", 409);
     }
 
+    // Primeira versão permite uma única evolução por ciclo.
+    // Isso evita reconstruir uma cadeia de créditos de upgrades anteriores
+    // sem razão financeiro de estornos por pagamento de origem.
+    const { data: upgradeAnterior, error: upgradeAnteriorError } = await service
+      .from("historico_assinaturas")
+      .select("id")
+      .eq("assinatura_id", assinatura.id)
+      .eq("status", "aprovada")
+      .eq("cobertura_fim", cobertura.cobertura_fim)
+      .limit(1)
+      .maybeSingle();
+
+    if (upgradeAnteriorError) {
+      return jsonError("upgrade_history_lookup_failed", 503);
+    }
+
+    if (upgradeAnterior) {
+      return jsonError(
+        "upgrade_already_applied_in_current_cycle",
+        409,
+        "Uma evolução já foi aplicada neste ciclo. Uma nova migração poderá ser solicitada após a renovação."
+      );
+    }
+
     // Revalida o pagamento de origem e seus reembolsos diretamente no Mercado Pago.
     // Não conceder crédito proporcional baseado em um pagamento devolvido.
     const sourcePaymentResponse = await fetch(
