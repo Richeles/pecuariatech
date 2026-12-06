@@ -32,6 +32,12 @@ type CFOIntelligenceResponse = {
   ts: string;
   periodo?: string | null;
   updated_at?: string | null;
+  comparativo_mensal: null | {
+    periodoAtual: string;
+    periodoAnterior: string;
+    variacaoReceitaPct: number | null;
+    variacaoResultado: number;
+  };
   kpis: {
     receita_total: number | null;
     custos_totais: number | null;
@@ -332,7 +338,7 @@ export default function CFOInsightsClient() {
           <div>
             <h3 className="text-sm font-black tracking-[0.18em] text-[#17452d]">MOTOR CFO INTELIGENTE</h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              Análise de leitura conectada à API financeira existente e à view public.financeiro_basico_view.
+              Visão consolidada conectada às views financeiras existentes e à série mensal por competência.
             </p>
           </div>
           <span className={`rounded-full px-3 py-2 text-xs font-bold ${
@@ -381,6 +387,37 @@ export default function CFOInsightsClient() {
                     </div>
                   ))}
                 </div>
+
+                {cfoIntelligence.comparativo_mensal ? (
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-black uppercase tracking-wide text-slate-700">Comparação mensal</h4>
+                      <span className="text-xs text-slate-500">
+                        {cfoIntelligence.comparativo_mensal.periodoAnterior} → {cfoIntelligence.comparativo_mensal.periodoAtual}
+                      </span>
+                    </div>
+                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <p className="text-xs text-slate-500">Variação da receita</p>
+                        <p className="mt-1 text-lg font-black text-slate-900">
+                          {cfoIntelligence.comparativo_mensal.variacaoReceitaPct === null
+                            ? "Sem base percentual"
+                            : formatCFOPercent(cfoIntelligence.comparativo_mensal.variacaoReceitaPct)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-slate-500">Variação do resultado</p>
+                        <p className="mt-1 text-lg font-black text-slate-900">
+                          {formatCFOCurrency(cfoIntelligence.comparativo_mensal.variacaoResultado)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
+                    A comparação mensal será exibida quando houver pelo menos duas competências válidas na fonte.
+                  </p>
+                )}
 
                 <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                   <div>

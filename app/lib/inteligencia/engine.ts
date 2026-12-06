@@ -2,8 +2,8 @@
 // CFO EXECUTIVO — Motor de análise financeira
 // Equação X + Equação Y + Regra Z + Triângulo 360
 //
-// O motor consome exclusivamente o snapshot autenticado do service layer.
-// Não acessa Supabase diretamente, não executa escrita e não inventa caixa,
+// Consome somente views financeiras existentes por sessão autenticada.
+// Não acessa tabelas diretamente, não executa escrita e não presume caixa,
 // dívida, histórico ou impacto financeiro sem fonte correspondente.
 
 import { getFinanceiroSnapshot } from "@/app/services/financeiro/getFinanceiroSnapshot";
@@ -29,15 +29,23 @@ type CFOAction = {
   descricao: string;
 };
 
+type CFOComparativoMensal = {
+  periodoAtual: string;
+  periodoAnterior: string;
+  variacaoReceitaPct: number | null;
+  variacaoResultado: number;
+};
+
 type CFOResponse = {
   ok: boolean;
   domain: "financeiro";
   ts: string;
   degraded: boolean;
   data_status: CFODataStatus;
-  source: "public.financeiro_basico_view";
+  source: "public.vw_financeiro_resumo";
   periodo: string | null;
   updated_at: string | null;
+  comparativo_mensal: CFOComparativoMensal | null;
   kpis: {
     receita_total: number | null;
     custos_totais: number | null;
@@ -61,19 +69,12 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-function brlFormat(value: number): string {
-  return value.toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  });
-}
-
 function degradedResponse(status: CFODataStatus, error: string): CFOResponse {
   const summary =
     status === "empty"
-      ? "A view financeira foi consultada, mas não retornou registros para esta conta. Não há base para classificar o desempenho."
+      ? "As views financeiras foram consultadas, mas não retornaram registros para esta conta. Não há base para classificar o desempenho."
       : status === "partial"
-        ? "A view financeira retornou dados incompletos. O CFO suspendeu a classificação e as recomendações até que os campos necessários estejam disponíveis."
+        ? "A fonte financeira retornou dados incompletos. O CFO suspendeu a classificação e as recomendações até que os campos necessários estejam disponíveis."
         : "Não foi possível validar a fonte financeira. Nenhum indicador foi interpretado como zero e nenhuma decisão financeira foi sugerida.";
 
   return {
@@ -82,9 +83,10 @@ function degradedResponse(status: CFODataStatus, error: string): CFOResponse {
     ts: nowIso(),
     degraded: true,
     data_status: status,
-    source: "public.financeiro_basico_view",
+    source: "public.vw_financeiro_resumo",
     periodo: null,
     updated_at: null,
+    comparativo_mensal: null,
     kpis: {
       receita_total: null,
       custos_totais: null,
@@ -98,11 +100,10 @@ function degradedResponse(status: CFODataStatus, error: string): CFOResponse {
       runtime: "pecuariatech-cfo-ultra-runtime",
       analytics_ready: false,
       python_ready: false,
-      source: "public.financeiro_basico_view",
+      source: "public.vw_financeiro_resumo",
       limitations: [
-        "Caixa e dívida não fazem parte do snapshot consumido por este motor.",
-        "Não há série histórica disponível neste snapshot.",
-        "A análise não substitui conciliação contábil ou bancária.",
+        "Caixa e dívida não fazem parte das views consumidas por este motor.",
+        "A análise financeira não substitui conciliação contábil ou bancária.",
       ],
     },
     error,
@@ -133,7 +134,7 @@ function top3PlanoAcao(sinais: SinalCFO[]): CFOAction[] {
 
 export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
   try {
-    const snapshotResponse = await getFinanceiroSnapshot();
+    const snapshotResponse = await getFinanceiroSnapshot({ fonte: "consolidada" });
 
     if (!snapshotResponse.success) {
       const error = snapshotResponse.error ?? "financeiro_snapshot_unavailable";
@@ -163,6 +164,22 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
       return degradedResponse("partial", "financeiro_snapshot_invalid_numeric_values");
     }
 
+    const monthly = snapshot.serieMensal ?? [];
+    const previous = monthly.length >= 2 ? monthly[monthly.length - 2] : null;
+    const current = monthly.length >= 2 ? monthly[monthly.length - 1] : null;
+    const comparativo_mensal: CFOComparativoMensal | null =
+      current && previous
+        ? {
+            periodoAtual: current.periodo,
+            periodoAnterior: previous.periodo,
+            variacaoReceitaPct:
+              previous.receita > 0
+                ? Number((((current.receita - previous.receita) / previous.receita) * 100).toFixed(2))
+                : null,
+            variacaoResultado: Number((current.resultado - previous.resultado).toFixed(2)),
+          }
+        : null;
+
     const kpis = {
       receita_total: receita,
       custos_totais: despesas,
@@ -185,7 +202,7 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
         codigo: "resultado_negativo",
         severidade: "alta",
         prioridade: 1,
-        mensagem: "O resultado informado na fonte está negativo.",
+        mensagem: "O resultado consolidado disponível está negativo.",
         acao_sugerida:
           "Revisar a composição das despesas, conferir lançamentos extraordinários e identificar os centros de custo que explicam o resultado. Não aplicar cortes sem validar o impacto operacional.",
       });
@@ -198,8 +215,9 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
         codigo: "margem_critica",
         severidade: "media",
         prioridade: 2,
-        mensagem: "A margem informada está em faixa crítica pelo critério atual do CFO (até 5%).",
-        acao_sugerida: "Revisar classificação de receitas e despesas e comparar a margem com períodos equivalentes antes de alterar a operação.",
+        mensagem: "A margem consolidada está em faixa crítica pelo critério atual do CFO (até 5%).",
+        acao_sugerida:
+          "Revisar classificação de receitas e despesas e comparar a margem com períodos equivalentes antes de alterar a operação.",
       });
     }
 
@@ -210,8 +228,9 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
         codigo: "custo_acima_receita",
         severidade: "alta",
         prioridade: 2,
-        mensagem: "As despesas informadas superam a receita da mesma fonte.",
-        acao_sugerida: "Abrir a composição por categoria e período para localizar os componentes que pressionam o resultado.",
+        mensagem: "As despesas consolidadas superam a receita registrada.",
+        acao_sugerida:
+          "Abrir a composição por categoria e competência para localizar os componentes que pressionam o resultado.",
       });
     }
 
@@ -222,8 +241,30 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
         codigo: "sem_receita_com_despesas",
         severidade: "alta",
         prioridade: 1,
-        mensagem: "A fonte apresenta despesas sem receita no mesmo recorte.",
-        acao_sugerida: "Conferir período, classificação dos lançamentos e se as receitas foram registradas em outra competência.",
+        mensagem: "A fonte apresenta despesas sem receita no histórico consolidado.",
+        acao_sugerida:
+          "Conferir a classificação dos lançamentos e se as receitas foram registradas em outra competência.",
+      });
+    }
+
+    if (
+      comparativo_mensal &&
+      comparativo_mensal.variacaoReceitaPct !== null &&
+      comparativo_mensal.variacaoReceitaPct <= -15
+    ) {
+      sinais.push({
+        eixo: "estrategico",
+        tipo: "info",
+        codigo: "queda_receita_mensal",
+        severidade: "baixa",
+        prioridade: 4,
+        mensagem:
+          "A receita registrada caiu " +
+          Math.abs(comparativo_mensal.variacaoReceitaPct).toFixed(1) +
+          "% de " + comparativo_mensal.periodoAnterior +
+          " para " + comparativo_mensal.periodoAtual + ".",
+        acao_sugerida:
+          "Verificar sazonalidade, lançamentos pendentes e mudanças no volume de operação antes de concluir que houve perda estrutural de receita.",
       });
     }
 
@@ -234,20 +275,29 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
         codigo: "sem_movimentacao_no_recorte",
         severidade: "baixa",
         prioridade: 5,
-        mensagem: "A fonte consultada não apresenta movimentação financeira neste recorte.",
-        acao_sugerida: "Confirmar o período e a origem dos dados antes de concluir que a operação está financeiramente estável.",
+        mensagem: "A fonte consultada não apresenta movimentação financeira neste histórico.",
+        acao_sugerida:
+          "Confirmar o período e a origem dos dados antes de concluir que a operação está financeiramente estável.",
       });
     }
 
     const plano_acao = top3PlanoAcao(sinais);
     const resumo_executivo =
       riskScore >= 50
-        ? "Foram identificados pontos financeiros críticos nos dados e critérios consultados."
+        ? "Foram identificados pontos financeiros críticos nos dados consolidados."
         : riskScore >= 25
-          ? "Foram identificados pontos de atenção nos indicadores financeiros consultados."
+          ? "Foram identificados pontos de atenção nos indicadores financeiros consolidados."
           : sinais.some((signal) => signal.codigo === "sem_movimentacao_no_recorte")
-            ? "Não há movimentação financeira neste recorte; a estabilidade financeira não pode ser concluída."
-            : "Nenhum alerta foi identificado nos critérios financeiros disponíveis. Caixa, dívida e histórico não foram avaliados.";
+            ? "Não há movimentação financeira no histórico consultado; a estabilidade financeira não pode ser concluída."
+            : "Nenhum alerta foi identificado nos critérios financeiros disponíveis. A avaliação de caixa e dívida não faz parte desta leitura.";
+
+    const limitations = [
+      "Caixa e dívida não fazem parte das views consumidas por este motor.",
+      "A análise não substitui conciliação contábil ou bancária.",
+    ];
+    if (snapshot.historicoStatus !== "available" || !comparativo_mensal) {
+      limitations.push("Ainda não há duas competências mensais válidas para comparação.");
+    }
 
     return {
       ok: true,
@@ -255,9 +305,10 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
       ts: nowIso(),
       degraded: false,
       data_status: "available",
-      source: "public.financeiro_basico_view",
+      source: "public.vw_financeiro_resumo",
       periodo: snapshot.periodo ?? null,
       updated_at: snapshot.atualizado_em ?? null,
+      comparativo_mensal,
       kpis,
       sinais,
       plano_acao,
@@ -266,16 +317,15 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
         runtime: "pecuariatech-cfo-ultra-runtime",
         analytics_ready: true,
         python_ready: false,
-        source: "public.financeiro_basico_view",
-        limitations: [
-          "Caixa e dívida não fazem parte do snapshot consumido por este motor.",
-          "Não há série histórica disponível neste snapshot.",
-          "A análise não substitui conciliação contábil ou bancária.",
-        ],
+        source: "public.vw_financeiro_resumo",
+        limitations,
       },
     };
   } catch (error) {
-    console.error("[CFO][ENGINE] Erro ao analisar snapshot:", error instanceof Error ? error.name : "unknown_error");
+    console.error(
+      "[CFO][ENGINE] Erro ao analisar snapshot:",
+      error instanceof Error ? error.name : "unknown_error"
+    );
     return degradedResponse("unavailable", "financeiro_engine_runtime_error");
   }
 }
