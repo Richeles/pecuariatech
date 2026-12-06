@@ -331,6 +331,46 @@ export default async function NuraDirectorPage() {
             </article>
 
             <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-black text-[#173222]">Financeiro da conta Admin Master</h3>
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
+                  {statusText(report.financeiroAdmin.status)}
+                </span>
+              </div>
+              {report.financeiroAdmin.status === "available" ? (
+                <>
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    <div>
+                      <p className="text-xs text-[#668071]">Receita bruta registrada</p>
+                      <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroAdmin.receitaBruta)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-[#668071]">Despesas registradas</p>
+                      <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroAdmin.despesas)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-[#668071]">Resultado operacional</p>
+                      <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroAdmin.resultadoOperacional)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-[#668071]">Movimentações</p>
+                      <p className="mt-1 text-sm font-black text-[#173222]">{countText(report.financeiroAdmin.totalMovimentacoes)}</p>
+                    </div>
+                  </div>
+                </>
+              ) : report.financeiroAdmin.status === "empty" ? (
+                <p className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+                  A view financeira foi consultada para a identidade Admin Master e não encontrou lançamentos. Isso não comprova faturamento, caixa ou resultado corporativo zero fora desta fonte.
+                </p>
+              ) : (
+                <p className="mt-4 text-sm text-[#668071]">
+                  Fonte indisponível ou parcial. Indicadores não foram substituídos por zero.
+                </p>
+              )}
+              <p className="mt-3 text-xs leading-relaxed text-[#668071]">{report.financeiroAdmin.note}</p>
+            </article>
+
+            <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
               <h3 className="font-black text-[#173222]">Finanças agregadas dos titulares</h3>
               <p className="mt-1 text-xs text-[#668071]">{report.financeiroTitulares.source}</p>
               <div className="mt-4 grid grid-cols-2 gap-3">
