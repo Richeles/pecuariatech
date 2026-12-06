@@ -2,13 +2,13 @@ import Link from "next/link";
 import NuraDirectorChat from "./NuraDirectorChat";
 
 import {
-  getNuraDirectorOverview,
-} from "@/app/services/admin/nura/getNuraDirectorOverview";
+  getNuraDirectorOperationalSnapshot,
+} from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
 
 export const dynamic = "force-dynamic";
 
 export default async function NuraDirectorPage() {
-  const report = await getNuraDirectorOverview();
+  const report = await getNuraDirectorOperationalSnapshot();
 
   if ("status" in report) {
     const authorizationFailure =
@@ -47,6 +47,31 @@ export default async function NuraDirectorPage() {
   const planEntries = assinatura.plans
     ? Object.entries(assinatura.plans)
     : [];
+
+  const moduleLabels: Record<string, string> = {
+    rebanho: "Rebanho",
+    engorda: "Engorda",
+    lotesEngorda: "Lotes de engorda",
+    pastagens: "Pastagens",
+    piquetes: "Piquetes",
+    itensNutricao: "Itens de nutrição",
+    aplicacoesNutricao: "Aplicações de nutrição",
+    movimentacoesTitulares: "Movimentações dos titulares",
+  };
+  const moduleEntries = Object.entries(report.modulos);
+  const countText = (value: number | null) =>
+    value === null ? "Indisponível" : value.toLocaleString("pt-BR");
+  const moneyText = (value: number | null) =>
+    value === null
+      ? "Indisponível"
+      : value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  const statusText = (status: string) =>
+    ({
+      available: "Disponível",
+      empty: "Sem registros",
+      partial: "Parcial",
+      unavailable: "Indisponível",
+    })[status] ?? "Não classificado";
 
   const sourceStatus = {
     available: "Consulta concluída",
@@ -210,6 +235,148 @@ export default async function NuraDirectorPage() {
         </div>
       </section>
 
+      <section className="space-y-5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-black text-[#173222]">Monitoramento operacional 360°</h2>
+            <p className="mt-2 text-sm text-[#557564]">
+              Snapshot somente leitura das fontes existentes. Gerado em {new Date(report.generatedAt).toLocaleString("pt-BR", { timeZone: "America/Cuiaba" })}.
+            </p>
+          </div>
+          <a
+            href="/dashboard/admin/nura"
+            className="rounded-xl border border-[#dbe7de] px-4 py-2 text-xs font-bold text-[#28553b] hover:bg-[#f1f6f2]"
+          >
+            Atualizar leitura
+          </a>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Perfis registrados</p>
+            <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.perfis.records)}</p>
+            <p className="mt-1 text-xs text-[#668071]">{statusText(report.perfis.status)} · {report.perfis.source}</p>
+          </article>
+          <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Eventos do gateway</p>
+            <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.pagamentosGateway.totalEvents)}</p>
+            <p className="mt-1 text-xs text-[#668071]">
+              Validados: {countText(report.pagamentosGateway.validatedEvents)}
+            </p>
+          </article>
+          <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Fontes de módulos disponíveis</p>
+            <p className="mt-2 text-2xl font-black text-[#173222]">
+              {moduleEntries.filter(([, metric]) => metric.status === "available" || metric.status === "empty").length}/{moduleEntries.length}
+            </p>
+            <p className="mt-1 text-xs text-[#668071]">Fontes consultadas sem erro de leitura</p>
+          </article>
+          <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Financeiro dos titulares</p>
+            <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.financeiroTitulares.holders)}</p>
+            <p className="mt-1 text-xs text-[#668071]">Propriedades/titulares · não é receita da PecuariaTech</p>
+          </article>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-2">
+          <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
+            <h3 className="font-black text-[#173222]">Estado das fontes operacionais</h3>
+            <div className="mt-4 space-y-3">
+              {moduleEntries.map(([key, metric]) => (
+                <div key={key} className="flex items-center justify-between gap-4 border-b border-[#edf2ee] pb-3 last:border-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-[#173222]">{moduleLabels[key] ?? key}</p>
+                    <p className="mt-1 text-xs text-[#668071]">{metric.source}</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-sm font-black text-[#173222]">{countText(metric.records)}</p>
+                    <p className="text-xs text-[#668071]">{statusText(metric.status)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </article>
+
+          <div className="space-y-5">
+            <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
+              <h3 className="font-black text-[#173222]">Preços configurados nos planos</h3>
+              <p className="mt-1 text-xs text-[#668071]">{report.precosConfigurados.source} · preço de tabela, não recebimento</p>
+              {report.precosConfigurados.records === null ? (
+                <p className="mt-4 text-sm text-[#668071]">Fonte indisponível ou leitura parcial.</p>
+              ) : report.precosConfigurados.records.length === 0 ? (
+                <p className="mt-4 text-sm text-[#668071]">Nenhum preço ativo encontrado.</p>
+              ) : (
+                <div className="mt-4 space-y-2">
+                  {report.precosConfigurados.records.map((price) => (
+                    <div key={price.codigo} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="font-semibold text-[#173222]">{price.codigo}</span>
+                      <span className="text-right font-bold text-[#28553b]">{moneyText(price.precoMensal ?? price.precoAtual)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+
+            <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
+              <h3 className="font-black text-[#173222]">Finanças agregadas dos titulares</h3>
+              <p className="mt-1 text-xs text-[#668071]">{report.financeiroTitulares.source}</p>
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-xs text-[#668071]">Receitas declaradas</p>
+                  <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroTitulares.totalReceitas)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#668071]">Despesas declaradas</p>
+                  <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroTitulares.totalDespesas)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#668071]">Resultado informado</p>
+                  <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroTitulares.resultado)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-[#668071]">Leitura</p>
+                  <p className="mt-1 text-sm font-black text-[#173222]">{statusText(report.financeiroTitulares.status)}</p>
+                </div>
+              </div>
+              <p className="mt-3 text-xs leading-relaxed text-[#668071]">{report.financeiroTitulares.note}</p>
+            </article>
+
+            <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
+              <h3 className="font-black text-[#173222]">RTV</h3>
+              <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                <p>Colaboradores ativos: <strong>{countText(report.rtv.colaboradoresAtivos.records)}</strong></p>
+                <p>Carteira: <strong>{countText(report.rtv.carteira.records)}</strong></p>
+                <p>Atribuições: <strong>{countText(report.rtv.atribuicoes.records)}</strong></p>
+                <p>Comissões: <strong>{countText(report.rtv.comissoes.records)}</strong></p>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-black text-[#173222]">Versão da aplicação que atendeu esta consulta</h3>
+            <span className="rounded-full bg-[#f1f6f2] px-3 py-1 text-xs font-bold text-[#28553b]">
+              {report.aplicacao.environment}
+            </span>
+          </div>
+          <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <p><span className="text-[#668071]">Host:</span> <strong>{report.aplicacao.host ?? "Não informado"}</strong></p>
+            <p><span className="text-[#668071]">Branch:</span> <strong>{report.aplicacao.branch ?? "Não informada"}</strong></p>
+            <p><span className="text-[#668071]">Commit:</span> <strong>{report.aplicacao.commit?.slice(0, 7) ?? "Não informado"}</strong></p>
+            <p><span className="text-[#668071]">Gateway NURA:</span> <strong>{report.aplicacao.nuraGatewayConfigured ? "Configuração presente" : "Configuração incompleta"}</strong></p>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-[#668071]">{report.aplicacao.note}</p>
+        </article>
+
+        <article className="rounded-3xl border border-amber-200 bg-amber-50 p-6">
+          <h3 className="font-black text-amber-950">Limites atuais de telemetria</h3>
+          <p className="mt-2 text-sm leading-relaxed text-amber-900">
+            {report.telemetria.note} O painel acompanha as fontes e os registros consultados, mas não substitui monitoramento contínuo de erros, latência, navegação ou falhas de autenticação.
+          </p>
+        </article>
+      </section>
+
       <section className="grid gap-5 lg:grid-cols-2">
 
         <article className="rounded-3xl border border-[#dbe7de] bg-white p-7 shadow-sm">
@@ -238,7 +405,7 @@ export default async function NuraDirectorPage() {
           </p>
 
           <p className="mt-4 text-xs font-semibold text-amber-700">
-            Gateway executivo implementado localmente; rota no Render ainda aguarda publicação autorizada.
+            Serviço dedicado da NURA Diretoria no Render. A disponibilidade funcional é confirmada na execução de cada consulta.
           </p>
         </article>
 
