@@ -32,6 +32,36 @@ type Venda = {
   rtv_colaboradores?: { nome?: string; email?: string } | null;
 };
 
+type Comissao = {
+  id: string;
+  rtv_id: string;
+  assinatura_id: string;
+  payment_id: string;
+  valor_base: number | string;
+  percentual: number | string;
+  valor_comissao: number | string;
+  ajustes_total: number;
+  saldo_liquido: number;
+  status: string;
+  situacao_repasse: string;
+  ocorrido_em: string;
+  limite_comissao_em: string;
+  pago_em: string | null;
+  liberado_em: string | null;
+  rtv_colaboradores?: { nome?: string; email?: string }[] | null;
+};
+
+type ResumoComissoes = {
+  quantidade: number;
+  comissao_bruta_total: number;
+  ajustes_estorno_total: number;
+  saldo_liquido_total: number;
+  repasse_pendente: number;
+  repasse_liberado: number;
+  repasse_pago: number;
+  repasse_suspenso: number;
+};
+
 type SubscriptionOption = {
   id: string;
   user_id: string;
@@ -56,6 +86,14 @@ function formatDate(value: string | null) {
   return new Date(value).toLocaleDateString("pt-BR");
 }
 
+function formatCurrency(value: number | string) {
+  const amount = Number(value);
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  }).format(Number.isFinite(amount) ? amount : 0);
+}
+
 async function readError(response: Response) {
   const body = await response.json().catch(() => ({}));
   const messages: Record<string, string> = {
@@ -76,6 +114,8 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
   const [data, setData] = useState<ApiData>({ colaboradores: [], usuarios_disponiveis: [], produtores_disponiveis: [], assinaturas_disponiveis: [] });
   const [carteira, setCarteira] = useState<CarteiraItem[]>([]);
   const [vendas, setVendas] = useState<Venda[]>([]);
+  const [comissoes, setComissoes] = useState<Comissao[]>([]);
+  const [resumoComissoes, setResumoComissoes] = useState<ResumoComissoes | null>(null);
   const [nomeConvite, setNomeConvite] = useState("");
   const [nomeExistente, setNomeExistente] = useState("");
   const [email, setEmail] = useState("");
@@ -105,6 +145,8 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
     setData(rtvData);
     setCarteira(carteiraData.carteira ?? []);
     setVendas(vendasData.vendas ?? []);
+    setComissoes(vendasData.comissoes ?? []);
+    setResumoComissoes(vendasData.resumo_comissoes ?? null);
     const activeRtvIds = new Set((rtvData.colaboradores ?? []).filter((item: Colaborador) => item.ativo).map((item: Colaborador) => item.id));
     const availableProducers: Usuario[] = rtvData.produtores_disponiveis ?? [];
     const firstActiveRtvId = rtvData.colaboradores?.find((item: Colaborador) => item.ativo)?.id || "";
@@ -322,6 +364,87 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-lg font-black text-[#173222]">Comissões RTV</h2>
+            <p className="mt-1 text-sm text-[#557564]">
+              Livro-razão das comissões originadas por pagamentos confirmados no Mercado Pago. O percentual é o registrado para cada pagamento. A lista mostra os 200 registros mais recentes; os totais consideram o histórico completo.
+            </p>
+          </div>
+          {resumoComissoes && (
+            <span className="text-xs font-semibold text-[#557564]">
+              {resumoComissoes.quantidade} pagamento(s) com comissão
+            </span>
+          )}
+        </div>
+
+        {resumoComissoes && (
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <Metric label="Comissão bruta" value={formatCurrency(resumoComissoes.comissao_bruta_total)} />
+            <Metric label="Ajustes de estorno" value={formatCurrency(resumoComissoes.ajustes_estorno_total)} />
+            <Metric label="Saldo líquido" value={formatCurrency(resumoComissoes.saldo_liquido_total)} />
+            <Metric label="Repasse pendente" value={formatCurrency(resumoComissoes.repasse_pendente)} />
+            <Metric label="Repasse liberado" value={formatCurrency(resumoComissoes.repasse_liberado)} />
+            <Metric label="Repasse pago" value={formatCurrency(resumoComissoes.repasse_pago)} />
+          </div>
+        )}
+
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full min-w-[1050px] text-left text-sm">
+            <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]">
+              <tr>
+                <th className="py-3 pr-3">RTV</th>
+                <th className="py-3 pr-3">Assinatura</th>
+                <th className="py-3 pr-3">Pagamento</th>
+                <th className="py-3 pr-3">Base paga</th>
+                <th className="py-3 pr-3">Percentual</th>
+                <th className="py-3 pr-3">Comissão</th>
+                <th className="py-3 pr-3">Ajustes</th>
+                <th className="py-3 pr-3">Repasse</th>
+                <th className="py-3">Data</th>
+              </tr>
+            </thead>
+            <tbody>
+              {comissoes.map((item) => (
+                <tr key={item.id} className="border-b border-[#edf2ee]">
+                  <td className="py-3 pr-3 font-semibold text-[#173222]">
+                    {item.rtv_colaboradores?.[0]?.nome ?? item.rtv_id}
+                  </td>
+                  <td className="py-3 pr-3 font-mono text-xs" title={item.assinatura_id}>
+                    {item.assinatura_id.slice(0, 8)}
+                  </td>
+                  <td className="py-3 pr-3 font-mono text-xs" title={item.payment_id}>
+                    {item.payment_id.slice(-10)}
+                  </td>
+                  <td className="py-3 pr-3">{formatCurrency(item.valor_base)}</td>
+                  <td className="py-3 pr-3">{Number(item.percentual).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%</td>
+                  <td className="py-3 pr-3 font-bold">{formatCurrency(item.valor_comissao)}</td>
+                  <td className="py-3 pr-3">{formatCurrency(item.ajustes_total)}</td>
+                  <td className="py-3 pr-3">
+                    <span>{item.situacao_repasse}</span>
+                    <span className="mt-1 block text-[10px] text-[#718578]">comissão: {item.status}</span>
+                  </td>
+                  <td className="py-3">{formatDate(item.ocorrido_em)}</td>
+                </tr>
+              ))}
+              {!comissoes.length && (
+                <tr>
+                  <td colSpan={9} className="py-6 text-center text-[#557564]">
+                    Nenhuma comissão registrada. O registro é criado pelo webhook após confirmação do pagamento e validação da carteira RTV na data do pagamento.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        {resumoComissoes && (
+          <p className="mt-3 text-[11px] text-[#718578]">
+            Repasse suspenso: {formatCurrency(resumoComissoes.repasse_suspenso)}. O resumo é somente leitura e não libera nem efetua pagamentos.
+          </p>
+        )}
       </section>
 
       <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
