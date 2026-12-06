@@ -18,6 +18,8 @@ export type FinanceiroSnapshot = {
   despesas: number;
   lucro: number;
   margem: number | null;
+  quantidadeReceitas?: number | null;
+  quantidadeDespesas?: number | null;
   periodo?: string | null;
   atualizado_em?: string | null;
   serieMensal?: FinanceiroSerieMensal[];
@@ -60,7 +62,7 @@ async function getConsolidatedSnapshot(
   ] = await Promise.all([
     supabase
       .from("vw_financeiro_resumo")
-      .select("total_receitas, total_despesas, lucro")
+      .select("total_receitas, total_despesas, lucro, qtde_receitas, qtde_despesas")
       .eq("user_id", userId)
       .maybeSingle(),
     supabase
@@ -84,6 +86,8 @@ async function getConsolidatedSnapshot(
   const receita = readFiniteNumber(row, ["total_receitas"]);
   const despesas = readFiniteNumber(row, ["total_despesas"]);
   const lucro = readFiniteNumber(row, ["lucro"]);
+  const quantidadeReceitas = readFiniteNumber(row, ["qtde_receitas"]);
+  const quantidadeDespesas = readFiniteNumber(row, ["qtde_despesas"]);
 
   const missing = [
     receita === null ? "receita" : null,
@@ -149,6 +153,8 @@ async function getConsolidatedSnapshot(
       despesas,
       lucro,
       margem: receita > 0 ? Number(((lucro / receita) * 100).toFixed(2)) : null,
+      quantidadeReceitas,
+      quantidadeDespesas,
       periodo: "Consolidado do histórico financeiro disponível",
       atualizado_em: null,
       serieMensal,

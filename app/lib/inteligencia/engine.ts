@@ -51,6 +51,9 @@ type CFOResponse = {
     custos_totais: number | null;
     resultado_operacional: number | null;
     margem_operacional_pct: number | null;
+    quantidade_receitas: number | null;
+    quantidade_despesas: number | null;
+    movimentacoes: number | null;
   };
   sinais: SinalCFO[];
   plano_acao: CFOAction[];
@@ -92,6 +95,9 @@ function degradedResponse(status: CFODataStatus, error: string): CFOResponse {
       custos_totais: null,
       resultado_operacional: null,
       margem_operacional_pct: null,
+      quantidade_receitas: null,
+      quantidade_despesas: null,
+      movimentacoes: null,
     },
     sinais: [],
     plano_acao: [],
@@ -102,6 +108,7 @@ function degradedResponse(status: CFODataStatus, error: string): CFOResponse {
       python_ready: false,
       source: "public.vw_financeiro_resumo",
       limitations: [
+        "Os indicadores representam somente a conta autenticada, não a receita corporativa da PecuariaTech.",
         "Caixa e dívida não fazem parte das views consumidas por este motor.",
         "A análise financeira não substitui conciliação contábil ou bancária.",
       ],
@@ -185,13 +192,14 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
       custos_totais: despesas,
       resultado_operacional: resultado,
       margem_operacional_pct: margem,
+      quantidade_receitas: snapshot.quantidadeReceitas ?? null,
+      quantidade_despesas: snapshot.quantidadeDespesas ?? null,
+      movimentacoes:
+        snapshot.quantidadeReceitas !== null && snapshot.quantidadeReceitas !== undefined &&
+        snapshot.quantidadeDespesas !== null && snapshot.quantidadeDespesas !== undefined
+          ? snapshot.quantidadeReceitas + snapshot.quantidadeDespesas
+          : null,
     };
-
-    let riskScore = 0;
-    if (resultado < 0) riskScore += 35;
-    if (receita === 0 && despesas > 0) riskScore += 35;
-    else if (receita > 0 && despesas > receita) riskScore += 25;
-    if (receita > 0 && margem !== null && margem <= 5) riskScore += 10;
 
     const sinais: SinalCFO[] = [];
 
@@ -208,18 +216,6 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
       });
     }
 
-    if (receita > 0 && margem !== null && margem <= 5) {
-      sinais.push({
-        eixo: "contabil",
-        tipo: "alerta",
-        codigo: "margem_critica",
-        severidade: "media",
-        prioridade: 2,
-        mensagem: "A margem consolidada está em faixa crítica pelo critério atual do CFO (até 5%).",
-        acao_sugerida:
-          "Revisar classificação de receitas e despesas e comparar a margem com períodos equivalentes antes de alterar a operação.",
-      });
-    }
 
     if (receita > 0 && despesas > receita) {
       sinais.push({
@@ -247,26 +243,6 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
       });
     }
 
-    if (
-      comparativo_mensal &&
-      comparativo_mensal.variacaoReceitaPct !== null &&
-      comparativo_mensal.variacaoReceitaPct <= -15
-    ) {
-      sinais.push({
-        eixo: "estrategico",
-        tipo: "info",
-        codigo: "queda_receita_mensal",
-        severidade: "baixa",
-        prioridade: 4,
-        mensagem:
-          "A receita registrada caiu " +
-          Math.abs(comparativo_mensal.variacaoReceitaPct).toFixed(1) +
-          "% de " + comparativo_mensal.periodoAnterior +
-          " para " + comparativo_mensal.periodoAtual + ".",
-        acao_sugerida:
-          "Verificar sazonalidade, lançamentos pendentes e mudanças no volume de operação antes de concluir que houve perda estrutural de receita.",
-      });
-    }
 
     if (receita === 0 && despesas === 0 && resultado === 0) {
       sinais.push({
@@ -282,14 +258,11 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
     }
 
     const plano_acao = top3PlanoAcao(sinais);
+    const alertasObjetivos = sinais.filter((signal) => signal.tipo === "alerta");
     const resumo_executivo =
-      riskScore >= 50
-        ? "Foram identificados pontos financeiros críticos nos dados consolidados."
-        : riskScore >= 25
-          ? "Foram identificados pontos de atenção nos indicadores financeiros consolidados."
-          : sinais.some((signal) => signal.codigo === "sem_movimentacao_no_recorte")
-            ? "Não há movimentação financeira no histórico consultado; a estabilidade financeira não pode ser concluída."
-            : "Nenhum alerta foi identificado nos critérios financeiros disponíveis. A avaliação de caixa e dívida não faz parte desta leitura.";
+      alertasObjetivos.length > 0
+        ? "Foram identificados alertas objetivos nos lançamentos financeiros da conta autenticada."
+        : "Nenhum alerta objetivo foi identificado nos critérios disponíveis. Isso não substitui conciliação contábil, bancária ou análise de caixa."
 
     const limitations = [
       "Caixa e dívida não fazem parte das views consumidas por este motor.",

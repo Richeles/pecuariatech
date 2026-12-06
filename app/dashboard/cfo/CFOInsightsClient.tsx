@@ -43,6 +43,9 @@ type CFOIntelligenceResponse = {
     custos_totais: number | null;
     resultado_operacional: number | null;
     margem_operacional_pct: number | null;
+    quantidade_receitas: number | null;
+    quantidade_despesas: number | null;
+    movimentacoes: number | null;
   };
   sinais: CFOIntelligenceSignal[];
   plano_acao: Array<{
@@ -338,7 +341,7 @@ export default function CFOInsightsClient() {
           <div>
             <h3 className="text-sm font-black tracking-[0.18em] text-[#17452d]">MOTOR CFO INTELIGENTE</h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              Visão consolidada conectada às views financeiras existentes e à série mensal por competência.
+              Dados da conta autenticada, consultados nas views financeiras existentes e na série mensal por competência.
             </p>
           </div>
           <span className={`rounded-full px-3 py-2 text-xs font-bold ${
@@ -376,10 +379,10 @@ export default function CFOInsightsClient() {
               <>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   {[
-                    ["Receita", formatCFOCurrency(cfoIntelligence.kpis.receita_total)],
-                    ["Despesas", formatCFOCurrency(cfoIntelligence.kpis.custos_totais)],
-                    ["Resultado", formatCFOCurrency(cfoIntelligence.kpis.resultado_operacional)],
-                    ["Margem", formatCFOPercent(cfoIntelligence.kpis.margem_operacional_pct)],
+                    ["Receita bruta registrada", formatCFOCurrency(cfoIntelligence.kpis.receita_total)],
+                    ["Despesas registradas", formatCFOCurrency(cfoIntelligence.kpis.custos_totais)],
+                    ["Resultado operacional registrado", formatCFOCurrency(cfoIntelligence.kpis.resultado_operacional)],
+                    ["Margem sobre receita", formatCFOPercent(cfoIntelligence.kpis.margem_operacional_pct)],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                       <p className="text-xs font-semibold text-slate-500">{label}</p>
@@ -387,6 +390,30 @@ export default function CFOInsightsClient() {
                     </div>
                   ))}
                 </div>
+
+                <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-3">
+                  <div>
+                    <p className="text-xs text-slate-500">Lançamentos de receita</p>
+                    <p className="mt-1 text-base font-black text-slate-900">
+                      {cfoIntelligence.kpis.quantidade_receitas?.toLocaleString("pt-BR") ?? "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-500">Lançamentos de despesa</p>
+                    <p className="mt-1 text-base font-black text-slate-900">
+                      {cfoIntelligence.kpis.quantidade_despesas?.toLocaleString("pt-BR") ?? "—"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-slate-500">Movimentações analisadas</p>
+                    <p className="mt-1 text-base font-black text-slate-900">
+                      {cfoIntelligence.kpis.movimentacoes?.toLocaleString("pt-BR") ?? "—"}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-500">
+                  O resultado é calculado como receita registrada menos despesas registradas. Não equivale a lucro líquido contábil nem a fluxo de caixa conciliado.
+                </p>
 
                 {cfoIntelligence.comparativo_mensal ? (
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
