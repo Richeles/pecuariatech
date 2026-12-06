@@ -43,7 +43,6 @@ export function permissoesDoPlano(plano: PlanoNivel): Permissoes {
     case "profissional":
       return {
         ...base,
-        engorda_base: true,
         financeiro: true,
       };
 
@@ -61,7 +60,6 @@ export function permissoesDoPlano(plano: PlanoNivel): Permissoes {
         engorda_base: true,
         engorda_ultra: true,
         financeiro: true,
-        cfo: true,
         multiusuario: true,
       };
 
