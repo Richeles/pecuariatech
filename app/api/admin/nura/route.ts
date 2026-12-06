@@ -2,7 +2,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
-import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
 export const runtime = "nodejs";
