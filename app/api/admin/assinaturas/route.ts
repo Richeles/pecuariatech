@@ -96,11 +96,14 @@ export async function GET() {
         return responseError("subscriptions_query_failed", 500);
       }
 
+      const batch = Array.isArray(data)
+        ? (data as unknown as AssinaturaRow[])
+        : [];
+
       if (offset === 0) {
-        totalRecords = typeof count === "number" ? count : (data?.length ?? 0);
+        totalRecords = typeof count === "number" ? count : batch.length;
       }
 
-      const batch = (data ?? []) as AssinaturaRow[];
       rows.push(...batch);
 
       if (batch.length < pageSize) break;

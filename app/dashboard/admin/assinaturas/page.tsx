@@ -23,7 +23,7 @@ function moeda(value: number) {
   }).format(value);
 }
 
-function data(value: string | null, withTime = false) {
+function formatDate(value: string | null, withTime = false) {
   if (!value) return "—";
   const parsed = new Date(value);
   if (!Number.isFinite(parsed.getTime())) return "—";
@@ -124,9 +124,9 @@ export default async function AdminAssinaturasPage() {
                   <td className="p-3">{assinatura.nivel ?? "Não definido"}</td>
                   <td className="p-3">{moeda(assinatura.valor_pago)}</td>
                   <td className="p-3">{assinatura.status}</td>
-                  <td className="p-3">{data(assinatura.data_inicio)}</td>
-                  <td className="p-3">{data(assinatura.data_fim)}</td>
-                  <td className="p-3">{data(assinatura.created_at, true)}</td>
+                  <td className="p-3">{formatDate(assinatura.data_inicio)}</td>
+                  <td className="p-3">{formatDate(assinatura.data_fim)}</td>
+                  <td className="p-3">{formatDate(assinatura.created_at, true)}</td>
                 </tr>
               ))}
             </tbody>
