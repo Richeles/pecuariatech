@@ -747,11 +747,17 @@ export default function PlanoClient() {
                     {assinaturaPagaAtiva ? (
                       <div className="min-h-14">
                         <span className="block text-sm font-bold text-emerald-300">
-                          Cotação proporcional
+                          {isActive
+                            ? "Plano vigente"
+                            : podeUpgrade
+                              ? "Cotação proporcional"
+                              : "Indisponível nesta etapa"}
                         </span>
-                        <span className="mt-1 block text-xs leading-relaxed text-[#A7F3D0]/60">
-                          Considera o ciclo vigente e o crédito comprovado no histórico
-                        </span>
+                        {podeUpgrade && (
+                          <span className="mt-1 block text-xs leading-relaxed text-[#A7F3D0]/60">
+                            Crédito calculado pelo pagamento e pelos dias restantes
+                          </span>
+                        )}
                       </div>
                     ) : preco !== null ? (
                       <>
