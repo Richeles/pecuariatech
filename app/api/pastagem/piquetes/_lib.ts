@@ -1,5 +1,6 @@
 ﻿import { cookies } from "next/headers";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 
@@ -15,7 +16,7 @@ export type PiqueteContext =
       error: string;
     };
 
-export async function getPiqueteContext(): Promise<PiqueteContext> {
+export async function getPiqueteContext(request: Request): Promise<PiqueteContext> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -77,6 +78,18 @@ export async function getPiqueteContext(): Promise<PiqueteContext> {
         error: authorization.reason,
       };
     }
+
+    // Plan Gate canônico: sessão, assinatura/concessão/trial e benefício Pastagem.
+    const planAccess = await requireBenefitSSR("pastagem", request);
+
+    if (!planAccess.allowed) {
+      return {
+        ok: false,
+        status: planAccess.httpStatus,
+        error: planAccess.reason,
+      };
+    }
+
     // Service Role somente no servidor.
     // Todas as consultas operacionais devem filtrar pelo userId validado.
     const db = createClient(url, serviceKey, {
