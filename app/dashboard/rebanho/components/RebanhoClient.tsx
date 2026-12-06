@@ -188,7 +188,7 @@ export default function RebanhoClient() {
   }, [filtered]);
 
   const scoreBiologico = data?.score_pi ?? runtimeAI?.diagnostico?.score_biologico ?? 0;
-  const risco = data?.risco_estrutural?.toUpperCase() ?? runtimeAI?.diagnostico?.risco ?? "BAIXO";
+  const risco = data?.risco_estrutural?.toUpperCase() ?? runtimeAI?.diagnostico?.risco ?? "INDISPONÍVEL";
   const compliance = data?.capital_score ?? runtimeAI?.diagnostico?.compliance ?? 0;
   const gmd = data?.gmd ?? 0;
   const quantidade = (data as any)?.quantidade ?? resumo.total;
@@ -265,6 +265,8 @@ export default function RebanhoClient() {
           diagnostico={runtimeAI?.diagnostico}
           advisory={runtimeAI?.advisory || []}
           decisao={runtimeAI?.decisao_recomendada}
+          runtimeOnline={runtimeAI?.runtime_online}
+          runtimeStatus={runtimeAI?.runtime_status}
         />
 
         {/* CADASTRO ANIMAL */}
