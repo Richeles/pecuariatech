@@ -45,7 +45,9 @@ type StatusAssinatura = {
 };
 
 type UpgradeQuote = {
-  init_point: string;
+  upgrade_id: string;
+  requires_payment: boolean;
+  init_point: string | null;
   quote: {
     plano_atual: string;
     plano_novo: string;
@@ -437,16 +439,12 @@ export default function PlanoClient() {
           );
         }
 
-        if (data.upgraded_without_charge === true) {
-          setMensagem("Seu crédito cobriu integralmente a evolução. O novo plano foi aplicado sem nova cobrança.");
-          window.location.reload();
-          return;
-        }
-
         if (
-          typeof data.init_point !== "string" ||
-          !data.init_point ||
-          !data.quote
+          typeof data.upgrade_id !== "string" ||
+          !data.upgrade_id ||
+          !data.quote ||
+          typeof data.requires_payment !== "boolean" ||
+          (data.requires_payment && (typeof data.init_point !== "string" || !data.init_point))
         ) {
           throw new Error("A cotação de migração retornou dados incompletos.");
         }
@@ -523,6 +521,45 @@ export default function PlanoClient() {
     }
   }
 
+  async function confirmarUpgradeComCredito() {
+    if (!upgradeQuote || upgradeQuote.requires_payment) return;
+
+    setLoading(upgradeQuote.quote.plano_novo);
+    setMensagem("");
+
+    try {
+      const response = await fetch("/api/assinaturas/upgrade", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          confirm_upgrade_id: upgradeQuote.upgrade_id,
+        }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.ok !== true || data?.upgraded_without_charge !== true) {
+        throw new Error(
+          data?.message ||
+          data?.error ||
+          "Não foi possível confirmar a evolução sem cobrança."
+        );
+      }
+
+      setUpgradeQuote(null);
+      window.location.reload();
+    } catch (error) {
+      console.error("[PLANOS][UPGRADE_CONFIRM]", error);
+      setMensagem(
+        error instanceof Error
+          ? error.message
+          : "A evolução não foi confirmada. Seu plano atual permanece ativo."
+      );
+    } finally {
+      setLoading(null);
+    }
+  }
+
   // =====================================================
   // INTERFACE
   // =====================================================
@@ -593,50 +630,51 @@ export default function PlanoClient() {
 
         {/* SELEÇÃO DO PERÍODO */}
 
-        <div className="max-w-3xl mx-auto mb-10">
-          <h2 className="text-center text-white font-bold mb-4">
-            {assinaturaPagaAtiva ? "Período do ciclo atual (preservado)" : "Escolha o período de contratação"}
-          </h2>
+        {!assinaturaPagaAtiva ? (
+          <div className="max-w-3xl mx-auto mb-10">
+            <h2 className="text-center text-white font-bold mb-4">
+              Escolha o período de contratação
+            </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {PERIODOS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setPeriodo(item.id);
-                  setMensagem("");
-                }}
-                disabled={loading !== null || assinaturaPagaAtiva}
-                aria-pressed={periodo === item.id}
-                className={`rounded-xl border p-4 text-center transition ${
-                  periodo === item.id
-                    ? "border-[#34D399] bg-[#34D399]/15 ring-2 ring-[#34D399]/30"
-                    : "border-[#34D399]/20 bg-[#1A3F2A]/50 hover:border-[#34D399]/50"
-                }`}
-              >
-                <span
-                  className={`block font-bold ${
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {PERIODOS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setPeriodo(item.id);
+                    setMensagem("");
+                  }}
+                  disabled={loading !== null}
+                  aria-pressed={periodo === item.id}
+                  className={`rounded-xl border p-4 text-center transition ${
                     periodo === item.id
-                      ? "text-[#34D399]"
-                      : "text-white"
+                      ? "border-[#34D399] bg-[#34D399]/15 ring-2 ring-[#34D399]/30"
+                      : "border-[#34D399]/20 bg-[#1A3F2A]/50 hover:border-[#34D399]/50"
                   }`}
                 >
-                  {item.nome}
-                </span>
+                  <span
+                    className={`block font-bold ${
+                      periodo === item.id
+                        ? "text-[#34D399]"
+                        : "text-white"
+                    }`}
+                  >
+                    {item.nome}
+                  </span>
 
-                <span className="block text-xs text-[#A7F3D0]/50 mt-1">
-                  {item.descricao}
-                </span>
-              </button>
-            ))}
+                  <span className="block text-xs text-[#A7F3D0]/50 mt-1">
+                    {item.descricao}
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
-          {assinaturaPagaAtiva && (
-            <p className="mt-3 text-center text-xs text-[#A7F3D0]/60">
-              A migração preserva o período já contratado. A cotação usa o ciclo vigente e o crédito dos dias não utilizados.
-            </p>
-          )}
-        </div>
+        ) : (
+          <div className="mx-auto mb-10 max-w-3xl rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-center text-sm text-emerald-100">
+            O período mensal, trimestral ou anual será identificado pelo pagamento vigente e preservado na migração.
+          </div>
+        )}
 
         {/* PLANOS */}
 
@@ -871,13 +909,28 @@ export default function PlanoClient() {
               >
                 Voltar
               </button>
-              <button
-                type="button"
-                onClick={() => window.location.assign(upgradeQuote.init_point)}
-                className="min-h-12 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-[#062017] hover:bg-emerald-400"
-              >
-                Continuar ao Mercado Pago
-              </button>
+              {upgradeQuote.requires_payment ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (upgradeQuote.init_point) {
+                      window.location.assign(upgradeQuote.init_point);
+                    }
+                  }}
+                  className="min-h-12 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-[#062017] hover:bg-emerald-400"
+                >
+                  Continuar ao Mercado Pago
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void confirmarUpgradeComCredito()}
+                  disabled={loading !== null}
+                  className="min-h-12 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-[#062017] hover:bg-emerald-400 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {loading ? "Confirmando evolução..." : "Confirmar evolução sem cobrança"}
+                </button>
+              )}
             </div>
           </div>
         </div>
