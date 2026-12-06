@@ -44,15 +44,17 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const requestedUserId = searchParams.get("user_id");
     const supabase = getSupabase();
-    let query = supabase.from("vw_pastagem").select("*");
+    // Admin Master opera na própria conta por padrão, como um produtor.
+    // A consulta de outro cliente continua possível somente com user_id explícito.
+    const targetUserId =
+      authorization.actor === "admin_master" && requestedUserId
+        ? requestedUserId.trim()
+        : authorization.userId;
 
-    if (authorization.actor === "admin_master") {
-      if (requestedUserId) {
-        query = query.eq("user_id", requestedUserId);
-      }
-    } else {
-      query = query.eq("user_id", authorization.userId);
-    }
+    let query = supabase
+      .from("vw_pastagem")
+      .select("*")
+      .eq("user_id", targetUserId);
     const { data, error } = await query;
     if (error) {
       console.error("[Pastagem GET] Erro:", error);
@@ -98,14 +100,22 @@ const body = await req.json();
       capacidade_suporte,    // UA/ha
     } = body;
 
-    if (!user_id || !nome || !area) {
-      return respond(null, "Campos obrigatorios: user_id, nome, area", 400);
+    if (!nome || area === undefined || area === null || area === "") {
+      return respond(null, "Campos obrigatórios: nome e área", 400);
     }
 
+    // Sem user_id explícito, inclusive para o Admin Master, a gravação
+    // pertence à identidade autenticada. Isso evita titularidade fixa no front-end.
     const targetUserId =
-      authorization.actor === "admin_master"
-        ? user_id
+      authorization.actor === "admin_master" &&
+      typeof user_id === "string" &&
+      user_id.trim()
+        ? user_id.trim()
         : authorization.userId;
+
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetUserId)) {
+      return respond(null, "Titular da pastagem inválido", 400);
+    }
 
     const supabase = getSupabase();
 
@@ -144,7 +154,7 @@ const body = await req.json();
       return respond(null, error.message, 500);
     }
 
-    return respond(data, "Piquete adicionado com dados nutricionais", 201);
+    return respond(data, "Pastagem cadastrada com sucesso", 201);
   } catch (err: any) {
     console.error("[Pastagem POST] Excecao:", err);
     return respond(null, err?.message || "Erro ao adicionar piquete", 500);
