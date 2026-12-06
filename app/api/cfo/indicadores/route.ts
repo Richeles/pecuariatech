@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   try {
     const access = await requireNonRtvOperationalAccess();
 
-    if (!access.allowed) {
+    if ("reason" in access) {
       return json({ erro: access.reason }, access.status);
     }
 
