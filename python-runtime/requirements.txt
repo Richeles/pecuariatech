@@ -7,7 +7,9 @@ requests==2.31.0
 httpx
 reportlab
 openpyxl
-pandas==2.2.3
+xlrd==2.0.1
+python-docx==1.1.2
+pandas==2.3.3
 pdfplumber==0.10.3
 chardet==5.2.0
 PyPDF2==3.0.1

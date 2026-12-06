@@ -54,14 +54,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // O importador é acessado pela área Financeiro; benefício essencial transversal.
-    if (status.beneficios.financeiro !== true) {
-      return NextResponse.json(
-        { error: "Financeiro não disponível para este acesso." },
-        { status: 403 }
-      );
-    }
-
     // Segredo interno compartilhado somente entre Vercel e Motor π.
     // Fallback mantém compatibilidade com o segredo já usado pelo eixo ESR.
     const internalToken =
@@ -119,6 +111,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Tipo de importação inválido." },
         { status: 400 }
+      );
+    }
+
+    // Gate explícito por domínio. Em modo "auto", o Motor π identifica o módulo
+    // e o PersistenceMotor revalida o benefício antes de qualquer INSERT.
+    const beneficioPorTipo: Record<string, string> = {
+      financeiro: "financeiro",
+      rebanho: "rebanho",
+      pastagem: "pastagem",
+      engorda: "engorda_base",
+    };
+    const beneficioRequerido = beneficioPorTipo[tipo];
+
+    if (
+      beneficioRequerido &&
+      status.beneficios[beneficioRequerido as keyof typeof status.beneficios] !== true
+    ) {
+      return NextResponse.json(
+        { error: `O plano atual não inclui importação para o módulo ${tipo}.` },
+        { status: 403 }
       );
     }
 
@@ -187,6 +199,21 @@ export async function POST(req: NextRequest) {
             payload.error ??
             payload.detail ??
             "Falha no processamento do Motor π.",
+          status: payload.status ?? "failed",
+          module: payload.module ?? null,
+          avisos_normalizacao: Array.isArray(payload.avisos_normalizacao)
+            ? payload.avisos_normalizacao
+            : [],
+          erros_validacao: Array.isArray(payload.erros_validacao)
+            ? payload.erros_validacao
+            : [],
+          inseridos: Number(payload.inseridos ?? 0),
+          novos_confirmados: Number(payload.novos_confirmados ?? 0),
+          ja_existiam: Number(payload.ja_existiam ?? 0),
+          possivelmente_persistido: payload.possibly_persisted === true,
+          reenvio_automatico: payload.reenvio_automatico === true,
+          erros: Number(payload.erros ?? 0),
+          trace_id: payload.trace_id ?? null,
           request_id: requestId,
         },
         { status: statusCode }
@@ -208,7 +235,13 @@ export async function POST(req: NextRequest) {
 
     if (aborted) {
       return NextResponse.json(
-        { error: "Tempo limite excedido no Motor π." },
+        {
+          error: "Tempo limite excedido. O Motor π pode ter persistido parte do arquivo; confira o módulo antes de reenviar.",
+          status: "unknown",
+          possibly_persisted: true,
+          reenvio_automatico: false,
+          request_id: requestId,
+        },
         { status: 504 }
       );
     }
