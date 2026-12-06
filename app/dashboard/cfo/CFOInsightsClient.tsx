@@ -29,25 +29,25 @@ export default function CFOInsightsClient() {
   // ============================================================
   // 1. BADGES DE INTERPRETAÇÃO
   // ============================================================
-  const interpretacaoROI = roi > 100 ? "RETORNO EXCEPCIONAL" : roi > 50 ? "BOM RETORNO" : "RETORNO MODERADO";
-  const interpretacaoMargem = margem > 50 ? "MARGEM SÓLIDA" : margem > 30 ? "MARGEM OPERACIONAL" : "ATENÇÃO";
+  const interpretacaoROI = "RESULTADO / RECEITA";
+  const interpretacaoMargem = "MARGEM CONSOLIDADA";
   const interpretacaoScore = scorePi > 80 ? "EXCELENTE" : scorePi > 60 ? "BOM" : "ATENÇÃO";
   const interpretacaoCapital = capitalScore > 80 ? "MATURIDADE ELEVADA" : capitalScore > 60 ? "MATURIDADE INTERMEDIÁRIA" : "ATENÇÃO";
-  const interpretacaoRisco = risco === "BAIXO" ? "RISCO CONTROLADO" : risco === "MODERADO" ? "ATENÇÃO" : "CRÍTICO";
+  const interpretacaoRisco = risco === "BAIXO" ? "RISCO BAIXO" : risco === "MODERADO" ? "RISCO MODERADO" : risco === "ALTO" ? "RISCO ALTO" : "SEM CLASSIFICAÇÃO";
 
   // ============================================================
   // 2. INDICADORES DE TENDÊNCIA
   // ============================================================
-  const tendenciaROI = roi > 500 ? "↑ +12%" : roi > 300 ? "↑ +8%" : "→ Estável";
-  const tendenciaMargem = margem > 80 ? "↑ +5%" : margem > 50 ? "↑ +3%" : "→ Estável";
-  const tendenciaScore = scorePi > 90 ? "↑ +2%" : scorePi > 70 ? "↑ +1%" : "→ Estável";
-  const tendenciaGMD = gmd > 1.2 ? "↑ +0.08" : gmd > 0.8 ? "→ +0.02" : "↓ -0.05";
+  const tendenciaROI = "Sem série histórica";
+  const tendenciaMargem = "Sem série histórica";
+  const tendenciaScore = "Sem série histórica";
+  const tendenciaGMD = "Sem histórico de pesagens";
 
   // ============================================================
   // 3. RADAR FINANCEIRO
   // ============================================================
   const radarData = [
-    { pilar: "ROI", valor: Math.min(roi / 10, 100) },
+    { pilar: "Resultado/receita", valor: Math.min(roi / 10, 100) },
     { pilar: "Margem", valor: Math.min(margem, 100) },
     { pilar: "Score π", valor: scorePi },
     { pilar: "Capital Score", valor: capitalScore },
@@ -59,11 +59,8 @@ export default function CFOInsightsClient() {
   // 4. RECOMENDAÇÃO EXECUTIVA
   // ============================================================
   const recomendacao =
-    roi > 100 && margem > 50
-      ? "🔍 Com base no ROI excepcional e margem sólida, recomenda-se expandir investimento em áreas de maior retorno e consolidar a operação atual."
-      : roi > 50 && margem > 30
-      ? "📈 A operação está gerando bom retorno. Considere otimizar custos para aumentar a margem e alcançar patamares superiores."
-      : "⚠️ A rentabilidade está abaixo do esperado. Recomenda-se revisar a estrutura de custos e buscar eficiência operacional.";
+    "A leitura atual representa os indicadores consolidados disponíveis. Recomendações de expansão, redução de custos ou mudança operacional exigem comparação entre períodos e validação dos lançamentos de origem.";
+
 
   // ============================================================
   // EXPORTAÇÃO RELATÓRIO COMPLETO
@@ -74,10 +71,10 @@ export default function CFOInsightsClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          user_id: data?.user_id || "96a1a441-c0f6-43b2-9cb7-4fadc17fd261",
           dados: data,
         }),
       });
+      if (!res.ok) throw new Error("Falha na exportação do relatório");
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -119,7 +116,7 @@ export default function CFOInsightsClient() {
         {/* ROI */}
         <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500">ROI</span>
+            <span className="text-sm text-slate-500">Resultado / receita</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoROI}</span>
           </div>
           <div className="text-3xl font-black text-slate-900 mt-1">{roi.toFixed(1)}%</div>
@@ -140,10 +137,10 @@ export default function CFOInsightsClient() {
         <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
           <div className="flex items-center justify-between">
             <span className="text-sm text-slate-500">EBITDA</span>
-            <span className="text-xs font-bold text-emerald-600">CAIXA SAUDÁVEL</span>
+            <span className="text-xs font-bold text-slate-500">VALOR CONSOLIDADO</span>
           </div>
           <div className="text-3xl font-black text-slate-900 mt-1">R$ {ebitda.toLocaleString()}</div>
-          <div className="text-xs text-emerald-500 mt-1">↑ +5%</div>
+          <div className="text-xs text-slate-500 mt-1">Sem série histórica</div>
         </div>
 
         {/* Score π */}
@@ -163,7 +160,7 @@ export default function CFOInsightsClient() {
             <span className="text-xs font-bold text-emerald-600">{interpretacaoCapital}</span>
           </div>
           <div className="text-3xl font-black text-emerald-700 mt-1">{capitalScore.toFixed(1)}</div>
-          <div className="text-xs text-emerald-500 mt-1">↑ +3%</div>
+          <div className="text-xs text-slate-500 mt-1">Índice consolidado</div>
         </div>
 
         {/* Risco */}
@@ -187,7 +184,7 @@ export default function CFOInsightsClient() {
           >
             {risco}
           </div>
-          <div className="text-xs text-emerald-500 mt-1">→ Estável</div>
+          <div className="text-xs text-slate-500 mt-1">Classificação atual</div>
         </div>
       </div>
 
@@ -207,7 +204,7 @@ export default function CFOInsightsClient() {
           <div className="flex items-center justify-between">
             <span className="text-sm text-slate-500">Lotação (UA/ha)</span>
             <span className="text-xs font-bold text-emerald-600">
-              {lotacao < 0.5 ? "POTENCIAL DE EXPANSÃO" : "LOTAÇÃO ADEQUADA"}
+              "INDICADOR OPERACIONAL"
             </span>
           </div>
           <div className="text-3xl font-black text-slate-900 mt-1">{lotacao.toFixed(2)}</div>
@@ -254,7 +251,7 @@ export default function CFOInsightsClient() {
         </p>
         <div className="mt-4 flex flex-wrap gap-4 text-xs text-[#A7F3D0]/80">
           <span className="flex items-center gap-1">
-            <span className="text-[#34D399]">✅</span> ROI: {roi.toFixed(1)}%
+            <span className="text-[#34D399]">✅</span> Resultado/receita: {roi.toFixed(1)}%
           </span>
           <span className="flex items-center gap-1">
             <span className="text-[#34D399]">✅</span> EBITDA: R$ {ebitda.toLocaleString()}
