@@ -67,6 +67,19 @@ type ProducerAccountsMetric = {
   note: string;
 };
 
+type CheckoutLeadMetric = {
+  source: "public.leads_checkout_abandonado";
+  status: SourceStatus;
+  total: number | null;
+  recovered: number | null;
+  pending: number | null;
+  unknownStatus: number | null;
+  analyzedRecords: number;
+  complete: boolean;
+  issue?: string;
+  note: string;
+};
+
 type ApplicationMetric = {
   source: "vercel_runtime_environment";
   environment: string;
@@ -108,6 +121,7 @@ export type NuraOperationalSnapshot =
       precosConfigurados: PricingMetric;
       financeiroTitulares: TenantFinanceMetric;
       produtores: ProducerAccountsMetric;
+      leadsCheckout: CheckoutLeadMetric;
       rtv: {
         colaboradoresAtivos: CountMetric;
         carteira: CountMetric;
@@ -262,6 +276,63 @@ async function readGatewayEvents(db: any): Promise<GatewayMetric> {
       analyzedEvents: 0, validatedEvents: null, unvalidatedEvents: null,
       complete: false, issue: "gateway_logs_runtime_error",
       note: "Falha de execução ao consultar logs de pagamento.",
+    };
+  }
+}
+
+async function readCheckoutLeads(db: any): Promise<CheckoutLeadMetric> {
+  try {
+    // Somente contagens agregadas. Nunca ler nem enviar e-mails ou dados pessoais à NURA.
+    const { data, error, count } = await db
+      .from("leads_checkout_abandonado")
+      .select("recuperado", { count: "exact" })
+      .limit(5000);
+
+    if (error) {
+      console.error("[NURA_DIRETORIA][CHECKOUT_LEADS]", error.code ?? "query_failed");
+      return {
+        source: "public.leads_checkout_abandonado",
+        status: "unavailable",
+        total: null,
+        recovered: null,
+        pending: null,
+        unknownStatus: null,
+        analyzedRecords: 0,
+        complete: false,
+        issue: "checkout_leads_query_failed",
+        note: "Contagem de checkouts abandonados indisponível.",
+      };
+    }
+
+    const rows = (data ?? []) as Array<{ recuperado?: boolean | null }>;
+    const complete = typeof count === "number" && count === rows.length;
+    const recovered = rows.filter((row) => row.recuperado === true).length;
+    const pending = rows.filter((row) => row.recuperado === false).length;
+    const unknownStatus = rows.filter((row) => row.recuperado == null).length;
+
+    return {
+      source: "public.leads_checkout_abandonado",
+      status: !complete ? "partial" : rows.length === 0 ? "empty" : "available",
+      total: complete ? count : null,
+      recovered: complete ? recovered : null,
+      pending: complete ? pending : null,
+      unknownStatus: complete ? unknownStatus : null,
+      analyzedRecords: rows.length,
+      complete,
+      note: "Registros de checkout abandonado, não representam todos os leads, prospects, vendas ou conversões de marketing. Somente contagens agregadas; dados pessoais não são enviados à NURA.",
+    };
+  } catch {
+    return {
+      source: "public.leads_checkout_abandonado",
+      status: "unavailable",
+      total: null,
+      recovered: null,
+      pending: null,
+      unknownStatus: null,
+      analyzedRecords: 0,
+      complete: false,
+      issue: "checkout_leads_runtime_error",
+      note: "Falha ao contar checkouts abandonados.",
     };
   }
 }
@@ -491,6 +562,13 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
         issue: "supabase_server_config_missing",
         note: "Base de titulares com rebanho indisponível.",
       },
+      leadsCheckout: {
+        source: "public.leads_checkout_abandonado", status: "unavailable",
+        total: null, recovered: null, pending: null, unknownStatus: null,
+        analyzedRecords: 0, complete: false,
+        issue: "supabase_server_config_missing",
+        note: "Contagem de checkouts abandonados indisponível.",
+      },
       rtv: {
         colaboradoresAtivos: unavailable("public.rtv_colaboradores"),
         carteira: unavailable("public.rtv_carteira"),
@@ -528,6 +606,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       pagamentosGateway,
       financeiroTitulares,
       produtores,
+      leadsCheckout,
       precosConfigurados,
       perfis,
       moduleResults,
@@ -540,6 +619,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       readGatewayEvents(db),
       readTenantFinance(db),
       readProducerAccounts(db),
+      readCheckoutLeads(db),
       readConfiguredPrices(db),
       countRows(db, "profiles"),
       Promise.all(moduleSources.map(async ([key, table]) => [key, await countRows(db, table)] as const)),
@@ -557,6 +637,9 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
     }
     if (pagamentosGateway.status === "empty" || pagamentosGateway.validatedEvents === 0) {
       alertas.push("Não há eventos de pagamento marcados como validados na fonte consultada.");
+    }
+    if (leadsCheckout.status === "empty") {
+      alertas.push("A fonte de checkouts abandonados foi consultada e não possui registros; não há base para estimar leads ou taxa de recuperação de campanhas.");
     }
     if (precosConfigurados.status === "empty") {
       alertas.push("Nenhum preço ativo foi encontrado em planos_precos.");
@@ -583,6 +666,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       precosConfigurados,
       financeiroTitulares,
       produtores,
+      leadsCheckout,
       rtv: { colaboradoresAtivos, carteira, atribuicoes, comissoes },
       telemetria: {
         status: "not_connected",
