@@ -1,5 +1,7 @@
 // app/dashboard/admin/assinaturas/page.tsx
 
+import { cookies, headers } from "next/headers";
+
 export const dynamic = "force-dynamic";
 
 type Assinatura = {
@@ -35,16 +37,31 @@ function data(value: string | null, withTime = false) {
 }
 
 export default async function AdminAssinaturasPage() {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const cookieStore = await cookies();
+  const headerStore = await headers();
+  const host =
+    headerStore.get("x-forwarded-host") ??
+    headerStore.get("host");
+  const protocol =
+    headerStore.get("x-forwarded-proto") ??
+    (host?.includes("localhost") || host?.includes("127.0.0.1")
+      ? "http"
+      : "https");
 
   let res: Response;
 
   try {
-    if (!baseUrl) {
-      throw new Error("site_url_missing");
+    if (!host) {
+      throw new Error("request_host_missing");
     }
 
-    res = await fetch(new URL("/api/admin/assinaturas", baseUrl), {
+    res = await fetch(`${protocol}://${host}/api/admin/assinaturas`, {
+      headers: {
+        cookie: cookieStore
+          .getAll()
+          .map((cookie) => `${cookie.name}=${cookie.value}`)
+          .join("; "),
+      },
       cache: "no-store",
     });
   } catch {
