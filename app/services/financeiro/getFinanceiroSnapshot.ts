@@ -228,7 +228,14 @@ export async function getFinanceiroSnapshot(
     const margem = margemInformada ?? (receita > 0 ? (lucro / receita) * 100 : null);
 
     return normalizeApiResponse(
-      { receita, despesas, lucro, margem },
+      {
+        receita,
+        despesas,
+        lucro,
+        margem,
+        periodo: readText(row, ["periodo", "mes_referencia", "competencia"]),
+        atualizado_em: readText(row, ["atualizado_em", "updated_at", "data_atualizacao"]),
+      },
       null
     );
   } catch (error) {
