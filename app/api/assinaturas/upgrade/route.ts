@@ -71,7 +71,7 @@ function jsonError(error: string, status: number, message?: string) {
 export async function POST(req: NextRequest) {
   try {
     const access = await requireNonRtvOperationalAccess();
-    if (!access.allowed) {
+    if (access.allowed === false) {
       return jsonError(access.reason, access.status);
     }
 
