@@ -315,7 +315,7 @@ export async function POST(req: NextRequest) {
       const { data: upgrade, error: upgradeLookupError } = await supabase
         .from("historico_assinaturas")
         .select(
-          "id,user_id,assinatura_id,plano_antigo,plano_novo,periodo,status,external_reference,quote_expires_at,valor_orcado,credito_utilizado,valor_destino_proporcional,cobertura_payment_id,desconto_percentual"
+          "id,user_id,assinatura_id,plano_antigo,plano_novo,periodo,status,external_reference,criado_em,quote_expires_at,valor_orcado,credito_utilizado,valor_destino_proporcional,cobertura_payment_id,desconto_percentual"
         )
         .eq("id", upgradeId)
         .maybeSingle();
@@ -369,11 +369,25 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const dataCriacaoUpgrade = new Date(String(payment.date_created ?? ""));
       const dataAprovacaoUpgrade = new Date(
         String(payment.date_approved ?? payment.date_created ?? "")
       );
-      if (!Number.isFinite(dataAprovacaoUpgrade.getTime())) {
-        throw new Error("invalid_upgrade_approval_date");
+      const limiteCotacao = new Date(String(upgrade.quote_expires_at ?? ""));
+      const inicioCotacao = new Date(String(upgrade.criado_em ?? ""));
+
+      if (
+        !Number.isFinite(dataCriacaoUpgrade.getTime()) ||
+        !Number.isFinite(dataAprovacaoUpgrade.getTime()) ||
+        !Number.isFinite(limiteCotacao.getTime()) ||
+        !Number.isFinite(inicioCotacao.getTime()) ||
+        dataCriacaoUpgrade < inicioCotacao ||
+        dataCriacaoUpgrade > limiteCotacao
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "upgrade_payment_outside_quote_window" },
+          { status: 409 }
+        );
       }
 
       const { data: upgradePersistido, error: upgradeRpcError } = await supabase.rpc(
@@ -383,7 +397,9 @@ export async function POST(req: NextRequest) {
           p_payment_id: String(paymentId),
           p_valor_pago: valorUpgrade,
           p_external_reference: externalReference,
-          p_data_aprovacao: dataAprovacaoUpgrade.toISOString(),
+          // A janela da cotação é validada pela criação do pagamento.
+          // A aprovação pode ocorrer depois por confirmação assíncrona do provedor.
+          p_data_aprovacao: dataCriacaoUpgrade.toISOString(),
         }
       );
 
