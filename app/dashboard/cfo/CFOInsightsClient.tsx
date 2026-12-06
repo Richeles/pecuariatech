@@ -46,6 +46,7 @@ type CFOIntelligenceResponse = {
     quantidade_receitas: number | null;
     quantidade_despesas: number | null;
     movimentacoes: number | null;
+    volume_movimentado: number | null;
   };
   sinais: CFOIntelligenceSignal[];
   plano_acao: Array<{
@@ -377,12 +378,13 @@ export default function CFOInsightsClient() {
 
             {cfoIntelligence.data_status === "available" && !cfoIntelligence.degraded ? (
               <>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
                   {[
                     ["Receita bruta registrada", formatCFOCurrency(cfoIntelligence.kpis.receita_total)],
                     ["Despesas registradas", formatCFOCurrency(cfoIntelligence.kpis.custos_totais)],
                     ["Resultado operacional registrado", formatCFOCurrency(cfoIntelligence.kpis.resultado_operacional)],
                     ["Margem sobre receita", formatCFOPercent(cfoIntelligence.kpis.margem_operacional_pct)],
+                    ["Volume lançado (receitas + despesas)", formatCFOCurrency(cfoIntelligence.kpis.volume_movimentado)],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                       <p className="text-xs font-semibold text-slate-500">{label}</p>
@@ -412,7 +414,7 @@ export default function CFOInsightsClient() {
                   </div>
                 </div>
                 <p className="text-xs leading-relaxed text-slate-500">
-                  O resultado é calculado como receita registrada menos despesas registradas. Não equivale a lucro líquido contábil nem a fluxo de caixa conciliado.
+                  O volume lançado soma receitas e despesas registradas; não equivale a fluxo de caixa liquidado. O resultado é receita menos despesas registradas e não equivale a lucro líquido contábil.
                 </p>
 
                 {cfoIntelligence.comparativo_mensal ? (

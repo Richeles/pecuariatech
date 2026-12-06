@@ -353,6 +353,10 @@ export default async function NuraDirectorPage() {
                       <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroAdmin.resultadoOperacional)}</p>
                     </div>
                     <div>
+                      <p className="text-xs text-[#668071]">Volume lançado (receitas + despesas)</p>
+                      <p className="mt-1 text-sm font-black text-[#173222]">{moneyText(report.financeiroAdmin.volumeMovimentado)}</p>
+                    </div>
+                    <div>
                       <p className="text-xs text-[#668071]">Movimentações</p>
                       <p className="mt-1 text-sm font-black text-[#173222]">{countText(report.financeiroAdmin.totalMovimentacoes)}</p>
                     </div>

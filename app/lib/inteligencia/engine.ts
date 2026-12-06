@@ -54,6 +54,7 @@ type CFOResponse = {
     quantidade_receitas: number | null;
     quantidade_despesas: number | null;
     movimentacoes: number | null;
+    volume_movimentado: number | null;
   };
   sinais: SinalCFO[];
   plano_acao: CFOAction[];
@@ -98,6 +99,7 @@ function degradedResponse(status: CFODataStatus, error: string): CFOResponse {
       quantidade_receitas: null,
       quantidade_despesas: null,
       movimentacoes: null,
+      volume_movimentado: null,
     },
     sinais: [],
     plano_acao: [],
@@ -199,6 +201,7 @@ export async function inteligenciaFinanceiro(): Promise<CFOResponse> {
         snapshot.quantidadeDespesas !== null && snapshot.quantidadeDespesas !== undefined
           ? snapshot.quantidadeReceitas + snapshot.quantidadeDespesas
           : null,
+      volume_movimentado: Number((receita + despesas).toFixed(2)),
     };
 
     const sinais: SinalCFO[] = [];

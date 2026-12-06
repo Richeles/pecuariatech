@@ -62,6 +62,7 @@ type AdminFinanceMetric = {
   receitaBruta: number | null;
   despesas: number | null;
   resultadoOperacional: number | null;
+  volumeMovimentado: number | null;
   quantidadeReceitas: number | null;
   quantidadeDespesas: number | null;
   totalMovimentacoes: number | null;
@@ -426,6 +427,7 @@ async function readAdminFinance(
         receitaBruta: null,
         despesas: null,
         resultadoOperacional: null,
+        volumeMovimentado: null,
         quantidadeReceitas: null,
         quantidadeDespesas: null,
         totalMovimentacoes: null,
@@ -442,6 +444,7 @@ async function readAdminFinance(
         receitaBruta: null,
         despesas: null,
         resultadoOperacional: null,
+        volumeMovimentado: null,
         quantidadeReceitas: null,
         quantidadeDespesas: null,
         totalMovimentacoes: null,
@@ -455,12 +458,17 @@ async function readAdminFinance(
     const receitaBruta = toFiniteNumber(row.total_receitas);
     const despesas = toFiniteNumber(row.total_despesas);
     const resultadoOperacional = toFiniteNumber(row.lucro);
+    const volumeMovimentado =
+      receitaBruta !== null && despesas !== null
+        ? Number((receitaBruta + despesas).toFixed(2))
+        : null;
     const quantidadeReceitas = toFiniteNumber(row.qtde_receitas);
     const quantidadeDespesas = toFiniteNumber(row.qtde_despesas);
     const complete = [
       receitaBruta,
       despesas,
       resultadoOperacional,
+      volumeMovimentado,
       quantidadeReceitas,
       quantidadeDespesas,
     ].every((value) => value !== null);
@@ -477,7 +485,7 @@ async function readAdminFinance(
         complete ? (quantidadeReceitas ?? 0) + (quantidadeDespesas ?? 0) : null,
       complete,
       ...(complete ? {} : { issue: "admin_finance_partial" }),
-      note: "Indicadores da conta vinculada à identidade Admin Master. Só representam escrituração corporativa se os lançamentos dessa conta forem destinados à própria PecuariaTech; não misturar com finanças dos titulares.",
+      note: "Indicadores da conta vinculada à identidade Admin Master. O volume lançado soma receitas e despesas, não é fluxo de caixa liquidado. Só representa escrituração corporativa se os lançamentos forem destinados à própria PecuariaTech; não misturar com finanças dos titulares.",
     };
   } catch {
     return {
@@ -486,6 +494,7 @@ async function readAdminFinance(
       receitaBruta: null,
       despesas: null,
       resultadoOperacional: null,
+      volumeMovimentado: null,
       quantidadeReceitas: null,
       quantidadeDespesas: null,
       totalMovimentacoes: null,
