@@ -12,7 +12,29 @@ import UploadPlanilha from "../../components/UploadPlanilha";
    TYPES
 ========================================================= */
 
+type PreventiveAlert = {
+  id: string;
+  level: "info" | "attention" | "critical";
+  title: string;
+  message: string;
+  action: string;
+  confidence: "high" | "partial";
+  source_name?: string | null;
+  source_url?: string | null;
+  source_date?: string | null;
+};
+
+type NuraPreventiva = {
+  version?: string;
+  status?: "READY" | "PARTIAL" | "UNAVAILABLE";
+  generated_at?: string | null;
+  alerts?: PreventiveAlert[];
+  data_gaps?: string[];
+  disclaimer?: string;
+};
+
 type RuntimeAI = {
+  nura_preventiva?: NuraPreventiva | null;
   runtime_online?: boolean;
   runtime_status?: string;
   executivo?: string;
@@ -292,6 +314,7 @@ export default function RebanhoClient() {
           decisao={runtimeAI?.decisao_recomendada}
           runtimeOnline={runtimeAI?.runtime_online}
           runtimeStatus={runtimeAI?.runtime_status}
+          nuraPreventiva={runtimeAI?.nura_preventiva}
         />
 
         {/* CADASTRO ANIMAL */}

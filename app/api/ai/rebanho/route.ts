@@ -1,10 +1,106 @@
 import { NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { createSSRClient } from "@/app/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const RUNTIME_TIMEOUT_MS = 8_000;
+const ANIMAL_QUERY_LIMIT = 5_000;
+const RELATED_RECORD_LIMIT = 1_000;
+
+type AnimalMetricRow = {
+  id: string;
+  sexo: string | null;
+  peso_atual: number | string | null;
+  gmd: number | string | null;
+  data_vacina: string | null;
+};
+
+type SanidadeViewRow = {
+  score: number | string | null;
+  vacinas_total: number | null;
+  ocorrencias_total: number | null;
+  ultima_atualizacao: string | null;
+};
+
+type TreatmentRow = {
+  tipo: string | null;
+  descricao: string | null;
+  data_aplicacao: string | null;
+};
+
+type SanitaryEventRow = {
+  tipo: string | null;
+  descricao: string | null;
+  data_evento: string | null;
+};
+
+type SensorRow = {
+  tipo: string | null;
+  valor_numero: number | string | null;
+  valor_data: string | null;
+  unidade: string | null;
+  leitura_em: string | null;
+  qualidade_dado: number | string | null;
+};
+
+type PastureRow = {
+  id: string;
+  nome: string;
+  latitude: number | string | null;
+  longitude: number | string | null;
+  area: number | string | null;
+  capacidade_suporte: number | string | null;
+};
+
+type PaddockRow = {
+  id: string;
+  nome: string;
+  area_ha: number | string | null;
+  capacidade_ua: number | string | null;
+  status: string | null;
+  pastagem_id: string | null;
+};
+
+function finiteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function average(values: number[]): number | null {
+  if (values.length === 0) return null;
+  return Number(
+    (values.reduce((total, value) => total + value, 0) / values.length).toFixed(2)
+  );
+}
+
+function isFemale(sexo: string | null): boolean {
+  const value = (sexo ?? "").trim().toLowerCase();
+  return value === "f" || value === "femea" || value === "fêmea" ||
+    value.includes("female");
+}
+
+function includesVaccineLabel(row: TreatmentRow): boolean {
+  const text = `${row.tipo ?? ""} ${row.descricao ?? ""}`.toLowerCase();
+  return /vacina|vacinac|imuniza/.test(text);
+}
+
+async function fetchWithTimeout(url: URL, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), RUNTIME_TIMEOUT_MS);
+
+  try {
+    return await fetch(url, {
+      ...init,
+      cache: "no-store",
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 
 function runtimeUnavailable(reason: string) {
   return NextResponse.json(
@@ -13,7 +109,23 @@ function runtimeUnavailable(reason: string) {
       runtime: "REBANHO_COGNITIVE_ENGINE",
       runtime_online: false,
       runtime_status: "OFFLINE",
+      analysis_status: "UNAVAILABLE",
       diagnostico: null,
+      nura_preventiva: {
+        status: "UNAVAILABLE",
+        generated_at: new Date().toISOString(),
+        alerts: [{
+          id: "rebanho-runtime-unavailable",
+          level: "info",
+          title: "NURA Preventiva temporariamente indisponível",
+          message: "O cadastro e a consulta do rebanho continuam disponíveis. A camada de análise preventiva será retomada quando o motor estiver acessível.",
+          action: "Tente atualizar o painel mais tarde.",
+          confidence: "partial",
+          source_name: "PecuariaTech — Runtime Rebanho",
+          source_url: null,
+          source_date: null,
+        }],
+      },
       advisory: [
         "O cadastro e a consulta do rebanho continuam disponíveis.",
         "O motor cognitivo está indisponível no momento.",
@@ -30,12 +142,52 @@ function runtimeUnavailable(reason: string) {
   );
 }
 
+function analysisUnavailable(reason: string) {
+  return NextResponse.json(
+    {
+      ok: true,
+      runtime: "REBANHO_COGNITIVE_ENGINE",
+      runtime_online: true,
+      runtime_status: "ONLINE",
+      analysis_status: "UNAVAILABLE",
+      diagnostico: null,
+      nura_preventiva: {
+        status: "PARTIAL",
+        generated_at: new Date().toISOString(),
+        alerts: [{
+          id: "rebanho-analysis-unavailable",
+          level: "info",
+          title: "Análise preventiva não concluída",
+          message: "O serviço Python está online, mas não concluiu a análise. Nenhum diagnóstico foi inventado.",
+          action: "Os dados de cadastro permanecem acessíveis pela API operacional do Rebanho.",
+          confidence: "partial",
+          source_name: "PecuariaTech — Runtime Rebanho",
+          source_url: null,
+          source_date: null,
+        }],
+      },
+      advisory: [
+        "O serviço Python está online, mas a análise do Rebanho não foi concluída.",
+        "Os dados de cadastro continuam disponíveis pela integração operacional existente.",
+      ],
+      executivo: "Motor conectado; análise cognitiva temporariamente indisponível.",
+      operacional: "Cadastro e listagem seguem na API oficial do Rebanho.",
+      tatico: "Não há diagnóstico calculado nesta atualização.",
+      reason,
+    },
+    {
+      status: 200,
+      headers: { "Cache-Control": "private, no-store" },
+    }
+  );
+}
+
 export async function GET() {
   try {
     // Mantém a política de identidade e o bloqueio RTV já usados pelo módulo.
     const authorization = await requireNonRtvOperationalAccess();
 
-    if (authorization.allowed === false) {
+    if ("reason" in authorization) {
       return NextResponse.json(
         { ok: false, error: authorization.reason },
         {
@@ -45,19 +197,267 @@ export async function GET() {
       );
     }
 
-    // URL-base já configurada em Vercel para o Motor π no Render.
-    // Não usar localhost: a função Vercel não compartilha o processo do Render.
+    const supabase = await createSSRClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user || user.id !== authorization.userId) {
+      return NextResponse.json(
+        { ok: false, error: "Sessão não corresponde à autorização operacional." },
+        {
+          status: 401,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+    // Fonte operacional primária: mesma tabela/titular usados pela API /api/rebanho.
+    const [animalsResult, sanidadeResult, pasturesResult, paddocksResult] =
+      await Promise.all([
+        supabase
+          .from("animais")
+          .select("id,sexo,peso_atual,gmd,data_vacina")
+          .eq("user_id", user.id)
+          .limit(ANIMAL_QUERY_LIMIT),
+        supabase
+          .from("vw_sanidade")
+          .select("score,vacinas_total,ocorrencias_total,ultima_atualizacao")
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("pastagem")
+          .select("id,nome,latitude,longitude,area,capacidade_suporte")
+          .eq("user_id", user.id)
+          .limit(100),
+        supabase
+          .from("piquetes")
+          .select("id,nome,area_ha,capacidade_ua,status,pastagem_id")
+          .eq("user_id", user.id)
+          .limit(500),
+      ]);
+
+    if (animalsResult.error) {
+      console.error("[AI_REBANHO][ANIMAIS]", animalsResult.error.code);
+      return analysisUnavailable("animal_source_unavailable");
+    }
+
+    const animals = (animalsResult.data ?? []) as AnimalMetricRow[];
+    const animalIds = animals
+      .map((animal) => animal.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+
+    // Tabelas sem user_id direto são consultadas somente pelos IDs dos animais
+    // já validados na consulta autenticada acima.
+    const hasAnimals = animalIds.length > 0;
+    const [
+      treatmentsResult,
+      eventsResult,
+      telemetryResult,
+    ] = await Promise.all([
+      hasAnimals
+        ? supabase
+            .from("animal_tratamentos")
+            .select("tipo,descricao,data_aplicacao")
+            .in("animal_id", animalIds)
+            .order("data_aplicacao", { ascending: false })
+            .limit(RELATED_RECORD_LIMIT)
+        : Promise.resolve({ data: [], error: null }),
+      hasAnimals
+        ? supabase
+            .from("eventos_sanitarios")
+            .select("tipo,descricao,data_evento")
+            .in("animal_id", animalIds)
+            .order("data_evento", { ascending: false })
+            .limit(RELATED_RECORD_LIMIT)
+        : Promise.resolve({ data: [], error: null }),
+      hasAnimals
+        ? supabase
+            .from("animal_dados")
+            .select("tipo,valor_numero,valor_data,unidade,leitura_em,qualidade_dado")
+            .in("animal_id", animalIds)
+            .in("tipo", ["temperatura", "gps"])
+            .order("leitura_em", { ascending: false })
+            .limit(RELATED_RECORD_LIMIT)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+    const currentWeights = animals
+      .map((animal) => finiteNumber(animal.peso_atual))
+      .filter((value): value is number => value !== null && value > 0);
+
+    // O campo GMD existe, mas a origem/unidade/intervalo atuais ainda não foram
+    // validados. Não converter esses valores em kg/dia por suposição.
+    const gmdRecords = animals.filter(
+      (animal) => finiteNumber(animal.gmd) !== null
+    ).length;
+
+    const females = animals.filter((animal) => isFemale(animal.sexo));
+    const femalesWithGenericVaccineDate = females.filter(
+      (animal) => Boolean(animal.data_vacina)
+    ).length;
+    const animalsWithGenericVaccineDate = animals.filter(
+      (animal) => Boolean(animal.data_vacina)
+    ).length;
+
+    const treatments = (treatmentsResult.data ?? []) as TreatmentRow[];
+    const sanitaryEvents = (eventsResult.data ?? []) as SanitaryEventRow[];
+    const telemetry = (telemetryResult.data ?? []) as SensorRow[];
+    const pastures = (pasturesResult.data ?? []) as PastureRow[];
+    const paddocks = (paddocksResult.data ?? []) as PaddockRow[];
+
+    const vaccineTreatmentRecords = treatments.filter(includesVaccineLabel);
+    const temperatureSensorRecords = telemetry.filter(
+      (record) =>
+        (record.tipo ?? "").toLowerCase() === "temperatura" &&
+        finiteNumber(record.valor_numero) !== null
+    );
+
+    const sanidade = (sanidadeResult.data ?? null) as SanidadeViewRow | null;
+    const rawSanidadeScore = sanidadeResult.error
+      ? null
+      : finiteNumber(sanidade?.score);
+    const sanidadeScore =
+      rawSanidadeScore !== null && rawSanidadeScore >= 0 && rawSanidadeScore <= 100
+        ? rawSanidadeScore
+        : null;
+
+    if (sanidadeResult.error) {
+      console.error("[AI_REBANHO][SANIDADE_VIEW]", sanidadeResult.error.code);
+    }
+
+    // Coordenadas só são utilizadas quando cadastradas na própria pastagem.
+    // Nenhuma localização do navegador ou cidade presumida entra no diagnóstico.
+    const pasturesWithCoordinates = pastures.filter((pasture) => {
+      const latitude = finiteNumber(pasture.latitude);
+      const longitude = finiteNumber(pasture.longitude);
+      return (
+        latitude !== null &&
+        longitude !== null &&
+        latitude >= -90 &&
+        latitude <= 90 &&
+        longitude >= -180 &&
+        longitude <= 180
+      );
+    });
+
+    const areaRecords = pastures.filter((pasture) => {
+      const area = finiteNumber(pasture.area);
+      return area !== null && area > 0;
+    });
+    const capacityRecords = pastures.filter((pasture) => {
+      const capacity = finiteNumber(pasture.capacidade_suporte);
+      return capacity !== null && capacity > 0;
+    });
+    const paddockCapacityRecords = paddocks.filter((paddock) => {
+      const capacity = finiteNumber(paddock.capacidade_ua);
+      return capacity !== null && capacity > 0;
+    });
+
+    const treatmentSourceAvailable = !treatmentsResult.error;
+    const eventsSourceAvailable = !eventsResult.error;
+    const telemetrySourceAvailable = !telemetryResult.error;
+    const pastureSourceAvailable = !pasturesResult.error;
+    const paddockSourceAvailable = !paddocksResult.error;
+
+    const preventiveContext = {
+      generated_at: new Date().toISOString(),
+      herd: {
+        total_animals: animals.length,
+        female_animals: females.length,
+        female_animals_with_generic_vaccine_date: femalesWithGenericVaccineDate,
+        animals_with_generic_vaccine_date: animalsWithGenericVaccineDate,
+        birth_date_field_available: false,
+        vaccine_type_field_available: false,
+        gmd_records_without_validated_unit: gmdRecords,
+      },
+      sanitary_history: {
+        treatment_source_available: treatmentSourceAvailable,
+        treatment_records: treatmentSourceAvailable ? treatments.length : null,
+        vaccine_treatment_records: treatmentSourceAvailable
+          ? vaccineTreatmentRecords.length
+          : null,
+        last_treatment_date: treatmentSourceAvailable
+          ? treatments[0]?.data_aplicacao ?? null
+          : null,
+        event_source_available: eventsSourceAvailable,
+        sanitary_event_records: eventsSourceAvailable
+          ? sanitaryEvents.length
+          : null,
+        last_sanitary_event_date: eventsSourceAvailable
+          ? sanitaryEvents[0]?.data_evento ?? null
+          : null,
+        aggregate_sanidade_score: sanidadeScore,
+        aggregate_sanidade_updated_at: sanidade?.ultima_atualizacao ?? null,
+      },
+      telemetry: {
+        source_available: telemetrySourceAvailable,
+        temperature_readings: telemetrySourceAvailable
+          ? temperatureSensorRecords.length
+          : null,
+        latest_temperature_reading_at: telemetrySourceAvailable
+          ? temperatureSensorRecords[0]?.leitura_em ?? null
+          : null,
+        temperature_units: telemetrySourceAvailable
+          ? Array.from(
+              new Set(
+                temperatureSensorRecords
+                  .map((record) => record.unidade)
+                  .filter((value): value is string => Boolean(value))
+              )
+            )
+          : [],
+        note: "Leitura do sensor não é tratada automaticamente como temperatura ambiente ou diagnóstico clínico.",
+      },
+      pasture: {
+        source_available: pastureSourceAvailable,
+        pastures: pastureSourceAvailable ? pastures.length : null,
+        pastures_with_coordinates: pastureSourceAvailable
+          ? pasturesWithCoordinates.length
+          : null,
+        pastures_with_area: pastureSourceAvailable ? areaRecords.length : null,
+        pastures_with_capacity: pastureSourceAvailable
+          ? capacityRecords.length
+          : null,
+        paddock_source_available: paddockSourceAvailable,
+        paddocks: paddockSourceAvailable ? paddocks.length : null,
+        paddocks_with_capacity: paddockSourceAvailable
+          ? paddockCapacityRecords.length
+          : null,
+        animal_to_paddock_link_verified: false,
+      },
+      climate: {
+        provider_configured: false,
+        data_available: false,
+        reason: pasturesWithCoordinates.length
+          ? "weather_provider_not_configured"
+          : "pasture_coordinates_missing",
+        source_name: null,
+        source_url: null,
+      },
+    };
+
+    // Peso usa somente medições atuais positivas. As outras métricas permanecem
+    // ausentes quando não há fonte e unidade válidas.
+    const payload = {
+      peso: average(currentWeights),
+      ganho: null,
+      pressao: null,
+      temperatura: null,
+      sanidade: sanidadeScore,
+      contexto_preventivo: preventiveContext,
+    };
+
     const configuredBaseUrl = process.env.PYTHON_API_URL?.trim();
 
     if (!configuredBaseUrl) {
       return runtimeUnavailable("python_api_url_missing");
     }
 
-    let healthUrl: URL;
-
+    let baseUrl: URL;
     try {
-      const baseUrl = new URL(configuredBaseUrl);
-
+      baseUrl = new URL(configuredBaseUrl);
       if (
         baseUrl.pathname !== "/" ||
         baseUrl.search ||
@@ -66,34 +466,24 @@ export async function GET() {
       ) {
         return runtimeUnavailable("python_api_url_invalid");
       }
-
-      healthUrl = new URL("/health", baseUrl);
     } catch {
       return runtimeUnavailable("python_api_url_invalid");
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), RUNTIME_TIMEOUT_MS);
-
+    // Health check e análise usam o mesmo serviço Python já configurado no Render.
     let healthResponse: Response;
-
     try {
-      healthResponse = await fetch(healthUrl, {
+      healthResponse = await fetchWithTimeout(new URL("/health", baseUrl), {
         method: "GET",
         headers: { Accept: "application/json" },
-        cache: "no-store",
-        signal: controller.signal,
       });
     } catch (error) {
       const reason =
         error instanceof Error && error.name === "AbortError"
           ? "python_health_timeout"
           : "python_health_unreachable";
-
-      console.error("[AI_REBANHO][RUNTIME]", reason);
+      console.error("[AI_REBANHO][HEALTH]", reason);
       return runtimeUnavailable(reason);
-    } finally {
-      clearTimeout(timeoutId);
     }
 
     const health = await healthResponse.json().catch(() => null);
@@ -103,28 +493,74 @@ export async function GET() {
       health?.runtime === "online";
 
     if (!healthy) {
-      console.error(
-        "[AI_REBANHO][RUNTIME] Health check não confirmou disponibilidade:",
-        healthResponse.status
-      );
+      console.error("[AI_REBANHO][HEALTH] Serviço não confirmou disponibilidade:", healthResponse.status);
       return runtimeUnavailable("python_health_not_ready");
     }
 
-    // Online confirma disponibilidade do serviço; não inventa métricas biológicas.
+    let analysisResponse: Response;
+    try {
+      analysisResponse = await fetchWithTimeout(
+        new URL("/rebanho/analisar", baseUrl),
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify(payload),
+        }
+      );
+    } catch (error) {
+      const reason =
+        error instanceof Error && error.name === "AbortError"
+          ? "rebanho_analysis_timeout"
+          : "rebanho_analysis_unreachable";
+      console.error("[AI_REBANHO][ANALYSIS]", reason);
+      return analysisUnavailable(reason);
+    }
+
+    if (!analysisResponse.ok) {
+      console.error("[AI_REBANHO][ANALYSIS] HTTP:", analysisResponse.status);
+      return analysisUnavailable("rebanho_analysis_http_error");
+    }
+
+    const engineResponse = await analysisResponse.json().catch(() => null);
+    const diagnostic = engineResponse?.diagnostico;
+
+    if (
+      !engineResponse ||
+      engineResponse.runtime !== "REBANHO_COGNITIVE_ENGINE" ||
+      !diagnostic ||
+      typeof diagnostic !== "object"
+    ) {
+      console.error("[AI_REBANHO][ANALYSIS] Contrato inválido do Motor Rebanho.");
+      return analysisUnavailable("rebanho_analysis_contract_invalid");
+    }
+
     return NextResponse.json(
       {
         ok: true,
-        runtime: "REBANHO_COGNITIVE_ENGINE",
+        runtime: engineResponse.runtime,
         runtime_online: true,
         runtime_status: "ONLINE",
-        diagnostico: null,
-        advisory: [
-          "Motor Python conectado e respondendo ao health check.",
-          "Score, risco e compliance dependem de métricas biológicas verificadas.",
-        ],
-        executivo: "Runtime conectado; diagnóstico biológico aguardando dados estruturados.",
-        operacional: "Cadastro e listagem continuam vinculados à fonte oficial do Rebanho.",
-        tatico: "Sem dados suficientes para emitir score, risco ou compliance sanitário.",
+        analysis_status: diagnostic.diagnostico_completo ? "COMPLETE" : "PARTIAL",
+        diagnostico: diagnostic,
+        nura_preventiva: diagnostic.nura_preventiva ?? null,
+        advisory: Array.isArray(engineResponse.advisory)
+          ? engineResponse.advisory
+          : Array.isArray(diagnostic.advisory)
+            ? diagnostic.advisory
+            : [],
+        executivo: diagnostic.executivo ?? "Análise cognitiva do Rebanho concluída.",
+        operacional: diagnostic.operacional ?? "Resumo operacional obtido da fonte autenticada.",
+        tatico: diagnostic.tatico ?? "Consulte as métricas pendentes antes de decidir.",
+        decisao_recomendada: diagnostic.decisao_recomendada ?? null,
+        resumo_operacional: {
+          animais: animals.length,
+          com_peso_atual: currentWeights.length,
+          peso_medio_atual_kg: payload.peso,
+        },
+        contexto_evidencias: diagnostic.contexto_evidencias ?? null,
       },
       {
         status: 200,
