@@ -1,62 +1,26 @@
 import { NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
-import { createSSRClient } from "@/app/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const RUNTIME_TIMEOUT_MS = 8_000;
 
-type AnimalRow = {
-  peso_entrada: number | string | null;
-  peso_atual: number | string | null;
-  gmd: number | string | null;
-  piquete_atual: string | null;
-  lote: string | null;
-};
-
-function finiteNumber(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
-function positiveWeight(row: AnimalRow): number | null {
-  const current = finiteNumber(row.peso_atual);
-  if (current !== null && current > 0) return current;
-
-  const entry = finiteNumber(row.peso_entrada);
-  return entry !== null && entry > 0 ? entry : null;
-}
-
-function average(values: number[]): number | null {
-  if (values.length === 0) return null;
-  return Number(
-    (values.reduce((total, value) => total + value, 0) / values.length).toFixed(2)
-  );
-}
-
-function runtimeUnavailable(
-  runtimeStatus: string,
-  summary: Record<string, unknown> | null,
-  reason: string
-) {
-  const online = false;
-
+function runtimeUnavailable(reason: string) {
   return NextResponse.json(
     {
       ok: false,
-      runtime_online: online,
-      runtime_status: runtimeStatus,
+      runtime: "REBANHO_COGNITIVE_ENGINE",
+      runtime_online: false,
+      runtime_status: "OFFLINE",
       diagnostico: null,
       advisory: [
         "O cadastro e a consulta do rebanho continuam disponíveis.",
-        "O diagnóstico cognitivo não foi calculado porque o serviço Python não respondeu.",
+        "O motor cognitivo está indisponível no momento.",
       ],
       executivo: "Runtime cognitivo indisponível.",
       operacional: "Os dados operacionais do rebanho permanecem preservados.",
       tatico: "Aguardando a recuperação da comunicação com o motor Python.",
-      resumo_operacional: summary,
       reason,
     },
     {
@@ -68,7 +32,7 @@ function runtimeUnavailable(
 
 export async function GET() {
   try {
-    // Mantém a mesma política de identidade usada pelo módulo Rebanho.
+    // Mantém a política de identidade e o bloqueio RTV já usados pelo módulo.
     const authorization = await requireNonRtvOperationalAccess();
 
     if (authorization.allowed === false) {
@@ -81,65 +45,12 @@ export async function GET() {
       );
     }
 
-    const supabase = await createSSRClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user || user.id !== authorization.userId) {
-      return NextResponse.json(
-        { ok: false, error: "Sessão não corresponde à autorização operacional." },
-        {
-          status: 401,
-          headers: { "Cache-Control": "private, no-store" },
-        }
-      );
-    }
-
-    // Usa a mesma entidade canônica e o mesmo titular de /api/rebanho.
-    const { data, error: animalsError } = await supabase
-      .from("animais")
-      .select("peso_entrada,peso_atual,gmd,piquete_atual,lote")
-      .eq("user_id", user.id);
-
-    if (animalsError) {
-      console.error("[AI_REBANHO][ANIMAIS]", animalsError.code);
-      return runtimeUnavailable("INDISPONÍVEL", null, "animal_source_unavailable");
-    }
-
-    const animals = (data ?? []) as AnimalRow[];
-    const weights = animals
-      .map(positiveWeight)
-      .filter((value): value is number => value !== null);
-    const gains = animals
-      .map((row) => finiteNumber(row.gmd))
-      .filter((value): value is number => value !== null);
-    const withoutLocation = animals.filter(
-      (row) => !row.piquete_atual?.trim() && !row.lote?.trim()
-    ).length;
-
-    const summary = {
-      animais: animals.length,
-      com_peso: weights.length,
-      sem_peso: animals.length - weights.length,
-      peso_medio_kg: average(weights),
-      com_gmd: gains.length,
-      gmd_medio_kg_dia:
-        gains.length > 0
-          ? Number(
-              (gains.reduce((total, value) => total + value, 0) / gains.length).toFixed(3)
-            )
-          : null,
-      sem_localizacao: withoutLocation,
-    };
-
-    // PYTHON_API_URL é a URL-base já configurada para o Motor π no Render.
-    // Não usar localhost: o processo da Vercel não compartilha a máquina do Render.
+    // URL-base já configurada em Vercel para o Motor π no Render.
+    // Não usar localhost: a função Vercel não compartilha o processo do Render.
     const configuredBaseUrl = process.env.PYTHON_API_URL?.trim();
 
     if (!configuredBaseUrl) {
-      return runtimeUnavailable("OFFLINE", summary, "python_api_url_missing");
+      return runtimeUnavailable("python_api_url_missing");
     }
 
     let healthUrl: URL;
@@ -153,19 +64,16 @@ export async function GET() {
         baseUrl.hash ||
         (process.env.NODE_ENV === "production" && baseUrl.protocol !== "https:")
       ) {
-        return runtimeUnavailable("OFFLINE", summary, "python_api_url_invalid");
+        return runtimeUnavailable("python_api_url_invalid");
       }
 
       healthUrl = new URL("/health", baseUrl);
     } catch {
-      return runtimeUnavailable("OFFLINE", summary, "python_api_url_invalid");
+      return runtimeUnavailable("python_api_url_invalid");
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(
-      () => controller.abort(),
-      RUNTIME_TIMEOUT_MS
-    );
+    const timeoutId = setTimeout(() => controller.abort(), RUNTIME_TIMEOUT_MS);
 
     let healthResponse: Response;
 
@@ -183,7 +91,7 @@ export async function GET() {
           : "python_health_unreachable";
 
       console.error("[AI_REBANHO][RUNTIME]", reason);
-      return runtimeUnavailable("OFFLINE", summary, reason);
+      return runtimeUnavailable(reason);
     } finally {
       clearTimeout(timeoutId);
     }
@@ -199,27 +107,24 @@ export async function GET() {
         "[AI_REBANHO][RUNTIME] Health check não confirmou disponibilidade:",
         healthResponse.status
       );
-      return runtimeUnavailable("OFFLINE", summary, "python_health_not_ready");
+      return runtimeUnavailable("python_health_not_ready");
     }
 
-    // O processo está online, mas ainda não existem fontes estruturadas de
-    // pressão animal, temperatura e sanidade para calcular score/risco/compliance.
-    // Não reutilizar valores de demonstração nem os zeros do DTO financeiro.
+    // Online confirma disponibilidade do serviço; não inventa métricas biológicas.
     return NextResponse.json(
       {
         ok: true,
+        runtime: "REBANHO_COGNITIVE_ENGINE",
         runtime_online: true,
         runtime_status: "ONLINE",
-        runtime: "REBANHO_COGNITIVE_ENGINE",
         diagnostico: null,
         advisory: [
           "Motor Python conectado e respondendo ao health check.",
-          "Diagnóstico biológico pendente: pressão animal, temperatura e sanidade não estão disponíveis como métricas verificadas.",
+          "Score, risco e compliance dependem de métricas biológicas verificadas.",
         ],
         executivo: "Runtime conectado; diagnóstico biológico aguardando dados estruturados.",
-        operacional: `Resumo operacional calculado a partir de ${animals.length} animais cadastrados.`,
-        tatico: "Não há dados suficientes para emitir score, risco ou compliance sanitário.",
-        resumo_operacional: summary,
+        operacional: "Cadastro e listagem continuam vinculados à fonte oficial do Rebanho.",
+        tatico: "Sem dados suficientes para emitir score, risco ou compliance sanitário.",
       },
       {
         status: 200,
@@ -228,6 +133,6 @@ export async function GET() {
     );
   } catch (error) {
     console.error("[AI_REBANHO][API]", error);
-    return runtimeUnavailable("OFFLINE", null, "runtime_status_unavailable");
+    return runtimeUnavailable("runtime_status_unavailable");
   }
 }
