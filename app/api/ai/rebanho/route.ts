@@ -103,7 +103,7 @@ export async function GET() {
     // Mantém a política de identidade e o bloqueio RTV já usados pelo módulo.
     const authorization = await requireNonRtvOperationalAccess();
 
-    if (!authorization.allowed) {
+    if ("reason" in authorization) {
       return NextResponse.json(
         { ok: false, error: authorization.reason },
         {
