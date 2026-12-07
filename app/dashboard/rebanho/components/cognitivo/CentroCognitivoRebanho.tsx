@@ -2,15 +2,15 @@
 
 type Props = {
   diagnostico?: {
-    score_biologico?: number;
-    risco?: string;
-    compliance?: number;
-    pressao?: number;
-    temperatura?: number;
-    sanidade?: number;
-    peso?: number;
-    ganho?: number;
-  };
+    score_biologico?: number | null;
+    risco?: string | null;
+    compliance?: number | null;
+    pressao?: number | null;
+    temperatura?: number | null;
+    sanidade?: number | null;
+    peso?: number | null;
+    ganho?: number | null;
+  } | null;
   advisory?: string[];
   decisao?: string;
   runtimeOnline?: boolean;
