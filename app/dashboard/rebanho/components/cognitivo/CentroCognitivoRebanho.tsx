@@ -2,15 +2,15 @@
 
 type Props = {
   diagnostico?: {
-    score_biologico?: number;
-    risco?: string;
-    compliance?: number;
-    pressao?: number;
-    temperatura?: number;
-    sanidade?: number;
-    peso?: number;
-    ganho?: number;
-  };
+    score_biologico?: number | null;
+    risco?: string | null;
+    compliance?: number | null;
+    pressao?: number | null;
+    temperatura?: number | null;
+    sanidade?: number | null;
+    peso?: number | null;
+    ganho?: number | null;
+  } | null;
   advisory?: string[];
   decisao?: string;
   runtimeOnline?: boolean;
@@ -92,10 +92,10 @@ export default function CentroCognitivoRebanho({
         </div>
       </div>
 
-      {/* ENGINES COGNITIVAS ATIVAS */}
+      {/* COMPONENTES DO ECOSSISTEMA COGNITIVO */}
       <div className="mt-6 rounded-xl border border-[#34D399]/10 bg-[#0F2A1A]/40 p-4">
         <div className="text-xs font-bold text-[#A7F3D0]/40 uppercase tracking-wider mb-3">
-          ENGINES COGNITIVAS ATIVAS
+          COMPONENTES DO ECOSSISTEMA COGNITIVO
         </div>
         <div className="flex flex-wrap gap-2">
           {[

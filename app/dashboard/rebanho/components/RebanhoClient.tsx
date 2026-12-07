@@ -21,15 +21,15 @@ type RuntimeAI = {
   decisao_recomendada?: string;
   advisory?: string[];
   diagnostico?: {
-    score_biologico?: number;
-    risco?: string;
-    compliance?: number;
-    pressao?: number;
-    temperatura?: number;
-    sanidade?: number;
-    peso?: number;
-    ganho?: number;
-  };
+    score_biologico?: number | null;
+    risco?: string | null;
+    compliance?: number | null;
+    pressao?: number | null;
+    temperatura?: number | null;
+    sanidade?: number | null;
+    peso?: number | null;
+    ganho?: number | null;
+  } | null;
 };
 
 type ApiRow = {
@@ -187,9 +187,21 @@ export default function RebanhoClient() {
     return { total: filtered.length, semLocalizacao, semPeso, machos, femeas, racasTop };
   }, [filtered]);
 
-  const scoreBiologico = data?.score_pi ?? runtimeAI?.diagnostico?.score_biologico ?? "—";
-  const risco = data?.risco_estrutural?.toUpperCase() ?? runtimeAI?.diagnostico?.risco ?? "INDISPONÍVEL";
-  const compliance = data?.capital_score ?? runtimeAI?.diagnostico?.compliance ?? "—";
+  // Indicadores deste painel pertencem ao diagnóstico cognitivo.
+  // Não reutilizar score_pi/capital_score do DTO geral como se fossem resultado biológico.
+  const scoreBiologico =
+    typeof runtimeAI?.diagnostico?.score_biologico === "number"
+      ? runtimeAI.diagnostico.score_biologico
+      : "—";
+  const risco =
+    typeof runtimeAI?.diagnostico?.risco === "string" &&
+    runtimeAI.diagnostico.risco.trim()
+      ? runtimeAI.diagnostico.risco.toUpperCase()
+      : "N/D";
+  const compliance =
+    typeof runtimeAI?.diagnostico?.compliance === "number"
+      ? runtimeAI.diagnostico.compliance
+      : "—";
   const gmd = data?.gmd ?? null;
   const quantidade = (data as any)?.quantidade ?? resumo.total;
   const runtimeStatusLabel =
@@ -301,19 +313,24 @@ export default function RebanhoClient() {
           <div className="rounded-2xl border border-[#34D399]/10 bg-[#1A3F2A]/60 backdrop-blur-sm p-6">
             <div className="text-xs font-black tracking-[0.25em] text-[#A7F3D0]/50">GOVERNANÇA EXECUTIVA</div>
             <div className="mt-3 text-[#A7F3D0]/80">
-              {runtimeAI?.executivo || "Governança biológica sincronizada."}
+              {runtimeAI?.executivo ||
+                (runtimeAI?.runtime_online === true
+                  ? "Runtime conectado; diagnóstico biológico aguardando dados estruturados."
+                  : "Runtime cognitivo indisponível. Os cadastros do rebanho continuam disponíveis.")}
             </div>
           </div>
           <div className="rounded-2xl border border-[#34D399]/10 bg-[#1A3F2A]/60 backdrop-blur-sm p-6">
             <div className="text-xs font-black tracking-[0.25em] text-[#A7F3D0]/50">MOTOR OPERACIONAL</div>
             <div className="mt-3 text-[#A7F3D0]/80">
-              {runtimeAI?.operacional || "Operação estabilizada via IA cognitiva."}
+              {runtimeAI?.operacional ||
+                "Resumo operacional obtido da fonte autenticada de animais."}
             </div>
           </div>
           <div className="rounded-2xl border border-[#34D399]/10 bg-[#1A3F2A]/60 backdrop-blur-sm p-6">
             <div className="text-xs font-black tracking-[0.25em] text-[#A7F3D0]/50">MOTOR TÁTICO</div>
             <div className="mt-3 text-[#A7F3D0]/80">
-              {runtimeAI?.tatico || "Sincronismo operacional contínuo."}
+              {runtimeAI?.tatico ||
+                "Sem dados suficientes para emitir score, risco ou compliance sanitário."}
             </div>
           </div>
         </div>
