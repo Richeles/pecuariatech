@@ -30,15 +30,6 @@ type RuntimeAI = {
     peso?: number | null;
     ganho?: number | null;
   } | null;
-  resumo_operacional?: {
-    animais: number;
-    com_peso: number;
-    sem_peso: number;
-    peso_medio_kg: number | null;
-    com_gmd: number;
-    gmd_medio_kg_dia: number | null;
-    sem_localizacao: number;
-  } | null;
 };
 
 type ApiRow = {
