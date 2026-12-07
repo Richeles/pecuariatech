@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, CheckCircle, AlertCircle, MapPin, Leaf, Sprout, Droplet, Sun, Ruler, ArrowLeft } from "lucide-react";
 
-export default function NovoPiquete() {
+export default function NovaPastagem() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [sucesso, setSucesso] = useState(false);
@@ -45,9 +45,9 @@ export default function NovoPiquete() {
         }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Erro ao cadastrar");
+      if (!response.ok) throw new Error(data.message || "Erro ao cadastrar a pastagem.");
       setSucesso(true);
-      setTimeout(() => router.push("/dashboard/pastagem"), 1500);
+      setTimeout(() => router.push("/dashboard/pastagem/piquetes/novo"), 1500);
     } catch (err: any) {
       setErro(err.message);
     } finally {
@@ -84,12 +84,12 @@ export default function NovoPiquete() {
             <div className="flex flex-col md:flex-row items-center justify-between gap-4 pt-4 border-t border-[#34D399]/10">
               <div className="flex flex-wrap items-center gap-4">
                 {erro && <div className="flex items-center gap-2 text-red-400 bg-red-400/10 px-4 py-2 rounded-xl"><AlertCircle className="w-5 h-5" /><span className="text-sm">{erro}</span></div>}
-                {sucesso && <div className="flex items-center gap-2 text-[#34D399] bg-[#34D399]/10 px-4 py-2 rounded-xl"><CheckCircle className="w-5 h-5" /><span className="text-sm">Cadastrado com sucesso!</span></div>}
+                {sucesso && <div className="flex items-center gap-2 text-[#34D399] bg-[#34D399]/10 px-4 py-2 rounded-xl"><CheckCircle className="w-5 h-5" /><span className="text-sm">Pastagem cadastrada. Agora vincule os piquetes.</span></div>}
               </div>
               <div className="flex gap-4 w-full md:w-auto">
                 <button type="button" onClick={() => router.back()} className="flex-1 md:flex-none px-6 py-3 rounded-xl border border-[#34D399]/20 text-[#A7F3D0]/70 hover:bg-[#34D399]/10 transition">Cancelar</button>
                 <button type="submit" disabled={loading} className="flex-1 md:flex-none px-8 py-3 rounded-xl bg-gradient-to-r from-[#34D399] to-[#10B981] text-[#0F2A1A] font-bold flex items-center justify-center gap-2 hover:scale-[1.02] transition shadow-lg shadow-[#34D399]/30 disabled:opacity-50">
-                  {loading ? <><Loader2 className="w-5 h-5 animate-spin" /> Salvando...</> : "Salvar Piquete"}
+                  {loading ? <><Loader2 className="w-5 h-5 animate-spin" /> Salvando...</> : "Salvar Pastagem"}
                 </button>
               </div>
             </div>
