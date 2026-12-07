@@ -161,7 +161,7 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
         )
 
         self.assertIn("focos", alert["message"].lower())
-        self.assertNotIn("anual universal", alert["action"].lower())
+        self.assertIn("calendário anual universal", alert["message"].lower())
 
     def test_absence_of_history_is_not_claimed_as_absence_of_treatment(self):
         result = gerar_nura_preventiva(preventive_context())
@@ -232,7 +232,8 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
         self.assertIn("nura_preventiva", result)
         self.assertEqual(result["nura_preventiva"]["status"], "PARTIAL")
         self.assertTrue(result["nura_preventiva"]["alerts"])
-        self.assertIn("REBANHO", result["executivo"].upper())
+        self.assertFalse(result["diagnostico_completo"])
+        self.assertEqual(result["risco"], "INDETERMINADO")
 
 if __name__ == "__main__":
     unittest.main()
