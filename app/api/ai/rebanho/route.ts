@@ -210,7 +210,7 @@ export async function GET() {
         ok: true,
         runtime_online: true,
         runtime_status: "ONLINE",
-        runtime: "PYTHON_RUNTIME",
+        runtime: "REBANHO_COGNITIVE_ENGINE",
         diagnostico: null,
         advisory: [
           "Motor Python conectado e respondendo ao health check.",
