@@ -13,7 +13,7 @@ type Props = {
  * ✅ Painel Sanitário (Tático/Executivo)
  * - Campanhas obrigatórias
  * - Alertas operacionais
- * - Score de conformidade
+ * - Completude cadastral dos dados operacionais
  *
  * IMPORTANTE:
  * - Não é diagnóstico
@@ -28,26 +28,26 @@ export default function RebanhoSanidadePainel({
   femeas,
   racasTop,
 }: Props) {
-  const conformidade = total > 0 ? Math.max(0, Math.round(((total - semLocalizacao - semPeso) / total) * 100)) : 0;
+  const completudeCadastral = total > 0 ? Math.max(0, Math.round(((total - semLocalizacao - semPeso) / total) * 100)) : 0;
 
   const campanhas = [
     {
-      titulo: "Campanha obrigatória — Vacinação (janela atual)",
-      status: "ATENÇÃO",
-      detalhe:
-        "Recomendado registrar execução por lote/categoria (brinco, data, responsável). Gestão sanitária/compliance, sem prescrição.",
-    },
-    {
-      titulo: "Vermifugação estratégica (rotina)",
+      titulo: "Brucelose — verificar janela por idade e regra estadual",
       status: "INFO",
       detalhe:
-        "Controle por categoria e época do ano. Se houver protocolo específico, seguir responsável técnico.",
+        "O PNCEBT prevê vacinação de fêmeas bovinas e bubalinas entre 3 e 8 meses. Sem data de nascimento e identificação da vacina, não é possível marcar animal como atrasado. Confirmar também a regra da UF.",
     },
     {
-      titulo: "Medicamentos / suplementos (controle operacional)",
-      status: "OK",
+      titulo: "Raiva dos herbívoros — conforme foco e orientação oficial",
+      status: "INFO",
       detalhe:
-        "Registre lote, brinco, data, insumo e responsável. Isso eleva rastreabilidade e reduz risco operacional.",
+        "A recomendação de vacinação depende de foco e orientação do Serviço Veterinário Oficial. Não tratar como calendário anual universal.",
+    },
+    {
+      titulo: "Histórico individual de vacinação e tratamentos",
+      status: "INFO",
+      detalhe:
+        "Registrar animal, produto/imunógeno, data, lote e profissional responsável. Ausência de registro no sistema não comprova ausência de aplicação.",
     },
   ];
 
@@ -66,7 +66,7 @@ export default function RebanhoSanidadePainel({
 
         <div className="flex items-center gap-2">
           <span className="rounded-full border border-[#34D399]/20 bg-[#34D399]/10 px-4 py-1.5 text-xs font-bold text-[#34D399]">
-            Conformidade: {conformidade}%
+            Completude cadastral: {completudeCadastral}%
           </span>
         </div>
       </div>
@@ -84,7 +84,7 @@ export default function RebanhoSanidadePainel({
       {/* Campanhas e Alertas */}
       <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="rounded-2xl border border-[#34D399]/10 bg-[#0F2A1A]/40 p-4 backdrop-blur-sm">
-          <div className="text-sm font-bold text-white">Campanhas (obrigatórias e rotina)</div>
+          <div className="text-sm font-bold text-white">Campanhas (regras oficiais e rotina)</div>
           <div className="mt-3 space-y-3">
             {campanhas.map((c, idx) => (
               <div key={idx} className="rounded-xl border border-[#34D399]/10 bg-[#0F2A1A]/60 p-3">
