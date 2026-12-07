@@ -265,7 +265,7 @@ export default function Sidebar({
                 </Link>
               )}
               <div className="mt-4 rounded-xl border border-[#355845] bg-[#10251b] px-4 py-3">
-                <p className="text-xs font-semibold text-[#f3fff7]">Triângulo Espelhado 360°</p>
+                <p className="text-xs font-semibold text-[#f3fff7]">Triângulo 360 Online</p>
                 <p className="mt-1 text-[11px] text-[#b7d6c2]">Y = Dados • Z = Governança • X = Experiência</p>
               </div>
             </div>
@@ -291,8 +291,8 @@ export default function Sidebar({
         <div className="p-4">
           <div className="rounded-2xl border border-[#355845] bg-[#173126] p-4 shadow-xl backdrop-blur-sm">
             <div className="flex items-center gap-2">
-              <div className="h-2 w-2 rounded-full bg-[#7b8f83]" />
-              <span className="text-sm font-semibold text-[#f3fff7]">Plataforma Operacional</span>
+              <div className="h-2 w-2 rounded-full bg-[#52b788] animate-pulse" />
+              <span className="text-sm font-semibold text-[#f3fff7]">IA Operacional Ativa</span>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-[#b7d6c2]">
               Equação Y + Z estabilizada
@@ -403,10 +403,10 @@ export default function Sidebar({
         <div className="border-t border-[#355845] p-4">
           <div className="rounded-2xl border border-[#355845] bg-[#10251b] p-4">
             <div className="text-xs uppercase tracking-[0.2em] text-[#b7d6c2]">
-              Estado dos Módulos
+              Runtime Cognitivo
             </div>
             <div className="mt-2 text-sm font-semibold text-[#f3fff7]">
-              Triângulo Espelhado 360°
+              Triângulo 360 Online
             </div>
             <div className="mt-1 text-xs text-[#b7d6c2]">
               Y = Dados • Z = Governança • X = Experiência
