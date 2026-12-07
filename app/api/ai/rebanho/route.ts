@@ -160,9 +160,13 @@ export async function GET() {
     ).length;
 
     const sanidade = (sanidadeResult.data ?? null) as SanidadeViewRow | null;
-    const sanidadeScore = sanidadeResult.error
+    const sanidadeRawScore = sanidadeResult.error
       ? null
       : finiteNumber(sanidade?.score);
+    const sanidadeScore =
+      sanidadeRawScore !== null && sanidadeRawScore >= 0 && sanidadeRawScore <= 100
+        ? sanidadeRawScore
+        : null;
 
     if (sanidadeResult.error) {
       console.error("[AI_REBANHO][SANIDADE_VIEW]", sanidadeResult.error.code);
@@ -177,7 +181,6 @@ export async function GET() {
       temperatura: null,
       sanidade: sanidadeScore,
       contexto_evidencias: {
-        user_id: user.id,
         animais_total: animals.length,
         animais_com_peso_atual: currentWeights.length,
         gmd_registros_sem_unidade_validada: gmdRecords,
