@@ -899,6 +899,7 @@ class UniversalImporter:
             "peso_atual": ("pesoatual", "pesoatualkg", "peso"),
             "gmd": ("gmd", "ganhomediario", "ganhomediariodiario"),
             "data_vacina": ("datavacina", "ultimavacina", "dataultimavacina"),
+            "data_nascimento": ("datanascimento", "nascimento", "nascimentodata", "dob"),
             "piquete_atual": ("piqueteatual", "piquete", "pastagematual"),
         }
 
@@ -961,6 +962,17 @@ class UniversalImporter:
                     avisos.append(f"Linha {idx}: data da vacina inválida para o brinco {brinco}.")
                     continue
 
+            data_nascimento_raw = obter(campos, "data_nascimento")
+            data_nascimento = None
+            if limpar_texto(data_nascimento_raw):
+                data_nascimento = UniversalImporter._data_financeira(data_nascimento_raw)
+                if not data_nascimento:
+                    avisos.append(f"Linha {idx}: data de nascimento inválida para o brinco {brinco}.")
+                    continue
+                if data_nascimento > datetime.now(timezone.utc).date().isoformat():
+                    avisos.append(f"Linha {idx}: data de nascimento futura para o brinco {brinco}.")
+                    continue
+
             resultados.append({
                 "brinco": brinco[:120],
                 "lote": limpar_texto(obter(campos, "lote"))[:120],
@@ -970,6 +982,7 @@ class UniversalImporter:
                 "peso_atual": peso_atual,
                 "gmd": gmd,
                 "data_vacina": data_vacina,
+                "data_nascimento": data_nascimento,
                 "piquete_atual": limpar_texto(obter(campos, "piquete_atual"))[:120],
             })
 
