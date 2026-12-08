@@ -126,7 +126,7 @@ def _idade_em_meses(data_nascimento, data_referencia):
 
 def _acompanhar_janela_brucelose(femeas, registros, hoje):
     registros_por_animal = {}
-    for registro in registros if isinstance(registros, list) else []:
+    for registro in (registros if isinstance(registros, list) else []):
         if not isinstance(registro, dict):
             continue
         animal_id = registro.get("animal_id")
@@ -134,7 +134,7 @@ def _acompanhar_janela_brucelose(femeas, registros, hoje):
             registros_por_animal.setdefault(str(animal_id), []).append(registro)
 
     candidatos = []
-    for animal in femeas if isinstance(femeas, list) else []:
+    for animal in (femeas if isinstance(femeas, list) else []):
         if not isinstance(animal, dict):
             continue
 
