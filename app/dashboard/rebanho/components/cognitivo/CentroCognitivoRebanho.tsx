@@ -235,8 +235,8 @@ function IndividualRecord({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-bold text-[#F0F7F2]">{title}</div>
         <div className="text-[10px] font-semibold text-[#8DE0BF]">
-          {identifier ? \`Brinco \${identifier}\` : "Animal sem brinco identificado"}
-          {lot ? \` · Lote \${lot}\` : ""}
+          {identifier ? `Brinco ${identifier}` : "Animal sem brinco identificado"}
+          {lot ? ` · Lote ${lot}` : ""}
         </div>
       </div>
       {description && <p className="mt-1 text-[11px] leading-relaxed text-[#BBD2C4]">{description}</p>}
@@ -495,7 +495,7 @@ export default function CentroCognitivoRebanho({
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Aplicações registradas em tratamentos</div>
                     {records.vaccinations.map((record, index) => (
-                      <IndividualRecord key={\`vaccine-\${record.animal_id ?? "na"}-\${record.data_aplicacao ?? index}-\${index}\`} title={record.tipo || record.descricao || "Vacinação registrada"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
+                      <IndividualRecord key={`vaccine-${record.animal_id ?? "na"}-${record.data_aplicacao ?? index}-${index}`} title={record.tipo || record.descricao || "Vacinação registrada"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
                     ))}
                   </div>
                 ) : (
@@ -505,7 +505,7 @@ export default function CentroCognitivoRebanho({
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Datas genéricas cadastradas</div>
                     {records.generic_vaccination_dates.map((record, index) => (
-                      <IndividualRecord key={\`generic-vaccine-\${record.animal_id}-\${index}\`} title="Data de vacina sem imunógeno identificado" identifier={record.brinco} lot={record.lote} date={record.data_vacina} description="O cadastro possui uma data, mas ainda não identifica a vacina ou o protocolo aplicado." />
+                      <IndividualRecord key={`generic-vaccine-${record.animal_id}-${index}`} title="Data de vacina sem imunógeno identificado" identifier={record.brinco} lot={record.lote} date={record.data_vacina} description="O cadastro possui uma data, mas ainda não identifica a vacina ou o protocolo aplicado." />
                     ))}
                   </div>
                 ) : null}
@@ -533,7 +533,7 @@ export default function CentroCognitivoRebanho({
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Localizações cadastradas em Pastagem</div>
                     {records.climate.locations.map((location, index) => (
-                      <div key={\`climate-location-\${index}\`} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                      <div key={`climate-location-${index}`} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
                         <div className="text-xs font-bold text-[#F0F7F2]">{location.nome || "Pastagem"}</div>
                         <div className="mt-1 text-[10px] text-[#A9C5B5]">{Number(location.latitude).toFixed(5)}, {Number(location.longitude).toFixed(5)}</div>
                       </div>
@@ -549,11 +549,11 @@ export default function CentroCognitivoRebanho({
                       <span className="text-[9px] text-[#A9C5B5]">{records.climate.current_weather.time || "Horário não informado"}</span>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                      <div><div className="text-[9px] text-[#A9C5B5]">Temperatura</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.temperature_2m == null ? "—" : \`\${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.temperature_2m)} °C\`}</div></div>
-                      <div><div className="text-[9px] text-[#A9C5B5]">Umidade relativa</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.relative_humidity_2m == null ? "—" : \`\${records.climate.current_weather.relative_humidity_2m}%\`}</div></div>
-                      <div><div className="text-[9px] text-[#A9C5B5]">Sensação térmica</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.apparent_temperature == null ? "—" : \`\${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.apparent_temperature)} °C\`}</div></div>
-                      <div><div className="text-[9px] text-[#A9C5B5]">Precipitação</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.precipitation == null ? "—" : \`\${records.climate.current_weather.precipitation} mm\`}</div></div>
-                      <div><div className="text-[9px] text-[#A9C5B5]">Vento</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.wind_speed_10m == null ? "—" : \`\${records.climate.current_weather.wind_speed_10m} km/h\`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Temperatura</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.temperature_2m == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.temperature_2m)} °C`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Umidade relativa</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.relative_humidity_2m == null ? "—" : `${records.climate.current_weather.relative_humidity_2m}%`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Sensação térmica</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.apparent_temperature == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.apparent_temperature)} °C`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Precipitação</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.precipitation == null ? "—" : `${records.climate.current_weather.precipitation} mm`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Vento</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.wind_speed_10m == null ? "—" : `${records.climate.current_weather.wind_speed_10m} km/h`}</div></div>
                     </div>
                     <p className="mt-3 text-[9px] text-[#A9C5B5]">Condições da coordenada-base cadastrada; não representam medição direta em cada piquete ou animal.</p>
                   </div>
@@ -605,8 +605,8 @@ export default function CentroCognitivoRebanho({
                     {records.management.animals_with_paddock_label.map((animal) => (
                       <div key={animal.animal_id} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-xs font-bold text-[#F0F7F2]">Brinco {animal.brinco || "não identificado"} {animal.lote ? \`· Lote \${animal.lote}\` : ""}</div>
-                          <span className={\`rounded-full px-2 py-1 text-[9px] font-bold \${animal.correspondencia_exata_por_nome ? "bg-[#DFF3E5] text-[#27824B]" : "bg-[#FFF0D5] text-[#A86A10]"}\`}>
+                          <div className="text-xs font-bold text-[#F0F7F2]">Brinco {animal.brinco || "não identificado"} {animal.lote ? `· Lote ${animal.lote}` : ""}</div>
+                          <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${animal.correspondencia_exata_por_nome ? "bg-[#DFF3E5] text-[#27824B]" : "bg-[#FFF0D5] text-[#A86A10]"}`}>
                             {animal.correspondencia_exata_por_nome ? "Nome localizado" : "Conferir vínculo"}
                           </span>
                         </div>
@@ -624,7 +624,7 @@ export default function CentroCognitivoRebanho({
                     <div className="mt-2 flex flex-wrap gap-2">
                       {records.management.animals_without_paddock_label.slice(0, 12).map((animal) => (
                         <span key={animal.animal_id} className="rounded-lg bg-[#514527] px-2 py-1 text-[10px] text-[#F2E4BD]">
-                          {animal.brinco || "Sem brinco"}{animal.lote ? \` · \${animal.lote}\` : ""}
+                          {animal.brinco || "Sem brinco"}{animal.lote ? ` · ${animal.lote}` : ""}
                         </span>
                       ))}
                     </div>
@@ -702,10 +702,10 @@ export default function CentroCognitivoRebanho({
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Histórico individual encontrado</div>
                     {records?.treatments?.slice(0, 8).map((record, index) => (
-                      <IndividualRecord key={\`treatment-\${record.animal_id ?? "na"}-\${index}\`} title={record.tipo || "Tratamento"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
+                      <IndividualRecord key={`treatment-${record.animal_id ?? "na"}-${index}`} title={record.tipo || "Tratamento"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
                     ))}
                     {records?.sanitary_events?.slice(0, 8).map((record, index) => (
-                      <IndividualRecord key={\`event-\${record.animal_id ?? "na"}-\${index}\`} title={record.tipo || "Evento sanitário"} identifier={record.brinco} lot={record.lote} date={record.data_evento} description={record.descricao} />
+                      <IndividualRecord key={`event-${record.animal_id ?? "na"}-${index}`} title={record.tipo || "Evento sanitário"} identifier={record.brinco} lot={record.lote} date={record.data_evento} description={record.descricao} />
                     ))}
                   </div>
                 ) : (
@@ -762,8 +762,8 @@ export default function CentroCognitivoRebanho({
                         <div key={row.id} className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="text-xs font-bold text-[#F0F7F2]">{row.lote || "Lote sem identificação"}</div>
-                            <span className={\`rounded-full px-2 py-1 text-[9px] font-bold \${row.calculated_gmd === null ? "bg-[#FFF0D5] text-[#A86A10]" : "bg-[#DFF3E5] text-[#27824B]"}\`}>
-                              {row.calculated_gmd === null ? "Dados incompletos" : \`\${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 }).format(row.calculated_gmd)} kg/dia\`}
+                            <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${row.calculated_gmd === null ? "bg-[#FFF0D5] text-[#A86A10]" : "bg-[#DFF3E5] text-[#27824B]"}`}>
+                              {row.calculated_gmd === null ? "Dados incompletos" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 }).format(row.calculated_gmd)} kg/dia`}
                             </span>
                           </div>
                           <div className="mt-1 text-[10px] text-[#A9C5B5]">Peso: {row.peso_inicial ?? "—"} → {row.peso_final ?? "—"} kg · Período: {civilDate(row.data_inicio) ?? "—"} até {civilDate(row.data_fim) ?? "—"}</div>
