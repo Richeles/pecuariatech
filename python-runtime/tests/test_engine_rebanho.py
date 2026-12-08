@@ -217,7 +217,8 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
 
         self.assertIn("THI calculado", alert["message"])
         self.assertIn("não classifica sozinho", alert["message"])
-        self.assertEqual(alert["source_name"], "Embrapa Agricultura Digital — Documentos 187 (2022)")
+        self.assertEqual(alert["source_name"], "INMET")
+        self.assertEqual(alert["source_url"], "https://portal.inmet.gov.br/")
 
     def test_preventive_alerts_are_included_in_original_rebanho_contract(self):
         result = correlacionar_rebanho({
