@@ -403,6 +403,14 @@ export async function GET() {
           capacidade_ua: matchingPaddock?.capacidade_ua ?? null,
         };
       });
+    const animalsWithoutPaddockLabel = animals
+      .filter((animal) => !animal.piquete_atual?.trim())
+      .slice(0, 30)
+      .map((animal) => ({
+        animal_id: animal.id,
+        brinco: animal.brinco,
+        lote: animal.lote,
+      }));
     const temperatureSensorRecords = telemetry.filter(
       (record) =>
         (record.tipo ?? "").toLowerCase() === "temperatura" &&
@@ -715,6 +723,9 @@ export async function GET() {
                 sanitary_events: sanitaryEventDetails,
                 management: {
                   animals_with_paddock_label: managementAnimals,
+                  animals_without_paddock_label: animalsWithoutPaddockLabel,
+                  animals_with_paddock_label_total: animals.filter((animal) => Boolean(animal.piquete_atual?.trim())).length,
+                  animals_without_paddock_label_total: animals.filter((animal) => !animal.piquete_atual?.trim()).length,
                   animals_with_exact_paddock_name_match: managementAnimals.filter((item) => item.correspondencia_exata_por_nome).length,
                   animals_without_exact_paddock_name_match: managementAnimals.filter((item) => !item.correspondencia_exata_por_nome).length,
                   paddocks: paddocks.slice(0, 30).map((paddock) => ({
