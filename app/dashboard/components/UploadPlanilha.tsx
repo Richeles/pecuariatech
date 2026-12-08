@@ -9,7 +9,22 @@ import { useDashboard } from "../DashboardContext";
 // ============================================================
 type RespostaPython = {
   mensagem: string;
-  modulo_importado: "financeiro" | "rebanho" | "pastagem" | "engorda";
+  modulo_importado: "financeiro" | "rebanho" | "pastagem" | "engorda" | "multissetorial";
+  modulos_importados?: string[];
+  planilhas_processadas?: number;
+  abas?: {
+    aba: string;
+    modulo: string;
+    linhas_extraidas: number;
+    normalizados: number;
+    inseridos: number;
+    novos_confirmados: number;
+    ja_existiam: number;
+    erros: number;
+    persistence_status: string;
+    avisos?: string[];
+    erros_validacao?: string[];
+  }[];
   arquivo: string;
   formato: string;
   tamanho: string;
@@ -256,6 +271,9 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         const dados: RespostaPython = {
           mensagem: result.mensagem || "✅ Importação concluída!",
           modulo_importado: result.modulo_importado || result.projection?.tipo || "financeiro",
+          modulos_importados: Array.isArray(result.modulos_importados) ? result.modulos_importados : [],
+          planilhas_processadas: Number(result.planilhas_processadas ?? 0),
+          abas: Array.isArray(result.abas) ? result.abas : [],
           arquivo: result.arquivo || arquivo.name,
           formato: result.formato || (arquivo.name.endsWith('.pdf') ? "PDF" : arquivo.name.endsWith('.csv') ? "CSV" : "Excel"),
           tamanho: result.tamanho || "—",
@@ -337,6 +355,13 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
         setUploadWarnings([
           ...(Array.isArray(result.avisos_normalizacao) ? result.avisos_normalizacao : []),
           ...(Array.isArray(result.erros_validacao) ? result.erros_validacao : []),
+          ...(Array.isArray(result.abas)
+            ? result.abas.flatMap((aba: any) => [
+                `Aba ${aba.aba} — ${aba.modulo}: ${aba.inseridos ?? 0} confirmados, ${aba.erros ?? 0} erros (${aba.persistence_status ?? "sem status"}).`,
+                ...(Array.isArray(aba.avisos) ? aba.avisos : []),
+                ...(Array.isArray(aba.erros_validacao) ? aba.erros_validacao : []),
+              ])
+            : []),
         ]);
 
         if (mayHavePersisted) {
@@ -379,6 +404,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
       rebanho: { label: "Rebanho", href: "/pt/dashboard/rebanho" },
       pastagem: { label: "Pastagem", href: "/pt/dashboard/pastagem" },
       engorda: { label: "Engorda", href: "/pt/dashboard/engorda" },
+      multissetorial: { label: "Ecossistema operacional", href: "/pt/dashboard" },
     } as const;
     const destinoModulo = modulosConfig[moduloAtual];
 
@@ -401,6 +427,29 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
             <p className="text-xs text-red-400/70">⚠️ {resposta.erros} registros ignorados.</p>
           )}
         </div>
+
+        {moduloAtual === "multissetorial" && resposta.abas && resposta.abas.length > 0 && (
+          <div className="max-w-3xl mx-auto rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/30 p-4 text-left">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#A7F3D0]/70">
+              Resultado por aba · {resposta.planilhas_processadas ?? resposta.abas.length} processadas
+            </div>
+            <div className="mt-3 space-y-2">
+              {resposta.abas.map((aba, index) => (
+                <div key={`${aba.aba}-${index}`} className="rounded-lg border border-white/10 bg-[#0F2A1A]/35 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-sm font-bold text-white">{aba.aba}</div>
+                    <span className={aba.persistence_status === "done" ? "text-xs font-bold text-green-300" : "text-xs font-bold text-amber-300"}>
+                      {aba.persistence_status}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-xs text-[#A7F3D0]/65">
+                    {aba.modulo} · {aba.linhas_extraidas} lidas · {aba.inseridos} confirmadas · {aba.erros} pendências
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {resposta.idempotencia_verificada && (
           <div className="max-w-2xl mx-auto grid grid-cols-2 gap-3">
