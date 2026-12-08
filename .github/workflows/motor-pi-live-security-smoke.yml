@@ -1,0 +1,44 @@
+name: Motor Pi Live Security Smoke
+
+on:
+  push:
+    branches:
+      - test/motor-pi-live-security-smoke-20261208
+
+permissions:
+  contents: read
+
+jobs:
+  unauthenticated-access:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify public health and protected data routes
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_URL="https://pecuariatech-motor-pi.onrender.com"
+          TEST_USER_ID="00000000-0000-4000-8000-000000000000"
+
+          check_status() {
+            local path="$1"
+            local expected="$2"
+            local body_file
+            body_file="$(mktemp)"
+            local actual
+            actual="$(curl --silent --show-error --output "$body_file" --write-out "%{http_code}" "$BASE_URL$path")"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "FAIL $path expected=$expected actual=$actual"
+              cat "$body_file"
+              rm -f "$body_file"
+              exit 1
+            fi
+            echo "PASS $path => HTTP $actual"
+            rm -f "$body_file"
+          }
+
+          check_status "/health" "200"
+          check_status "/api/pi/dashboard/$TEST_USER_ID" "401"
+          check_status "/api/reports/pdf/$TEST_USER_ID" "401"
+          check_status "/api/reports/excel/$TEST_USER_ID" "401"
+          check_status "/api/reports/executive/$TEST_USER_ID" "401"
+          check_status "/api/icbc/historico/$TEST_USER_ID" "401"
