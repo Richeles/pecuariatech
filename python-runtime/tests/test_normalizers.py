@@ -94,5 +94,22 @@ class MotorPiNormalizerTests(unittest.TestCase):
         self.assertEqual(TypeInferenceMotor._inferir(source, "pdf"), "unknown")
 
 
+    def test_explicit_pasture_name_and_area_identify_pastagem_without_forage(self):
+        row = {
+            "Nome da Pastagem": "Pasto Norte",
+            "Área (ha)": "18,5",
+        }
+
+        self.assertEqual(TypeInferenceMotor._inferir([row], "excel"), "pastagem")
+
+        records, warnings = UniversalImporter.normalizar_pastagem([row], "excel")
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["tipo_registro"], "pastagem")
+        self.assertEqual(records[0]["nome"], "Pasto Norte")
+        self.assertEqual(records[0]["area"], 18.5)
+
+
+
 if __name__ == "__main__":
     unittest.main()
