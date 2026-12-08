@@ -68,6 +68,22 @@ type PaddockRow = {
   pastagem_id: string | null;
 };
 
+type WeatherCurrent = {
+  time: string | null;
+  temperature_2m: number | null;
+  relative_humidity_2m: number | null;
+  apparent_temperature: number | null;
+  precipitation: number | null;
+  wind_speed_10m: number | null;
+};
+
+type WeatherDay = {
+  date: string;
+  temperature_max: number | null;
+  temperature_min: number | null;
+  precipitation_mm: number | null;
+};
+
 function finiteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
@@ -101,6 +117,22 @@ async function fetchWithTimeout(url: URL, init: RequestInit): Promise<Response> 
       ...init,
       cache: "no-store",
       signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+
+async function fetchCommercialWeather(url: URL): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), RUNTIME_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+      next: { revalidate: 900 },
     });
   } finally {
     clearTimeout(timeoutId);
@@ -496,10 +528,75 @@ export async function GET() {
         reason: pasturesWithCoordinates.length
           ? "weather_provider_not_configured"
           : "pasture_coordinates_missing",
-        source_name: null,
-        source_url: null,
+        source_name: null as string | null,
+        source_url: null as string | null,
+        current_weather: null as WeatherCurrent | null,
+        daily_forecast: [] as WeatherDay[],
+        location_name: null as string | null,
       },
     };
+
+    // Open-Meteo: somente endpoint comercial e somente com credencial de servidor.
+    // Uma única coordenada-base evita multiplicar chamadas por cada piquete.
+    const weatherApiKey = process.env.OPEN_METEO_API_KEY?.trim();
+    const weatherLocation = pasturesWithCoordinates[0] ?? null;
+    if (weatherLocation && weatherApiKey) {
+      preventiveContext.climate.provider_configured = true;
+      preventiveContext.climate.source_name = "Open-Meteo — API comercial";
+      preventiveContext.climate.source_url = "https://open-meteo.com/";
+      preventiveContext.climate.location_name = weatherLocation.nome;
+      preventiveContext.climate.reason = "weather_provider_pending_response";
+      try {
+        const weatherUrl = new URL("https://customer-api.open-meteo.com/v1/forecast");
+        weatherUrl.searchParams.set("latitude", String(weatherLocation.latitude));
+        weatherUrl.searchParams.set("longitude", String(weatherLocation.longitude));
+        weatherUrl.searchParams.set("current", "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m");
+        weatherUrl.searchParams.set("daily", "temperature_2m_max,temperature_2m_min,precipitation_sum");
+        weatherUrl.searchParams.set("forecast_days", "3");
+        weatherUrl.searchParams.set("timezone", "auto");
+        weatherUrl.searchParams.set("apikey", weatherApiKey);
+
+        const weatherResponse = await fetchCommercialWeather(weatherUrl);
+        const weatherPayload = await weatherResponse.json().catch(() => null);
+        const current = weatherPayload?.current;
+        const daily = weatherPayload?.daily;
+        const hasCurrent = weatherResponse.ok &&
+          current &&
+          Number.isFinite(Number(current.temperature_2m)) &&
+          Number.isFinite(Number(current.relative_humidity_2m));
+
+        if (hasCurrent) {
+          preventiveContext.climate.data_available = true;
+          preventiveContext.climate.reason = null;
+          preventiveContext.climate.current_weather = {
+            time: typeof current.time === "string" ? current.time : null,
+            temperature_2m: finiteNumber(current.temperature_2m),
+            relative_humidity_2m: finiteNumber(current.relative_humidity_2m),
+            apparent_temperature: finiteNumber(current.apparent_temperature),
+            precipitation: finiteNumber(current.precipitation),
+            wind_speed_10m: finiteNumber(current.wind_speed_10m),
+          };
+          const dates = Array.isArray(daily?.time) ? daily.time : [];
+          preventiveContext.climate.daily_forecast = dates.slice(0, 3).map((date: string, index: number) => ({
+            date,
+            temperature_max: finiteNumber(daily?.temperature_2m_max?.[index]),
+            temperature_min: finiteNumber(daily?.temperature_2m_min?.[index]),
+            precipitation_mm: finiteNumber(daily?.precipitation_sum?.[index]),
+          }));
+        } else {
+          preventiveContext.climate.reason = weatherResponse.ok
+            ? "weather_payload_incomplete"
+            : "weather_provider_http_error";
+          console.error("[AI_REBANHO][CLIMATE] Resposta meteorológica indisponível:", weatherResponse.status);
+        }
+      } catch (error) {
+        preventiveContext.climate.reason =
+          error instanceof Error && error.name === "AbortError"
+            ? "weather_provider_timeout"
+            : "weather_provider_unreachable";
+        console.error("[AI_REBANHO][CLIMATE]", preventiveContext.climate.reason);
+      }
+    }
 
     // Peso usa somente medições atuais positivas. As outras métricas permanecem
     // ausentes quando não há fonte e unidade válidas.
@@ -634,6 +731,10 @@ export async function GET() {
                   data_available: preventiveContext.climate.data_available,
                   source_name: preventiveContext.climate.source_name,
                   source_url: preventiveContext.climate.source_url,
+                  reason: preventiveContext.climate.reason,
+                  location_name: preventiveContext.climate.location_name,
+                  current_weather: preventiveContext.climate.current_weather,
+                  daily_forecast: preventiveContext.climate.daily_forecast,
                   locations: pasturesWithCoordinates.slice(0, 20).map((pasture) => ({
                     nome: pasture.nome,
                     latitude: pasture.latitude,
