@@ -207,6 +207,25 @@ export async function POST(req: NextRequest) {
           erros_validacao: Array.isArray(payload.erros_validacao)
             ? payload.erros_validacao
             : [],
+          abas: Array.isArray(payload.abas)
+            ? payload.abas.map((aba: any) => ({
+                aba: String(aba.aba ?? "Aba"),
+                modulo: String(aba.modulo ?? "unknown"),
+                linhas_extraidas: Number(aba.linhas_extraidas ?? 0),
+                normalizados: Number(aba.normalizados ?? 0),
+                inseridos: Number(aba.inseridos ?? 0),
+                novos_confirmados: Number(aba.novos_confirmados ?? 0),
+                ja_existiam: Number(aba.ja_existiam ?? 0),
+                erros: Number(aba.erros ?? 0),
+                persistence_status: String(aba.persistence_status ?? "unknown"),
+                avisos: Array.isArray(aba.avisos) ? aba.avisos : [],
+                erros_validacao: Array.isArray(aba.erros_validacao) ? aba.erros_validacao : [],
+              }))
+            : [],
+          planilhas_encontradas: Number(payload.planilhas_encontradas ?? 0),
+          planilhas_processadas: Number(payload.planilhas_processadas ?? 0),
+          modulo_importado: payload.modulo_importado ?? null,
+          modulos_importados: Array.isArray(payload.modulos_importados) ? payload.modulos_importados : [],
           inseridos: Number(payload.inseridos ?? 0),
           novos_confirmados: Number(payload.novos_confirmados ?? 0),
           ja_existiam: Number(payload.ja_existiam ?? 0),
