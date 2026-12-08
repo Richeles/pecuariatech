@@ -66,14 +66,24 @@ class MotorPiNormalizerTests(unittest.TestCase):
             "Sexo": "M",
             "Raça": "Nelore",
             "Peso Entrada (kg)": "1.234,50",
+            "Data Nascimento": "15/03/2023",
         }
         animals, warnings = UniversalImporter.normalizar_rebanho([row], "excel")
 
         self.assertEqual(warnings, [])
         self.assertEqual(len(animals), 1)
         self.assertEqual(animals[0]["peso_entrada"], 1234.5)
+        self.assertEqual(animals[0]["data_nascimento"], "2023-03-15")
         self.assertIsNone(animals[0]["peso_atual"])
         self.assertIsNone(animals[0]["gmd"])
+        self.assertEqual(TypeInferenceMotor._inferir([row], "excel"), "rebanho")
+
+    def test_birth_date_header_can_identify_rebanho_without_other_attributes(self):
+        row = {
+            "Brinco": "TESTE-IMPORT-002",
+            "Peso Entrada (kg)": "220",
+            "Data Nascimento": "2022-09-04",
+        }
         self.assertEqual(TypeInferenceMotor._inferir([row], "excel"), "rebanho")
 
     def test_ambiguous_pdf_is_not_forced_into_finance(self):
