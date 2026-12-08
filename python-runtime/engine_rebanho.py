@@ -102,6 +102,101 @@ def _data_contexto(contexto):
     return date.today()
 
 
+def _data_iso(valor):
+    if isinstance(valor, date):
+        return valor
+    if not isinstance(valor, str):
+        return None
+    try:
+        return date.fromisoformat(valor[:10])
+    except ValueError:
+        return None
+
+
+def _idade_em_meses(data_nascimento, data_referencia):
+    nascimento = _data_iso(data_nascimento)
+    referencia = _data_iso(data_referencia)
+    if nascimento is None or referencia is None or nascimento > referencia:
+        return None
+    meses = (referencia.year - nascimento.year) * 12 + referencia.month - nascimento.month
+    if referencia.day < nascimento.day:
+        meses -= 1
+    return meses
+
+
+def _acompanhar_janela_brucelose(femeas, registros, hoje):
+    registros_por_animal = {}
+    for registro in registros if isinstance(registros, list) else []:
+        if not isinstance(registro, dict):
+            continue
+        animal_id = registro.get("animal_id")
+        if animal_id:
+            registros_por_animal.setdefault(str(animal_id), []).append(registro)
+
+    candidatos = []
+    for animal in femeas if isinstance(femeas, list) else []:
+        if not isinstance(animal, dict):
+            continue
+
+        nascimento = _data_iso(animal.get("data_nascimento"))
+        idade_meses = _idade_em_meses(nascimento, hoje) if nascimento else None
+        if idade_meses is None or not 3 <= idade_meses <= 8:
+            continue
+
+        identificados = registros_por_animal.get(str(animal.get("animal_id") or ""), [])
+        aplicados_na_janela = []
+        datas_indeterminadas = []
+        for registro in identificados:
+            idade_na_aplicacao = _idade_em_meses(
+                nascimento,
+                registro.get("data_aplicacao"),
+            )
+            detalhe = {
+                "imunogeno": registro.get("imunogeno"),
+                "data_aplicacao": registro.get("data_aplicacao"),
+                "lote_imunogeno": registro.get("lote_imunogeno"),
+                "responsavel_tecnico": registro.get("responsavel_tecnico"),
+                "idade_na_aplicacao_meses": idade_na_aplicacao,
+            }
+            if idade_na_aplicacao is None:
+                datas_indeterminadas.append(detalhe)
+            elif 3 <= idade_na_aplicacao <= 8:
+                aplicados_na_janela.append(detalhe)
+
+        if aplicados_na_janela:
+            status = "registro_localizado_na_janela"
+        elif datas_indeterminadas:
+            status = "registro_localizado_data_indeterminada"
+        elif identificados:
+            status = "registro_localizado_fora_da_janela"
+        else:
+            status = "sem_registro_localizado"
+
+        candidatos.append({
+            "animal_id": animal.get("animal_id"),
+            "brinco": animal.get("brinco"),
+            "lote": animal.get("lote"),
+            "data_nascimento": nascimento.isoformat(),
+            "idade_meses": idade_meses,
+            "status_registro": status,
+            "registros_brucelose": aplicados_na_janela or datas_indeterminadas or [
+                {
+                    "imunogeno": item.get("imunogeno"),
+                    "data_aplicacao": item.get("data_aplicacao"),
+                    "lote_imunogeno": item.get("lote_imunogeno"),
+                    "responsavel_tecnico": item.get("responsavel_tecnico"),
+                    "idade_na_aplicacao_meses": _idade_em_meses(
+                        nascimento,
+                        item.get("data_aplicacao"),
+                    ),
+                }
+                for item in identificados
+            ],
+        })
+
+    return candidatos
+
+
 def gerar_nura_preventiva(contexto):
     """Gera alertas preventivos rastreáveis sem inventar dados ou diagnósticos."""
     contexto = contexto if isinstance(contexto, dict) else {}
@@ -114,6 +209,13 @@ def gerar_nura_preventiva(contexto):
     hoje = _data_contexto(contexto)
     alertas = []
     pendencias = []
+    fêmeas_evidencia = herd.get("female_animals_records") or []
+    registros_brucelose = herd.get("brucellosis_vaccine_records") or []
+    candidatos_brucelose = _acompanhar_janela_brucelose(
+        fêmeas_evidencia,
+        registros_brucelose,
+        hoje,
+    )
 
     total_animais = _contagem(herd.get("total_animals"))
     femeas = _contagem(herd.get("female_animals"))
@@ -136,6 +238,37 @@ def gerar_nura_preventiva(contexto):
     # -----------------------------------------------------
     # BRUCELOSE — campanha nacional 2026
     # -----------------------------------------------------
+    if candidatos_brucelose:
+        sem_registro = sum(
+            item["status_registro"] == "sem_registro_localizado"
+            for item in candidatos_brucelose
+        )
+        com_registro = len(candidatos_brucelose) - sem_registro
+        alertas.append(
+            _alerta(
+                "brucelose-faixa-etaria-individual",
+                "info",
+                "Acompanhamento individual — fêmeas na faixa etária de 3 a 8 meses",
+                (
+                    f"Foram identificadas {len(candidatos_brucelose)} fêmea(s) com "
+                    f"idade calculada entre 3 e 8 meses. Em {sem_registro} caso(s), "
+                    "não foi localizado registro de B19/RB51 no histórico consultado; "
+                    f"em {com_registro} caso(s), há registro para conferência. "
+                    "Ausência de registro no sistema não comprova ausência de vacinação. "
+                    "A campanha nacional exclui UFs classificadas em risco A; como a "
+                    "UF/classificação da propriedade não está confirmada, este alerta "
+                    "é apenas uma triagem de idade e não declara atraso ou obrigação."
+                ),
+                (
+                    "Confira cada animal com o médico-veterinário cadastrado e com o "
+                    "Serviço Veterinário Estadual. Valide a UF, a classificação de risco, "
+                    "o atestado e o registro oficial antes de concluir a situação vacinal."
+                ),
+                "brucellosis_campaign",
+                "partial",
+            )
+        )
+
     if femeas > 0:
         if hoje.month >= 7:
             janela = (
@@ -492,9 +625,13 @@ def gerar_nura_preventiva(contexto):
         "generated_at": contexto.get("generated_at"),
         "alerts": alertas,
         "data_gaps": sorted(set(pendencias)),
+        "records": {
+            "brucellosis_candidates": candidatos_brucelose,
+        },
         "evidence": {
             "animals": total_animais,
             "females": femeas,
+            "females_in_brucellosis_age_range": len(candidatos_brucelose),
             "females_with_generic_vaccine_date": femeas_com_data,
             "birth_date_available": campo_nascimento,
             "vaccine_type_available": campo_tipo_vacina,
