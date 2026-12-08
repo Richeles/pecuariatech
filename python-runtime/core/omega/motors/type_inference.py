@@ -93,7 +93,7 @@ class TypeInferenceMotor:
 
         rebanho_brinco = {"brinco", "tag", "identificacao", "identificador"}
         rebanho_peso_entrada = {"pesoentrada", "pesoentradakg", "pesoinicial", "pesoinicialkg"}
-        rebanho_atributos = {"lote", "sexo", "raca", "racabovina"}
+        rebanho_atributos = {"lote", "sexo", "raca", "racabovina", "datanascimento"}
 
         engorda_lote = {"lote", "identificacaolote"}
         engorda_peso_inicial = {"pesoinicial", "pesoinicialkg", "pesoentrada", "pesoentradakg"}
