@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { ClipboardList, CloudSun, HeartPulse, Sprout, Syringe, TrendingUp, type LucideIcon } from "lucide-react";
 
 type PreventiveAlert = {
   id: string;
@@ -60,7 +61,7 @@ type Topic = {
   id: TopicId;
   label: string;
   subtitle: string;
-  icon: string;
+  icon: LucideIcon;
   accent: "teal" | "green" | "lime" | "blue" | "amber";
 };
 
@@ -69,42 +70,42 @@ const TOPICS: Topic[] = [
     id: "vaccination",
     label: "Vacinação",
     subtitle: "Calendário e campanhas",
-    icon: "✚",
+    icon: Syringe,
     accent: "teal",
   },
   {
     id: "health",
     label: "Sanidade",
     subtitle: "Tratamentos e ocorrências",
-    icon: "✚",
+    icon: HeartPulse,
     accent: "green",
   },
   {
     id: "climate",
     label: "Clima",
     subtitle: "Temperatura e conforto",
-    icon: "☼",
+    icon: CloudSun,
     accent: "blue",
   },
   {
     id: "management",
     label: "Manejo",
     subtitle: "Pastagem e lotação",
-    icon: "▦",
+    icon: Sprout,
     accent: "lime",
   },
   {
     id: "gmd",
     label: "GMD",
     subtitle: "Ganho e evolução do peso",
-    icon: "↗",
+    icon: TrendingUp,
     accent: "lime",
   },
   {
     id: "data",
     label: "Dados pendentes",
     subtitle: "Completar informações",
-    icon: "＋",
+    icon: ClipboardList,
     accent: "amber",
   },
 ];
@@ -146,33 +147,33 @@ function levelLabel(level: PreventiveAlert["level"]) {
 function topicPalette(accent: Topic["accent"], selected: boolean) {
   const palettes = {
     teal: {
-      icon: "bg-[#D7F3EE] text-[#8CE3D7]",
+      icon: "bg-[#D7F3EE] text-[#087F72]",
       ring: "border-[#40BFB0]",
-      count: "bg-[#E0F5F1] text-[#8CE3D7]",
+      count: "bg-[#E0F5F1] text-[#087F72]",
       bar: "bg-[#20A99B]",
     },
     green: {
-      icon: "bg-[#DFF3E5] text-[#A2E1B4]",
+      icon: "bg-[#DFF3E5] text-[#27824B]",
       ring: "border-[#54B77A]",
-      count: "bg-[#E5F5E9] text-[#A2E1B4]",
+      count: "bg-[#E5F5E9] text-[#27824B]",
       bar: "bg-[#36A65F]",
     },
     lime: {
-      icon: "bg-[#EFF6D7] text-[#D0E99A]",
+      icon: "bg-[#EFF6D7] text-[#6B8E23]",
       ring: "border-[#9FBF4A]",
-      count: "bg-[#F1F7DF] text-[#D0E99A]",
+      count: "bg-[#F1F7DF] text-[#68851F]",
       bar: "bg-[#91B83C]",
     },
     blue: {
-      icon: "bg-[#DDEFFA] text-[#A6D9F5]",
+      icon: "bg-[#DDEFFA] text-[#2776A8]",
       ring: "border-[#70AED7]",
-      count: "bg-[#E6F2FA] text-[#A6D9F5]",
+      count: "bg-[#E6F2FA] text-[#2776A8]",
       bar: "bg-[#4E9ACD]",
     },
     amber: {
-      icon: "bg-[#FFF0D5] text-[#F0C477]",
+      icon: "bg-[#FFF0D5] text-[#A86A10]",
       ring: "border-[#D7A34A]",
-      count: "bg-[#FFF3DE] text-[#F0C477]",
+      count: "bg-[#FFF3DE] text-[#A86A10]",
       bar: "bg-[#D69A36]",
     },
   }[accent];
@@ -306,8 +307,8 @@ export default function CentroCognitivoRebanho({
                 className={`group min-w-0 rounded-2xl border bg-[#153A2A] p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75] md:p-4 ${palette.border} ${palette.shadow}`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className={`flex h-10 w-10 items-center justify-center rounded-xl text-xl font-black ${palette.icon}`}>
-                    {topic.icon}
+                  <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${palette.icon}`}>
+                    <topic.icon size={23} strokeWidth={2.5} aria-hidden="true" />
                   </span>
                   <span className={`rounded-lg px-2 py-1 text-xs font-black tabular-nums ${palette.count}`}>
                     {topic.count}
