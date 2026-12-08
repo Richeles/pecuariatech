@@ -279,7 +279,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Resultado / receita</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoROI}</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{roi === null ? "—" : `${roi === null ? "—" : `${roi.toFixed(1)}%`}`}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{roi === null ? "—" : `${roi.toFixed(1)}%`}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaROI}</div>
         </div>
 
@@ -330,7 +330,9 @@ export default function CFOInsightsClient() {
               ? "border-green-200 bg-green-50"
               : risco === "MODERADO"
               ? "border-yellow-200 bg-yellow-50"
-              : "border-red-200 bg-red-50"
+              : risco === "ALTO"
+              ? "border-red-200 bg-red-50"
+              : "border-slate-200 bg-slate-50"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -339,7 +341,7 @@ export default function CFOInsightsClient() {
           </div>
           <div
             className={`text-3xl font-black mt-1 ${
-              risco === "BAIXO" ? "text-green-600" : risco === "MODERADO" ? "text-yellow-600" : "text-red-600"
+              risco === "BAIXO" ? "text-green-600" : risco === "MODERADO" ? "text-yellow-600" : risco === "ALTO" ? "text-red-600" : "text-slate-600"
             }`}
           >
             {risco}
