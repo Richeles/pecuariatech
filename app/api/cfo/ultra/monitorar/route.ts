@@ -5,8 +5,13 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isCronRequestAuthorized } from "@/app/api/_lib/isCronRequestAuthorized";
 
 export async function GET(request: Request) {
+  if (!isCronRequestAuthorized(request)) {
+    return NextResponse.json({ erro: "Não autorizado." }, { status: 401 });
+  }
+
   try {
     // =====================================
     // BASE URL
