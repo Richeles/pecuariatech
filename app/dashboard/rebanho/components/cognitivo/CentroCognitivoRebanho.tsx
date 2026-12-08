@@ -19,6 +19,21 @@ type NuraPreventiva = {
   version?: string;
   records?: {
     animals?: Array<{ animal_id: string; brinco: string | null; lote: string | null; sexo: string | null; data_nascimento: string | null }>;
+    brucellosis_candidates?: Array<{
+      animal_id: string | null;
+      brinco: string | null;
+      lote: string | null;
+      data_nascimento: string;
+      idade_meses: number;
+      status_registro: "registro_localizado_na_janela" | "registro_localizado_data_indeterminada" | "registro_localizado_fora_da_janela" | "sem_registro_localizado";
+      registros_brucelose: Array<{
+        imunogeno: string | null;
+        data_aplicacao: string | null;
+        lote_imunogeno: string | null;
+        responsavel_tecnico: string | null;
+        idade_na_aplicacao_meses: number | null;
+      }>;
+    }>;
     vaccinations?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null; imunogeno: string | null; lote_imunogeno: string | null; responsavel_tecnico: string | null; proxima_dose: string | null }>;
     generic_vaccination_dates?: Array<{ animal_id: string; brinco: string | null; lote: string | null; data_vacina: string; data_nascimento: string | null; imunogeno_identificado: boolean }>;
     treatments?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null; imunogeno: string | null; lote_imunogeno: string | null; responsavel_tecnico: string | null; proxima_dose: string | null }>;
@@ -53,6 +68,7 @@ type NuraPreventiva = {
     animals?: number | null;
     females?: number | null;
     females_with_generic_vaccine_date?: number | null;
+    females_in_brucellosis_age_range?: number | null;
     birth_date_available?: boolean | null;
     vaccine_type_available?: boolean | null;
     treatment_records?: number | null;
