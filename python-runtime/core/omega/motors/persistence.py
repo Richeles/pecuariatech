@@ -327,7 +327,6 @@ class PersistenceMotor:
                     continue
 
                 payload = {
-                    "id": self._stable_id(user_id, "pastagem", file_hash, index, "piquete"),
                     "user_id": user_id,
                     "pastagem_id": parent_id,
                     "numero": numero,
@@ -364,27 +363,50 @@ class PersistenceMotor:
                     continue
 
                 try:
-                    supabase.table("piquetes").upsert(
-                        payload,
-                        on_conflict="id",
-                        ignore_duplicates=True,
-                    ).execute()
-                    ids = self._confirm_ids("piquetes", user_id, [payload["id"]])
+                    # A API operacional não exige ID no POST; preservar o default
+                    # do schema e confirmar pelo vínculo natural (user/pastagem/número).
+                    inserted = (
+                        supabase.table("piquetes")
+                        .insert(payload)
+                        .select("id")
+                        .single()
+                        .execute()
+                    )
+                    if not inserted.data or inserted.data.get("id") is None:
+                        raise RuntimeError("Supabase não retornou o ID do piquete.")
+                    confirmed += 1
                 except Exception as error:
                     logger.exception("[Persistence][Piquete] Falha ao gravar %s: %s", paddock_name, error)
                     try:
-                        ids = self._confirm_ids("piquetes", user_id, [payload["id"]])
+                        verified = (
+                            supabase.table("piquetes")
+                            .select("id,nome")
+                            .eq("user_id", user_id)
+                            .eq("pastagem_id", parent_id)
+                            .eq("numero", numero)
+                            .execute()
+                        )
+                        verified_rows = verified.data or []
                     except Exception:
                         uncertain = True
                         errors.append(f"Piquete {paddock_name}: confirmação inconclusiva.")
                         break
 
-                if payload["id"] in ids:
-                    confirmed += 1
-                else:
-                    uncertain = True
-                    errors.append(f"Piquete {paddock_name}: o Supabase não confirmou o cadastro.")
-                    break
+                    if len(verified_rows) == 1 and str(verified_rows[0].get("nome") or "").strip().casefold() == paddock_name.casefold():
+                        confirmed += 1
+                        reused += 1
+                    elif len(verified_rows) > 1:
+                        uncertain = True
+                        errors.append(f"Piquete {paddock_name}: consulta retornou mais de um cadastro para o mesmo número.")
+                        break
+                    else:
+                        error_text = str(error).lower()
+                        if "23505" in error_text or "duplicate key" in error_text:
+                            errors.append(f"Piquete {paddock_name}: o número {numero} já foi ocupado por outro cadastro.")
+                            continue
+                        uncertain = True
+                        errors.append(f"Piquete {paddock_name}: não foi possível confirmar o registro.")
+                        break
 
         self._publish_domain_result(
             center,
