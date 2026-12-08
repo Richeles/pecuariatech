@@ -24,7 +24,11 @@ type NuraPreventiva = {
     sanitary_events?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_evento: string | null }>;
     management?: {
       animals_with_paddock_label?: Array<{ animal_id: string; brinco: string | null; lote: string | null; piquete_informado: string; nome_correspondente_no_cadastro: string | null; correspondencia_exata_por_nome: boolean; area_ha: number | string | null; capacidade_ua: number | string | null }>;
+      animals_without_paddock_label?: Array<{ animal_id: string; brinco: string | null; lote: string | null }>;
+      animals_with_paddock_label_total?: number;
+      animals_without_paddock_label_total?: number;
       animals_with_exact_paddock_name_match?: number;
+      animals_without_exact_paddock_name_match?: number;
       animals_without_exact_paddock_name_match?: number;
       paddocks?: Array<{ id: string; nome: string; area_ha: number | string | null; capacidade_ua: number | string | null; status: string | null }>;
       relationship_note?: string;
