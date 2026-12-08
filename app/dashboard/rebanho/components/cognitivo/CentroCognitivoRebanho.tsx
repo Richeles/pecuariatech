@@ -33,8 +33,8 @@ type Props = {
     sanidade?: number | null;
     peso?: number | null;
     ganho?: number | null;
-    metricas_pendentes?: string[];
   } | null;
+  gmdRecordsWithoutValidatedUnit?: number | null;
   advisory?: string[];
   decisao?: string;
   runtimeOnline?: boolean;
@@ -100,11 +100,11 @@ const TOPICS: Topic[] = [
 function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data"> {
   const text = `${alert.id} ${alert.title} ${alert.message}`
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
   if (/brucelose|aftosa|raiva|vacina|vacin/.test(text)) return "vaccination";
-  if (/\\bgmd\\b|ganho medio|ganho de peso|peso evolutivo/.test(text)) return "gmd";
+  if (/\bgmd\b|ganho medio|ganho de peso|peso evolutivo/.test(text)) return "gmd";
   if (/sanidade|sanitario|tratamento|historico sanit|evento sanit|imun/.test(text)) return "health";
   if (/clima|temperatura|telemetria|termic|thi/.test(text)) return "climate";
   return "management";
@@ -178,6 +178,7 @@ export default function CentroCognitivoRebanho({
   runtimeOnline,
   runtimeStatus,
   nuraPreventiva,
+  gmdRecordsWithoutValidatedUnit,
 }: Props) {
   const [activeTopic, setActiveTopic] = useState<TopicId | null>(null);
   const [expandedAlert, setExpandedAlert] = useState<string | null>(null);
@@ -193,13 +194,10 @@ export default function CentroCognitivoRebanho({
           topic.id === "data"
             ? dataGaps.length
             : topic.id === "gmd"
-              ? Math.max(
-                  alerts.filter((alert) => categoryForAlert(alert) === "gmd").length,
-                  diagnostico?.ganho == null || diagnostico?.metricas_pendentes?.includes("ganho") ? 1 : 0
-                )
+              ? gmdRecordsWithoutValidatedUnit ?? "—"
               : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
       })),
-    [alerts, dataGaps, diagnostico?.ganho, diagnostico?.metricas_pendentes]
+    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit]
   );
 
   const selectedTopic = TOPICS.find((topic) => topic.id === activeTopic) ?? null;
@@ -320,7 +318,9 @@ export default function CentroCognitivoRebanho({
                 <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#E9F0EC]">
                   <div
                     className={`h-full rounded-full ${palette.bar}`}
-                    style={{ width: `${topic.count > 0 ? Math.max(12, Math.min(100, topic.count * 18)) : 0}%` }}
+                    style={{
+                      width: `${typeof topic.count === "number" && topic.count > 0 ? Math.max(12, Math.min(100, topic.count * 18)) : 0}%`,
+                    }}
                   />
                 </div>
               </button>
@@ -361,25 +361,18 @@ export default function CentroCognitivoRebanho({
                   <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#98702B]">
                     Validação do GMD
                   </div>
-                  {typeof diagnostico?.ganho === "number" && Number.isFinite(diagnostico.ganho) ? (
-                    <>
-                      <div className="mt-2 text-2xl font-black text-[#315B46]">
-                        {new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 }).format(diagnostico.ganho)}
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#6E684D]">
-                        Valor recebido do motor. A unidade e o intervalo de pesagem precisam estar confirmados antes de interpretar o indicador.
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <div className="mt-2 text-sm font-bold text-[#6C5528]">
-                        GMD ainda não validado
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#6E684D]">
-                        O campo existe nos registros, mas a origem, a unidade e o intervalo entre pesagens ainda não foram validados. A NURA não estima nem classifica o ganho diário sem essas informações.
-                      </p>
-                    </>
-                  )}
+                  <div className="mt-2 text-2xl font-black text-[#315B46]">
+                    {gmdRecordsWithoutValidatedUnit == null
+                      ? "—"
+                      : new Intl.NumberFormat("pt-BR").format(gmdRecordsWithoutValidatedUnit)}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#6E684D]">
+                    {gmdRecordsWithoutValidatedUnit == null
+                      ? "A quantidade de registros com GMD ainda não foi retornada pela fonte operacional."
+                      : gmdRecordsWithoutValidatedUnit > 0
+                        ? "Registros possuem valor de GMD, mas unidade e intervalo de pesagem ainda não validados. O motor não interpreta esses valores como kg/dia."
+                        : "Nenhum registro com valor de GMD pendente de validação foi identificado na consulta atual."}
+                  </p>
                 </div>
                 {selectedAlerts.length > 0 ? (
                   <div className="divide-y divide-[#EAF0EC] rounded-xl border border-[#E7EFEA] bg-white">
