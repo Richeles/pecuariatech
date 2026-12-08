@@ -16,6 +16,7 @@ type AnimalMetricRow = {
   lote: string | null;
   piquete_atual: string | null;
   sexo: string | null;
+  data_nascimento: string | null;
   peso_atual: number | string | null;
   gmd: number | string | null;
   data_vacina: string | null;
@@ -33,6 +34,10 @@ type TreatmentRow = {
   tipo: string | null;
   descricao: string | null;
   data_aplicacao: string | null;
+  imunogeno: string | null;
+  lote_imunogeno: string | null;
+  responsavel_tecnico: string | null;
+  proxima_dose: string | null;
 };
 
 type SanitaryEventRow = {
@@ -275,7 +280,7 @@ export async function GET() {
       await Promise.all([
         dataClient
           .from("animais")
-          .select("id,brinco,lote,piquete_atual,sexo,peso_atual,gmd,data_vacina")
+          .select("id,brinco,lote,piquete_atual,sexo,peso_atual,gmd,data_vacina,data_nascimento")
           .eq("user_id", user.id)
           .limit(ANIMAL_QUERY_LIMIT),
         dataClient
@@ -316,7 +321,7 @@ export async function GET() {
       hasAnimals
         ? dataClient
             .from("animal_tratamentos")
-            .select("animal_id,tipo,descricao,data_aplicacao")
+            .select("animal_id,tipo,descricao,data_aplicacao,imunogeno,lote_imunogeno,responsavel_tecnico,proxima_dose")
             .in("animal_id", animalIds)
             .order("data_aplicacao", { ascending: false })
             .limit(RELATED_RECORD_LIMIT)
@@ -354,6 +359,9 @@ export async function GET() {
     const femalesWithGenericVaccineDate = females.filter(
       (animal) => Boolean(animal.data_vacina)
     ).length;
+    const femalesWithBirthDate = females.filter(
+      (animal) => Boolean(animal.data_nascimento)
+    ).length;
     const animalsWithGenericVaccineDate = animals.filter(
       (animal) => Boolean(animal.data_vacina)
     ).length;
@@ -365,6 +373,9 @@ export async function GET() {
     const paddocks = (paddocksResult.data ?? []) as PaddockRow[];
 
     const vaccineTreatmentRecords = treatments.filter(includesVaccineLabel);
+    const vaccineRecordsWithImmunogen = vaccineTreatmentRecords.filter(
+      (record) => Boolean(record.imunogeno?.trim())
+    );
     const animalsById = new Map(animals.map((animal) => [animal.id, animal]));
     const paddocksByName = new Map(
       paddocks
@@ -377,11 +388,15 @@ export async function GET() {
         ? { animal_id: animal.id, brinco: animal.brinco, lote: animal.lote }
         : { animal_id: animalId, brinco: null, lote: null };
     };
-    const vaccinationRecords = vaccineTreatmentRecords.slice(0, 20).map((record) => ({
+    const vaccinationRecords = vaccineTreatmentRecords.slice(0, 40).map((record) => ({
       ...animalReference(record.animal_id),
       tipo: record.tipo,
       descricao: record.descricao,
       data_aplicacao: record.data_aplicacao,
+      imunogeno: record.imunogeno,
+      lote_imunogeno: record.lote_imunogeno,
+      responsavel_tecnico: record.responsavel_tecnico,
+      proxima_dose: record.proxima_dose,
     }));
     const genericVaccinationDates = animals
       .filter((animal) => Boolean(animal.data_vacina))
@@ -391,13 +406,20 @@ export async function GET() {
         brinco: animal.brinco,
         lote: animal.lote,
         data_vacina: animal.data_vacina,
-        imunogeno_identificado: false,
+        data_nascimento: animal.data_nascimento,
+        imunogeno_identificado: vaccineRecordsWithImmunogen.some(
+          (record) => record.animal_id === animal.id
+        ),
       }));
-    const treatmentDetails = treatments.slice(0, 20).map((record) => ({
+    const treatmentDetails = treatments.slice(0, 40).map((record) => ({
       ...animalReference(record.animal_id),
       tipo: record.tipo,
       descricao: record.descricao,
       data_aplicacao: record.data_aplicacao,
+      imunogeno: record.imunogeno,
+      lote_imunogeno: record.lote_imunogeno,
+      responsavel_tecnico: record.responsavel_tecnico,
+      proxima_dose: record.proxima_dose,
     }));
     const sanitaryEventDetails = sanitaryEvents.slice(0, 20).map((record) => ({
       ...animalReference(record.animal_id),
@@ -491,8 +513,14 @@ export async function GET() {
         female_animals: females.length,
         female_animals_with_generic_vaccine_date: femalesWithGenericVaccineDate,
         animals_with_generic_vaccine_date: animalsWithGenericVaccineDate,
-        birth_date_field_available: false,
-        vaccine_type_field_available: false,
+        female_animals_with_birth_date: femalesWithBirthDate,
+        female_animals_with_identified_vaccine_record: new Set(
+          vaccineRecordsWithImmunogen
+            .map((record) => record.animal_id)
+            .filter((animalId): animalId is string => Boolean(animalId) && females.some((animal) => animal.id === animalId))
+        ).size,
+        birth_date_field_available: true,
+        vaccine_type_field_available: true,
         gmd_records_without_validated_unit: gmdRecords,
       },
       sanitary_history: {
@@ -737,6 +765,13 @@ export async function GET() {
           ? {
               ...diagnostic.nura_preventiva,
               records: {
+                animals: animals.slice(0, 100).map((animal) => ({
+                  animal_id: animal.id,
+                  brinco: animal.brinco,
+                  lote: animal.lote,
+                  sexo: animal.sexo,
+                  data_nascimento: animal.data_nascimento,
+                })),
                 vaccinations: vaccinationRecords,
                 generic_vaccination_dates: genericVaccinationDates,
                 treatments: treatmentDetails,
