@@ -640,10 +640,18 @@ export async function GET(request: NextRequest) {
     // Cache de 3h e coordenadas truncadas em 4 casas decimais são requisitos
     // operacionais para reduzir consultas idênticas e respeitar os termos.
     const weatherUserAgent = process.env.METNORWAY_USER_AGENT?.trim();
-    const weatherUserAgentHasContact =
-      Boolean(weatherUserAgent) &&
-      (/https?:\\/\\/\\S+/i.test(weatherUserAgent!) ||
-        /[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}/.test(weatherUserAgent!));
+    const contactAt = weatherUserAgent?.indexOf("@") ?? -1;
+    const contactDomain = contactAt > 0
+      ? weatherUserAgent?.slice(contactAt + 1) ?? ""
+      : "";
+    const weatherUserAgentHasContact = Boolean(
+      weatherUserAgent &&
+      (
+        weatherUserAgent.includes("https://") ||
+        weatherUserAgent.includes("http://") ||
+        (contactDomain.includes(".") && !contactDomain.includes(" "))
+      )
+    );
     const weatherLocation = pasturesWithCoordinates[0] ?? null;
     if (weatherLocation && weatherUserAgent && weatherUserAgentHasContact) {
       const latitude = Number(Number(weatherLocation.latitude).toFixed(4));
