@@ -17,6 +17,7 @@ import hashlib
 import unicodedata
 from decimal import Decimal, InvalidOperation
 from core.omega.motors.analytics import analisar_financeiro, analisar_rebanho, numero_json
+from core.omega.motors.internal_auth import require_motor_pi_internal_token
 from supabase_client import supabase
 
 # =========================================================
@@ -1770,7 +1771,7 @@ async def importar_arquivo(
     # Os valores permanecem somente no runtime; nunca são retornados ao cliente.
     accepted_tokens = [
         value.strip()
-        for key in ("MOTOR_PI_INTERNAL_TOKEN", "ESR_INTERNAL_TOKEN")
+        for key in ("MOTOR_PI_INTERNAL_TOKEN", "MOTOR_PI_INTERNAL_TOKEN_PREVIOUS", "ESR_INTERNAL_TOKEN")
         if (value := os.getenv(key)) and value.strip()
     ]
 
@@ -2276,7 +2277,11 @@ async def importar_arquivo(
 # ROTAS ORIGINAIS – DASHBOARD DTO
 # =========================================================
 @app.get("/api/pi/dashboard/{user_id}")
-async def get_dashboard(user_id: str):
+async def get_dashboard(
+    user_id: str,
+    x_pi_internal_token: str | None = Header(default=None),
+):
+    require_motor_pi_internal_token(x_pi_internal_token)
     try:
         dto = await gerar_dashboard_dto(user_id)
         return dto
@@ -2337,7 +2342,11 @@ def analisar_pai_ai(payload: dict):
 # ROTAS ORIGINAIS – RELATÓRIOS
 # =========================================================
 @app.get("/api/reports/pdf/{user_id}")
-async def download_pdf(user_id: str):
+async def download_pdf(
+    user_id: str,
+    x_pi_internal_token: str | None = Header(default=None),
+):
+    require_motor_pi_internal_token(x_pi_internal_token)
     try:
         dto = await gerar_dashboard_dto(user_id)
         pdf_bytes = gerar_pdf(dto)
@@ -2347,7 +2356,11 @@ async def download_pdf(user_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/reports/excel/{user_id}")
-async def download_excel(user_id: str):
+async def download_excel(
+    user_id: str,
+    x_pi_internal_token: str | None = Header(default=None),
+):
+    require_motor_pi_internal_token(x_pi_internal_token)
     try:
         dto = await gerar_dashboard_dto(user_id)
         excel_bytes = gerar_excel(dto)
@@ -2357,7 +2370,11 @@ async def download_excel(user_id: str):
         raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/reports/executive/{user_id}")
-async def get_executive_report(user_id: str):
+async def get_executive_report(
+    user_id: str,
+    x_pi_internal_token: str | None = Header(default=None),
+):
+    require_motor_pi_internal_token(x_pi_internal_token)
     try:
         dto = await gerar_dashboard_dto(user_id)
         texto = gerar_executive_report(dto)
@@ -2369,7 +2386,11 @@ async def get_executive_report(user_id: str):
 # ROTAS ORIGINAIS – ICBC HISTÓRICO
 # =========================================================
 @app.get("/api/icbc/historico/{user_id}")
-async def historico_icbc(user_id: str):
+async def historico_icbc(
+    user_id: str,
+    x_pi_internal_token: str | None = Header(default=None),
+):
+    require_motor_pi_internal_token(x_pi_internal_token)
     try:
         dados = await obter_icbc_historico(user_id)
         return dados
