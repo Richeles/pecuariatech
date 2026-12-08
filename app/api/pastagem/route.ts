@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -18,6 +19,40 @@ function getSupabase() {
   });
 }
 
+
+async function authorizePastagem(request: NextRequest) {
+  const authorization = await requireNonRtvOperationalAccess();
+
+  if (authorization.allowed === false) {
+    return {
+      allowed: false as const,
+      response: NextResponse.json(
+        { ok: false, error: authorization.reason },
+        {
+          status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      ),
+    };
+  }
+
+  const planGate = await requireBenefitSSR("pastagem", request);
+  if (!planGate.allowed) {
+    return {
+      allowed: false as const,
+      response: NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      ),
+    };
+  }
+
+  return { allowed: true as const, authorization };
+}
+
 function respond(data: any, message?: string, status = 200) {
   return NextResponse.json({
     ok: status < 400,
@@ -30,17 +65,9 @@ function respond(data: any, message?: string, status = 200) {
 // GET – Listar piquetes com dados nutricionais
 export async function GET(req: NextRequest) {
   try {
-        const authorization = await requireNonRtvOperationalAccess();
-
-    if (authorization.allowed === false) {
-      return NextResponse.json(
-        { ok: false, error: authorization.reason },
-        {
-          status: authorization.status,
-          headers: { "Cache-Control": "private, no-store" },
-        }
-      );
-    }
+        const access = await authorizePastagem(req);
+    if (access.allowed === false) return access.response;
+    const authorization = access.authorization;
     const { searchParams } = new URL(req.url);
     const requestedUserId = searchParams.get("user_id");
     const supabase = getSupabase();
@@ -68,17 +95,9 @@ export async function GET(req: NextRequest) {
 // POST – Adicionar piquete com informações nutricionais
 export async function POST(req: NextRequest) {
   try {
-        const authorization = await requireNonRtvOperationalAccess();
-
-    if (authorization.allowed === false) {
-      return NextResponse.json(
-        { ok: false, error: authorization.reason },
-        {
-          status: authorization.status,
-          headers: { "Cache-Control": "private, no-store" },
-        }
-      );
-    }
+        const access = await authorizePastagem(req);
+    if (access.allowed === false) return access.response;
+    const authorization = access.authorization;
 const body = await req.json();
     const {
       user_id,
@@ -162,17 +181,9 @@ const body = await req.json();
 // PUT – Atualizar piquete (inclui dados nutricionais)
 export async function PUT(req: NextRequest) {
   try {
-        const authorization = await requireNonRtvOperationalAccess();
-
-    if (authorization.allowed === false) {
-      return NextResponse.json(
-        { ok: false, error: authorization.reason },
-        {
-          status: authorization.status,
-          headers: { "Cache-Control": "private, no-store" },
-        }
-      );
-    }
+        const access = await authorizePastagem(req);
+    if (access.allowed === false) return access.response;
+    const authorization = access.authorization;
 const body = await req.json();
     const { id, ...updates } = body;
     if (!id) return respond(null, "ID do piquete e obrigatorio", 400);
@@ -217,17 +228,9 @@ const body = await req.json();
 // DELETE
 export async function DELETE(req: NextRequest) {
   try {
-        const authorization = await requireNonRtvOperationalAccess();
-
-    if (authorization.allowed === false) {
-      return NextResponse.json(
-        { ok: false, error: authorization.reason },
-        {
-          status: authorization.status,
-          headers: { "Cache-Control": "private, no-store" },
-        }
-      );
-    }
+        const access = await authorizePastagem(req);
+    if (access.allowed === false) return access.response;
+    const authorization = access.authorization;
 const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
     if (!id) return respond(null, "ID do piquete e obrigatorio", 400);
