@@ -1,5 +1,6 @@
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
-import { NextResponse } from "next/server";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
+import { NextRequest, NextResponse } from "next/server";
 import { inteligenciaFinanceiro } from "@/app/lib/inteligencia/engine";
 
 export const runtime = "nodejs";
@@ -45,7 +46,7 @@ function unavailable(error: string) {
   };
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const operationalAccess = await requireNonRtvOperationalAccess();
 
@@ -53,6 +54,14 @@ export async function GET() {
       return NextResponse.json(
         { ok: false, error: operationalAccess.reason },
         { status: operationalAccess.status, headers }
+      );
+    }
+
+    const planGate = await requireBenefitSSR("cfo", request);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        { status: planGate.httpStatus, headers }
       );
     }
 
