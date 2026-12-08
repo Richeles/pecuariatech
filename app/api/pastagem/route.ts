@@ -4,6 +4,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -40,6 +41,12 @@ export async function GET(req: NextRequest) {
           headers: { "Cache-Control": "private, no-store" },
         }
       );
+    }
+
+    const benefit = await requireBenefitSSR("pastagem", req);
+
+    if (!benefit.allowed) {
+      return respond(null, benefit.reason, benefit.httpStatus);
     }
     const { searchParams } = new URL(req.url);
     const requestedUserId = searchParams.get("user_id");
@@ -78,6 +85,12 @@ export async function POST(req: NextRequest) {
           headers: { "Cache-Control": "private, no-store" },
         }
       );
+    }
+
+    const benefit = await requireBenefitSSR("pastagem", req);
+
+    if (!benefit.allowed) {
+      return respond(null, benefit.reason, benefit.httpStatus);
     }
 const body = await req.json();
     const {
@@ -173,6 +186,12 @@ export async function PUT(req: NextRequest) {
         }
       );
     }
+
+    const benefit = await requireBenefitSSR("pastagem", req);
+
+    if (!benefit.allowed) {
+      return respond(null, benefit.reason, benefit.httpStatus);
+    }
 const body = await req.json();
     const { id, ...updates } = body;
     if (!id) return respond(null, "ID do piquete e obrigatorio", 400);
@@ -227,6 +246,12 @@ export async function DELETE(req: NextRequest) {
           headers: { "Cache-Control": "private, no-store" },
         }
       );
+    }
+
+    const benefit = await requireBenefitSSR("pastagem", req);
+
+    if (!benefit.allowed) {
+      return respond(null, benefit.reason, benefit.httpStatus);
     }
 const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
