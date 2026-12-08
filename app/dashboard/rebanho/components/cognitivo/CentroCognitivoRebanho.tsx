@@ -146,33 +146,33 @@ function levelLabel(level: PreventiveAlert["level"]) {
 function topicPalette(accent: Topic["accent"], selected: boolean) {
   const palettes = {
     teal: {
-      icon: "bg-[#D7F3EE] text-[#087F72]",
+      icon: "bg-[#D7F3EE] text-[#8CE3D7]",
       ring: "border-[#40BFB0]",
-      count: "bg-[#E0F5F1] text-[#087F72]",
+      count: "bg-[#E0F5F1] text-[#8CE3D7]",
       bar: "bg-[#20A99B]",
     },
     green: {
-      icon: "bg-[#DFF3E5] text-[#27824B]",
+      icon: "bg-[#DFF3E5] text-[#A2E1B4]",
       ring: "border-[#54B77A]",
-      count: "bg-[#E5F5E9] text-[#27824B]",
+      count: "bg-[#E5F5E9] text-[#A2E1B4]",
       bar: "bg-[#36A65F]",
     },
     lime: {
-      icon: "bg-[#EFF6D7] text-[#6B8E23]",
+      icon: "bg-[#EFF6D7] text-[#D0E99A]",
       ring: "border-[#9FBF4A]",
-      count: "bg-[#F1F7DF] text-[#68851F]",
+      count: "bg-[#F1F7DF] text-[#D0E99A]",
       bar: "bg-[#91B83C]",
     },
     blue: {
-      icon: "bg-[#DDEFFA] text-[#2776A8]",
+      icon: "bg-[#DDEFFA] text-[#A6D9F5]",
       ring: "border-[#70AED7]",
-      count: "bg-[#E6F2FA] text-[#2776A8]",
+      count: "bg-[#E6F2FA] text-[#A6D9F5]",
       bar: "bg-[#4E9ACD]",
     },
     amber: {
-      icon: "bg-[#FFF0D5] text-[#A86A10]",
+      icon: "bg-[#FFF0D5] text-[#F0C477]",
       ring: "border-[#D7A34A]",
-      count: "bg-[#FFF3DE] text-[#A86A10]",
+      count: "bg-[#FFF3DE] text-[#F0C477]",
       bar: "bg-[#D69A36]",
     },
   }[accent];
@@ -247,13 +247,13 @@ export default function CentroCognitivoRebanho({
   }
 
   return (
-    <section className="overflow-hidden rounded-[26px] border border-[#CFE2D7] bg-[#F2F7F4] shadow-[0_20px_65px_rgba(4,35,22,0.18)]">
+    <section className="overflow-hidden rounded-[26px] border border-[#284B3A] bg-[#0D251B] shadow-[0_20px_65px_rgba(4,35,22,0.18)]">
       {/* Clean, reference-inspired header */}
       <header className="relative overflow-hidden bg-[linear-gradient(112deg,#087C70_0%,#15966E_52%,#78AC32_100%)] px-5 py-5 text-white md:px-7 md:py-6">
-        <div className="pointer-events-none absolute -right-12 -top-24 h-64 w-64 rounded-full bg-white/10 blur-3xl" />
+        <div className="pointer-events-none absolute -right-12 -top-24 h-64 w-64 rounded-full bg-[#153A2A]/10 blur-3xl" />
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[9px] font-black tracking-[0.2em] text-white/90">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#153A2A]/10 px-3 py-1 text-[9px] font-black tracking-[0.2em] text-white/90">
               PECUARIATECH INTELLIGENCE
             </div>
             <h2 className="mt-2 text-xl font-black tracking-tight md:text-2xl">
@@ -264,11 +264,11 @@ export default function CentroCognitivoRebanho({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 py-2 text-[10px] font-bold text-white">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#153A2A]/10 px-3 py-2 text-[10px] font-bold text-white">
               <span className={`h-2 w-2 rounded-full ${runtimeOnline === true ? "bg-[#B6F16C]" : "bg-amber-200"}`} />
               {runtimeLabel}
             </span>
-            <span className="rounded-full border border-white/25 bg-white/10 px-3 py-2 text-[10px] font-bold text-white">
+            <span className="rounded-full border border-white/25 bg-[#153A2A]/10 px-3 py-2 text-[10px] font-bold text-white">
               {analysisLabel}
             </span>
           </div>
@@ -278,15 +278,15 @@ export default function CentroCognitivoRebanho({
       <div className="p-4 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#25846B]">
+            <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#57CDA8]">
               Painel de assuntos
             </div>
-            <h3 className="mt-1 text-base font-extrabold text-[#173D2D] md:text-lg">
+            <h3 className="mt-1 text-base font-extrabold text-[#F0F7F2] md:text-lg">
               Onde deseja consultar?
             </h3>
           </div>
           {updatedAt && (
-            <span className="text-[10px] font-medium text-[#648272]">
+            <span className="text-[10px] font-medium text-[#A9C5B5]">
               Atualizado em {updatedAt}
             </span>
           )}
@@ -303,7 +303,7 @@ export default function CentroCognitivoRebanho({
                 type="button"
                 aria-pressed={selected}
                 onClick={() => selectTopic(topic.id)}
-                className={`group min-w-0 rounded-2xl border bg-white p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75] md:p-4 ${palette.border} ${palette.shadow}`}
+                className={`group min-w-0 rounded-2xl border bg-[#153A2A] p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75] md:p-4 ${palette.border} ${palette.shadow}`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className={`flex h-10 w-10 items-center justify-center rounded-xl text-xl font-black ${palette.icon}`}>
@@ -313,21 +313,21 @@ export default function CentroCognitivoRebanho({
                     {topic.count}
                   </span>
                 </div>
-                <div className="mt-3 text-sm font-extrabold leading-tight text-[#173D2D]">
+                <div className="mt-3 text-sm font-extrabold leading-tight text-[#F0F7F2]">
                   {topic.label}
                 </div>
-                <p className="mt-1 min-h-[30px] text-[10px] leading-snug text-[#6D897B]">
+                <p className="mt-1 min-h-[30px] text-[10px] leading-snug text-[#B0C8B8]">
                   {topic.subtitle}
                 </p>
                 <div className="mt-3 flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-[#168D75]">
+                  <span className="text-[10px] font-bold text-[#5BD7B2]">
                     {selected ? "Fechar" : "Abrir tópico"}
                   </span>
-                  <span className="text-sm font-bold text-[#168D75]" aria-hidden="true">
+                  <span className="text-sm font-bold text-[#5BD7B2]" aria-hidden="true">
                     {selected ? "−" : "↗"}
                   </span>
                 </div>
-                <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#E9F0EC]">
+                <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#315342]">
                   <div
                     className={`h-full rounded-full ${palette.bar}`}
                     style={{
@@ -343,15 +343,15 @@ export default function CentroCognitivoRebanho({
         {/* Selected topic: content appears only after click. */}
         {selectedTopic && (
           <section
-            className="mt-5 overflow-hidden rounded-2xl border border-[#D8E7DE] bg-white shadow-sm"
+            className="mt-5 overflow-hidden rounded-2xl border border-[#355C46] bg-[#153A2A] shadow-sm"
             aria-live="polite"
           >
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7EFEA] bg-[#F8FBF9] px-4 py-3 md:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#31523F] bg-[#183D2C] px-4 py-3 md:px-5">
               <div>
-                <div className="text-[9px] font-black uppercase tracking-[0.17em] text-[#29866E]">
+                <div className="text-[9px] font-black uppercase tracking-[0.17em] text-[#71D7B7]">
                   Assunto selecionado
                 </div>
-                <h4 className="mt-1 text-base font-extrabold text-[#173D2D]">
+                <h4 className="mt-1 text-base font-extrabold text-[#F0F7F2]">
                   {selectedTopic.label}
                 </h4>
               </div>
@@ -361,7 +361,7 @@ export default function CentroCognitivoRebanho({
                   setActiveTopic(null);
                   setExpandedAlert(null);
                 }}
-                className="rounded-lg border border-[#D8E7DE] bg-white px-3 py-2 text-[10px] font-bold text-[#527464] transition hover:bg-[#F0F7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]"
+                className="rounded-lg border border-[#355C46] bg-[#153A2A] px-3 py-2 text-[10px] font-bold text-[#C3D8CA] transition hover:bg-[#F0F7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]"
               >
                 Fechar tópico ×
               </button>
@@ -370,31 +370,31 @@ export default function CentroCognitivoRebanho({
             {activeTopic === "health" ? (
               <div className="space-y-3 p-4 md:p-5">
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-[#DCE9E0] bg-[#F8FBF9] p-3">
-                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#648272]">
+                  <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">
                       Tratamentos consultados
                     </div>
-                    <div className="mt-2 text-2xl font-black text-[#1D694F]">
+                    <div className="mt-2 text-2xl font-black text-[#8AE0B7]">
                       {typeof nuraPreventiva?.evidence?.treatment_records === "number"
                         ? nuraPreventiva.evidence.treatment_records
                         : "—"}
                     </div>
-                    <div className="mt-1 text-[10px] text-[#789083]">
+                    <div className="mt-1 text-[10px] text-[#9AB7A7]">
                       {nuraPreventiva?.evidence?.treatment_records == null
                         ? "Fonte indisponível"
                         : "Registros vinculados"}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#DCE9E0] bg-[#F8FBF9] p-3">
-                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#648272]">
+                  <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">
                       Eventos sanitários
                     </div>
-                    <div className="mt-2 text-2xl font-black text-[#1D694F]">
+                    <div className="mt-2 text-2xl font-black text-[#8AE0B7]">
                       {typeof nuraPreventiva?.evidence?.sanitary_event_records === "number"
                         ? nuraPreventiva.evidence.sanitary_event_records
                         : "—"}
                     </div>
-                    <div className="mt-1 text-[10px] text-[#789083]">
+                    <div className="mt-1 text-[10px] text-[#9AB7A7]">
                       {nuraPreventiva?.evidence?.sanitary_event_records == null
                         ? "Fonte indisponível"
                         : "Registros vinculados"}
@@ -402,20 +402,20 @@ export default function CentroCognitivoRebanho({
                   </div>
                 </div>
                 {typeof diagnostico?.sanidade === "number" && Number.isFinite(diagnostico.sanidade) && (
-                  <div className="rounded-xl border border-[#CFE9DD] bg-[#F0F8F3] p-3">
-                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#25846B]">
+                  <div className="rounded-xl border border-[#3D7557] bg-[#1D4935] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#57CDA8]">
                       Indicador sanitário retornado pela fonte
                     </div>
-                    <div className="mt-1 text-xl font-black text-[#315B46]">
+                    <div className="mt-1 text-xl font-black text-[#DDECE1]">
                       {new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(diagnostico.sanidade)}
                     </div>
-                    <div className="mt-1 text-[10px] text-[#648272]">
+                    <div className="mt-1 text-[10px] text-[#A9C5B5]">
                       Valor exibido sem presumir escala ou classificação clínica.
                     </div>
                   </div>
                 )}
                 {selectedAlerts.length > 0 ? (
-                  <div className="divide-y divide-[#EAF0EC] rounded-xl border border-[#E7EFEA] bg-white">
+                  <div className="divide-y divide-[#31523F] rounded-xl border border-[#31523F] bg-[#153A2A]">
                     {selectedAlerts.map((alert) => {
                       const expanded = expandedAlert === alert.id;
                       return (
@@ -426,16 +426,16 @@ export default function CentroCognitivoRebanho({
                             onClick={() => setExpandedAlert(expanded ? null : alert.id)}
                             className="flex w-full items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]"
                           >
-                            <span className="text-sm font-bold text-[#173D2D]">{alert.title}</span>
-                            <span className="text-[10px] font-bold text-[#168D75]">{expanded ? "Recolher" : "Ver dados"}</span>
+                            <span className="text-sm font-bold text-[#F0F7F2]">{alert.title}</span>
+                            <span className="text-[10px] font-bold text-[#5BD7B2]">{expanded ? "Recolher" : "Ver dados"}</span>
                           </button>
                           {expanded && (
-                            <div className="mt-3 space-y-2 text-xs leading-relaxed text-[#4B6D5B]">
+                            <div className="mt-3 space-y-2 text-xs leading-relaxed text-[#C4D8CB]">
                               <p>{alert.message}</p>
                               {alert.action && <p className="font-semibold">Próxima ação: {alert.action}</p>}
                               {alert.source_name && <p>Fonte: {alert.source_name}</p>}
                               {alert.source_date && <p>Referência: {civilDate(alert.source_date)}</p>}
-                              {alert.source_url && <a href={alert.source_url} target="_blank" rel="noopener noreferrer" className="font-bold text-[#168D75] underline">Consultar fonte ↗</a>}
+                              {alert.source_url && <a href={alert.source_url} target="_blank" rel="noopener noreferrer" className="font-bold text-[#5BD7B2] underline">Consultar fonte ↗</a>}
                             </div>
                           )}
                         </article>
@@ -448,16 +448,16 @@ export default function CentroCognitivoRebanho({
               </div>
             ) : activeTopic === "gmd" ? (
               <div className="space-y-3 p-4 md:p-5">
-                <div className="rounded-xl border border-[#E5D6A9] bg-[#FFFBEE] p-4">
-                  <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#98702B]">
+                <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
+                  <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#F0C978]">
                     Validação do GMD
                   </div>
-                  <div className="mt-2 text-2xl font-black text-[#315B46]">
+                  <div className="mt-2 text-2xl font-black text-[#DDECE1]">
                     {gmdRecordsWithoutValidatedUnit == null
                       ? "—"
                       : new Intl.NumberFormat("pt-BR").format(gmdRecordsWithoutValidatedUnit)}
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-[#6E684D]">
+                  <p className="mt-1 text-xs leading-relaxed text-[#D7CBA7]">
                     {gmdRecordsWithoutValidatedUnit == null
                       ? "A quantidade de registros com GMD ainda não foi retornada pela fonte operacional."
                       : gmdRecordsWithoutValidatedUnit > 0
@@ -466,7 +466,7 @@ export default function CentroCognitivoRebanho({
                   </p>
                 </div>
                 {selectedAlerts.length > 0 ? (
-                  <div className="divide-y divide-[#EAF0EC] rounded-xl border border-[#E7EFEA] bg-white">
+                  <div className="divide-y divide-[#31523F] rounded-xl border border-[#31523F] bg-[#153A2A]">
                     {selectedAlerts.map((alert) => {
                       const expanded = expandedAlert === alert.id;
                       return (
@@ -477,15 +477,15 @@ export default function CentroCognitivoRebanho({
                             onClick={() => setExpandedAlert(expanded ? null : alert.id)}
                             className="flex w-full items-center justify-between gap-3 text-left"
                           >
-                            <span className="text-sm font-bold text-[#173D2D]">{alert.title}</span>
-                            <span className="text-[10px] font-bold text-[#168D75]">{expanded ? "Recolher" : "Ver dados"}</span>
+                            <span className="text-sm font-bold text-[#F0F7F2]">{alert.title}</span>
+                            <span className="text-[10px] font-bold text-[#5BD7B2]">{expanded ? "Recolher" : "Ver dados"}</span>
                           </button>
                           {expanded && (
-                            <div className="mt-3 space-y-2 text-xs leading-relaxed text-[#4B6D5B]">
+                            <div className="mt-3 space-y-2 text-xs leading-relaxed text-[#C4D8CB]">
                               <p>{alert.message}</p>
                               {alert.action && <p className="font-semibold">Próxima ação: {alert.action}</p>}
                               {alert.source_name && <p>Fonte: {alert.source_name}</p>}
-                              {alert.source_url && <a href={alert.source_url} target="_blank" rel="noopener noreferrer" className="font-bold text-[#168D75] underline">Consultar fonte ↗</a>}
+                              {alert.source_url && <a href={alert.source_url} target="_blank" rel="noopener noreferrer" className="font-bold text-[#5BD7B2] underline">Consultar fonte ↗</a>}
                             </div>
                           )}
                         </article>
@@ -503,12 +503,12 @@ export default function CentroCognitivoRebanho({
                     {dataGaps.map((gap, index) => (
                       <div
                         key={gap}
-                        className="flex items-start gap-3 rounded-xl border border-[#E7EDE8] bg-[#FAFCFA] p-3"
+                        className="flex items-start gap-3 rounded-xl border border-[#355C46] bg-[#1B402F] p-3"
                       >
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FFF1D8] text-xs font-black text-[#A66C18]">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FFF1D8] text-xs font-black text-[#F0C477]">
                           {index + 1}
                         </span>
-                        <span className="pt-1 text-xs leading-relaxed text-[#395D4B]">
+                        <span className="pt-1 text-xs leading-relaxed text-[#C8DDD0]">
                           {gap}
                         </span>
                       </div>
@@ -519,7 +519,7 @@ export default function CentroCognitivoRebanho({
                 )}
               </div>
             ) : selectedAlerts.length > 0 ? (
-              <div className="divide-y divide-[#EAF0EC]">
+              <div className="divide-y divide-[#31523F]">
                 {selectedAlerts.map((alert) => {
                   const expanded = expandedAlert === alert.id;
                   const attention = alert.level === "attention" || alert.level === "critical";
@@ -531,38 +531,38 @@ export default function CentroCognitivoRebanho({
                         onClick={() => setExpandedAlert(expanded ? null : alert.id)}
                         className="flex w-full items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]"
                       >
-                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-black ${attention ? "bg-[#FFF0D7] text-[#A56C15]" : "bg-[#E1F3EC] text-[#20815D]"}`}>
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-black ${attention ? "bg-[#FFF0D7] text-[#F0C477]" : "bg-[#E1F3EC] text-[#20815D]"}`}>
                           {attention ? "!" : "i"}
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-bold leading-snug text-[#173D2D]">
+                          <span className="block text-sm font-bold leading-snug text-[#F0F7F2]">
                             {alert.title}
                           </span>
-                          <span className="mt-1 block text-[10px] text-[#769083]">
+                          <span className="mt-1 block text-[10px] text-[#9DB9A9]">
                             {levelLabel(alert.level)} · {alert.confidence === "high" ? "Fonte oficial" : "Evidência parcial"}
                           </span>
                         </span>
-                        <span className="shrink-0 rounded-lg bg-[#EFF6F1] px-2.5 py-1.5 text-[10px] font-bold text-[#25846B]">
+                        <span className="shrink-0 rounded-lg bg-[#244735] px-2.5 py-1.5 text-[10px] font-bold text-[#57CDA8]">
                           {expanded ? "Recolher" : "Ver dados"}
                         </span>
                       </button>
 
                       {expanded && (
                         <div className="ml-12 mt-3 space-y-3">
-                          <p className="text-xs leading-relaxed text-[#4B6D5B]">
+                          <p className="text-xs leading-relaxed text-[#C4D8CB]">
                             {alert.message}
                           </p>
                           {alert.action && (
-                            <div className="rounded-xl border border-[#CFE9DD] bg-[#F0F8F3] p-3">
-                              <div className="text-[9px] font-black uppercase tracking-[0.14em] text-[#25846B]">
+                            <div className="rounded-xl border border-[#3D7557] bg-[#1D4935] p-3">
+                              <div className="text-[9px] font-black uppercase tracking-[0.14em] text-[#57CDA8]">
                                 Próxima ação recomendada
                               </div>
-                              <p className="mt-1 text-xs font-semibold leading-relaxed text-[#315B46]">
+                              <p className="mt-1 text-xs font-semibold leading-relaxed text-[#DDECE1]">
                                 {alert.action}
                               </p>
                             </div>
                           )}
-                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-[#789083]">
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-[#9AB7A7]">
                             {alert.source_name && <span>Fonte: {alert.source_name}</span>}
                             {alert.source_date && <span>Referência: {civilDate(alert.source_date) ?? alert.source_date}</span>}
                           </div>
@@ -571,7 +571,7 @@ export default function CentroCognitivoRebanho({
                               href={alert.source_url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#168D75] underline underline-offset-2 hover:text-[#0E6D5B]"
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5BD7B2] underline underline-offset-2 hover:text-[#86E6C5]"
                             >
                               Consultar fonte original ↗
                             </a>
@@ -591,24 +591,24 @@ export default function CentroCognitivoRebanho({
         )}
 
         {!selectedTopic && (
-          <div className="mt-5 flex items-center gap-3 rounded-xl border border-dashed border-[#C8DED1] bg-white/70 px-4 py-3">
+          <div className="mt-5 flex items-center gap-3 rounded-xl border border-dashed border-[#426C54] bg-[#163A2C] px-4 py-3">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#DFF3E8] text-[#21835E]">
               ↗
             </span>
-            <p className="text-xs text-[#5F7D6D]">
+            <p className="text-xs text-[#B4CCBE]">
               Clique em um dos tópicos acima para abrir somente as informações daquele assunto.
             </p>
           </div>
         )}
 
         {visibleAdvisory.length > 0 && (
-          <details className="mt-4 rounded-xl border border-[#DCE9E0] bg-white">
-            <summary className="cursor-pointer px-4 py-3 text-[11px] font-bold text-[#557564] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]">
+          <details className="mt-4 rounded-xl border border-[#355C46] bg-[#153A2A]">
+            <summary className="cursor-pointer px-4 py-3 text-[11px] font-bold text-[#B7CDBE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]">
               Observações adicionais do motor ({visibleAdvisory.length})
             </summary>
             <div className="space-y-2 border-t border-[#EAF0EC] p-4">
               {visibleAdvisory.map((item, index) => (
-                <p key={`${index}-${item.slice(0, 20)}`} className="rounded-lg bg-[#F7FAF8] p-3 text-xs leading-relaxed text-[#557564]">
+                <p key={`${index}-${item.slice(0, 20)}`} className="rounded-lg bg-[#17382A] p-3 text-xs leading-relaxed text-[#B7CDBE]">
                   {item}
                 </p>
               ))}
@@ -617,7 +617,7 @@ export default function CentroCognitivoRebanho({
         )}
 
         {nuraPreventiva?.disclaimer && (
-          <p className="mt-4 text-[10px] leading-relaxed text-[#81998B]">
+          <p className="mt-4 text-[10px] leading-relaxed text-[#A7C1B2]">
             {nuraPreventiva.disclaimer}
           </p>
         )}
@@ -628,8 +628,8 @@ export default function CentroCognitivoRebanho({
 
 function EmptyTopic({ text }: { text: string }) {
   return (
-    <div className="rounded-xl bg-[#F7FAF8] px-4 py-6 text-center">
-      <div className="text-sm font-bold text-[#315B46]">{text}</div>
+    <div className="rounded-xl bg-[#17382A] px-4 py-6 text-center">
+      <div className="text-sm font-bold text-[#DDECE1]">{text}</div>
     </div>
   );
 }
