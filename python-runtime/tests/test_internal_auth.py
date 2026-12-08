@@ -30,6 +30,19 @@ class MotorPiInternalAuthTests(unittest.TestCase):
                 require_motor_pi_internal_token("expected-secret")
             )
 
+    def test_previous_token_is_accepted_during_rotation(self):
+        with patch.dict(os.environ, {"MOTOR_PI_INTERNAL_TOKEN": "current-secret",
+                                     "MOTOR_PI_INTERNAL_TOKEN_PREVIOUS": "previous-secret"}):
+            self.assertIsNone(
+                require_motor_pi_internal_token("previous-secret")
+            )
+
+    def test_esr_compatibility_token_is_accepted_during_transition(self):
+        with patch.dict(os.environ, {"ESR_INTERNAL_TOKEN": "legacy-esr-secret"}):
+            self.assertIsNone(
+                require_motor_pi_internal_token("legacy-esr-secret")
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
