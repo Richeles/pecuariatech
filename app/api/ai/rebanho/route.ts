@@ -529,6 +529,9 @@ export async function GET() {
         vaccine_treatment_records: treatmentSourceAvailable
           ? vaccineTreatmentRecords.length
           : null,
+        vaccine_records_with_immunogen: treatmentSourceAvailable
+          ? vaccineRecordsWithImmunogen.length
+          : null,
         last_treatment_date: treatmentSourceAvailable
           ? treatments[0]?.data_aplicacao ?? null
           : null,
