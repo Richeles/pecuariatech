@@ -49,14 +49,31 @@ class PersistenceMotor:
         ))
 
     @staticmethod
-    def _publish_domain_result(center, confirmed: int, total: int, errors: list[str], unknown: bool = False):
+    def _publish_domain_result(
+        center,
+        confirmed: int,
+        total: int,
+        errors: list[str],
+        unknown: bool = False,
+        reused: int = 0,
+    ):
         failed = max(0, total - confirmed)
         center.publish("inseridos", confirmed, confidence=1.0, source="persistence")
         center.publish("erros", failed, confidence=1.0, source="persistence")
-        center.publish("persistence.novos_confirmados", confirmed, confidence=1.0, source="persistence")
-        center.publish("persistence.reutilizados", 0, confidence=1.0, source="persistence")
+        center.publish(
+            "persistence.novos_confirmados",
+            max(0, confirmed - reused),
+            confidence=1.0,
+            source="persistence",
+        )
+        center.publish("persistence.reutilizados", reused, confidence=1.0, source="persistence")
         center.publish("persistence.errors", errors, confidence=1.0, source="persistence")
-        status = "unknown" if unknown else "done" if confirmed == total and not errors else "partial" if confirmed > 0 else "failed"
+        status = (
+            "unknown" if unknown
+            else "done" if confirmed == total and not errors
+            else "partial" if confirmed > 0
+            else "failed"
+        )
         center.publish("persistence.status", status, confidence=1.0, source="persistence")
 
     def _persist_engorda(self, center, canonical: list[dict], user_id: str, conteudo) -> None:
@@ -68,6 +85,7 @@ class PersistenceMotor:
         }
         file_hash = self._source_hash(center, user_id, "engorda", conteudo)
         confirmed_ids: set[str] = set()
+        reused_ids: set[str] = set()
         errors: list[str] = []
         uncertain = False
 
@@ -83,6 +101,19 @@ class PersistenceMotor:
                 "user_id": user_id,
                 **{key: value for key, value in row.items() if key in allowed_fields},
             }
+
+            try:
+                prior_ids = self._confirm_ids("engorda", user_id, [payload["id"]])
+            except Exception as error:
+                logger.exception("[Persistence][Engorda] Falha ao consultar idempotência do lote %s: %s", lote, error)
+                uncertain = True
+                errors.append(f"Lote {lote}: não foi possível consultar a persistência anterior.")
+                break
+
+            if payload["id"] in prior_ids:
+                confirmed_ids.add(payload["id"])
+                reused_ids.add(payload["id"])
+                continue
 
             try:
                 supabase.table("engorda").upsert(
@@ -133,11 +164,13 @@ class PersistenceMotor:
             len(canonical),
             errors,
             unknown=uncertain,
+            reused=len(reused_ids),
         )
 
     def _persist_pastagem(self, center, canonical: list[dict], user_id: str, conteudo) -> None:
         file_hash = self._source_hash(center, user_id, "pastagem", conteudo)
         confirmed = 0
+        reused = 0
         errors: list[str] = []
         uncertain = False
         pasture_ids_by_name: dict[str, str] = {}
@@ -176,6 +209,35 @@ class PersistenceMotor:
                 "especie_animal": row.get("especie_animal"),
                 "capacidade_suporte": row.get("capacidade_suporte"),
             }
+
+            # Reutiliza uma pastagem de mesmo nome apenas quando há um único
+            # resultado dentro da conta; nunca escolhe entre homônimos.
+            try:
+                named_result = (
+                    supabase.table("pastagem")
+                    .select("id,nome")
+                    .eq("user_id", user_id)
+                    .eq("nome", name)
+                    .execute()
+                )
+                named_rows = named_result.data or []
+            except Exception as error:
+                logger.exception("[Persistence][Pastagem] Falha ao resolver pastagem %s: %s", name, error)
+                uncertain = True
+                errors.append(f"Pastagem {name}: não foi possível verificar cadastros existentes.")
+                break
+
+            if len(named_rows) > 1:
+                errors.append(f"Pastagem {name}: há mais de um cadastro com esse nome; vínculo não foi inferido.")
+                continue
+
+            if len(named_rows) == 1:
+                parent_id = str(named_rows[0].get("id") or "")
+                if parent_id:
+                    confirmed += 1
+                    reused += 1
+                    pasture_ids_by_name[name.casefold()] = parent_id
+                    continue
 
             try:
                 supabase.table("pastagem").upsert(
@@ -295,6 +357,8 @@ class PersistenceMotor:
                 if existing_rows:
                     if str(existing_rows[0].get("nome") or "").strip().casefold() == paddock_name.casefold():
                         # Registro já existe; não sobrescreve dados operacionais existentes.
+                        confirmed += 1
+                        reused += 1
                         continue
                     errors.append(f"Piquete {paddock_name}: o número {numero} já está ocupado nesta pastagem.")
                     continue
@@ -328,6 +392,7 @@ class PersistenceMotor:
             len(canonical),
             errors,
             unknown=uncertain,
+            reused=reused,
         )
 
     def execute(self, center):
