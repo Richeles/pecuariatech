@@ -52,6 +52,12 @@ type RuntimeAI = {
     peso?: number | null;
     ganho?: number | null;
   } | null;
+  resumo_operacional?: {
+    animais?: number;
+    com_peso_atual?: number;
+    peso_medio_atual_kg?: number | null;
+    gmd_records_without_validated_unit?: number;
+  };
 };
 
 type ApiRow = {
@@ -315,6 +321,7 @@ export default function RebanhoClient() {
           runtimeOnline={runtimeAI?.runtime_online}
           runtimeStatus={runtimeAI?.runtime_status}
           nuraPreventiva={runtimeAI?.nura_preventiva}
+          gmdRecordsWithoutValidatedUnit={runtimeAI?.resumo_operacional?.gmd_records_without_validated_unit ?? null}
         />
 
         {/* CADASTRO ANIMAL */}
