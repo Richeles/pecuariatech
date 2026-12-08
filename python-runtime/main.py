@@ -1458,9 +1458,22 @@ def processar_xlsx_multissetorial(
             return False
         first = item["linhas"][0] if item["linhas"] else {}
         headers = {TypeInferenceMotor._normalizar_coluna(key) for key in first.keys()}
-        return bool({"nome", "nomepastagem", "nomedapastagem", "nomedopasto", "pastagem", "pasto"} & headers) and not bool(
-            {"piquete", "nomepiquete", "identificacaopiquete"} & headers
-        )
+        child_link = bool({
+            "pastagemid", "pastagemnome", "nomedapastagem", "nomedopasto",
+            "pastagem", "pasto",
+        } & headers)
+        child_identity = bool({
+            "piquete", "nomepiquete", "identificacaopiquete",
+            "numero", "numeropiquete", "numpiquete",
+        } & headers)
+        if child_link and child_identity:
+            return False
+        return bool({
+            "nome", "nomepastagem", "nomedapastagem", "nomedopasto",
+            "pastagem", "pasto",
+        } & headers) and not bool({
+            "piquete", "nomepiquete", "identificacaopiquete",
+        } & headers)
 
     reconhecidas.sort(key=lambda item: 0 if is_pasture_parent(item) else 1)
 
