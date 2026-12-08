@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { createClient } from "@dataClient/dataClient-js";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
-import { createSSRClient } from "@/app/lib/supabase/server";
+import { createSSRClient } from "@/app/lib/dataClient/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -234,11 +235,11 @@ export async function GET() {
       );
     }
 
-    const supabase = await createSSRClient();
+    const authClient = await createSSRClient();
     const {
       data: { user },
       error: authError,
-    } = await supabase.auth.getUser();
+    } = await authClient.auth.getUser();
 
     if (authError || !user || user.id !== authorization.userId) {
       return NextResponse.json(
@@ -250,25 +251,44 @@ export async function GET() {
       );
     }
 
+    // A sessão é verificada pelo eixo Z antes de qualquer leitura administrativa.
+    // O Service Role permanece no servidor e cada consulta é limitada ao titular
+    // ou aos IDs de animais que acabaram de ser validados para este usuário.
+    // Isso permite ler tabelas com RLS ativo sem política SELECT, sem abrir policies
+    // para clientes e sem expor a credencial ao navegador.
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!supabaseUrl || !serviceRoleKey) {
+      console.error("[AI_REBANHO][DATA] service_role_config_missing");
+      return analysisUnavailable("supabase_read_credentials_missing");
+    }
+    const dataClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUrl: false,
+      },
+    });
+
     // Fonte operacional primária: mesma tabela/titular usados pela API /api/rebanho.
     const [animalsResult, sanidadeResult, pasturesResult, paddocksResult] =
       await Promise.all([
-        supabase
+        dataClient
           .from("animais")
           .select("id,brinco,lote,piquete_atual,sexo,peso_atual,gmd,data_vacina")
           .eq("user_id", user.id)
           .limit(ANIMAL_QUERY_LIMIT),
-        supabase
+        dataClient
           .from("vw_sanidade")
           .select("score,vacinas_total,ocorrencias_total,ultima_atualizacao")
           .eq("user_id", user.id)
           .maybeSingle(),
-        supabase
+        dataClient
           .from("pastagem")
           .select("id,nome,latitude,longitude,area,capacidade_suporte")
           .eq("user_id", user.id)
           .limit(100),
-        supabase
+        dataClient
           .from("piquetes")
           .select("id,nome,area_ha,capacidade_ua,status,pastagem_id")
           .eq("user_id", user.id)
@@ -294,7 +314,7 @@ export async function GET() {
       telemetryResult,
     ] = await Promise.all([
       hasAnimals
-        ? supabase
+        ? dataClient
             .from("animal_tratamentos")
             .select("animal_id,tipo,descricao,data_aplicacao")
             .in("animal_id", animalIds)
@@ -302,7 +322,7 @@ export async function GET() {
             .limit(RELATED_RECORD_LIMIT)
         : Promise.resolve({ data: [], error: null }),
       hasAnimals
-        ? supabase
+        ? dataClient
             .from("eventos_sanitarios")
             .select("animal_id,tipo,descricao,data_evento")
             .in("animal_id", animalIds)
@@ -310,7 +330,7 @@ export async function GET() {
             .limit(RELATED_RECORD_LIMIT)
         : Promise.resolve({ data: [], error: null }),
       hasAnimals
-        ? supabase
+        ? dataClient
             .from("animal_dados")
             .select("tipo,valor_numero,valor_data,unidade,leitura_em,qualidade_dado")
             .in("animal_id", animalIds)
