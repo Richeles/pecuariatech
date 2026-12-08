@@ -195,10 +195,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
     // Somente formatos efetivamente lidos pelos motores e normalizadores:
     // DOCX tabular pode alimentar os quatro módulos; TXT/MD permanecem
     // restritos a rascunhos financeiros, sem converter texto livre em cadastros.
-    if (ext === "docx") {
-      if (tipoEfetivo === "financeiro" || tipoEfetivo === "rebanho") return true;
-      return plano !== "starter";
-    }
+    if (ext === "docx") return true;
     if (
       (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") &&
       ["txt", "md"].includes(ext || "")
@@ -916,7 +913,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                     ? ".pdf"
                     : modoOrigem === "csv"
                     ? ".csv"
-                    : tipoEfetivo === "rebanho" ? ".docx" : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx,.txt,.md" : plano === "starter" ? "" : ".docx"
+                    : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx,.txt,.md" : ".docx"
                 }
                 className="hidden"
                 id="upload-arquivo"
@@ -942,7 +939,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                   {arquivo ? arquivo.name : `Selecione o arquivo ${modoOrigem.toUpperCase()}`}
                 </p>
                 <p className="text-xs text-[#A7F3D0]/40 mt-1">
-                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : tipoEfetivo === "rebanho" ? ".docx" : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx, .txt, .md" : plano === "starter" ? "indisponível neste plano" : ".docx"}
+                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx, .txt, .md" : ".docx"}
                 </p>
               </label>
             </div>
