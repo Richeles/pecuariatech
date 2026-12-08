@@ -32,7 +32,17 @@ type NuraPreventiva = {
     treatments?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null }>;
     sanitary_events?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_evento: string | null }>;
     management?: { animals_with_paddock_label?: Array<{ animal_id: string; brinco: string | null; lote: string | null; piquete_informado: string; nome_correspondente_no_cadastro: string | null; correspondencia_exata_por_nome: boolean; area_ha: number | string | null; capacidade_ua: number | string | null }>; animals_with_exact_paddock_name_match?: number; animals_without_exact_paddock_name_match?: number; paddocks?: Array<{ id: string; nome: string; area_ha: number | string | null; capacidade_ua: number | string | null; status: string | null }>; relationship_note?: string };
-    climate?: { provider_configured?: boolean; data_available?: boolean; source_name?: string | null; source_url?: string | null; locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }> };
+    climate?: {
+      provider_configured?: boolean;
+      data_available?: boolean;
+      source_name?: string | null;
+      source_url?: string | null;
+      reason?: string | null;
+      location_name?: string | null;
+      current_weather?: { time: string | null; temperature_2m: number | null; relative_humidity_2m: number | null; apparent_temperature: number | null; precipitation: number | null; wind_speed_10m: number | null } | null;
+      daily_forecast?: Array<{ date: string; temperature_max: number | null; temperature_min: number | null; precipitation_mm: number | null }>;
+      locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }>;
+    };
   };
   status?: "READY" | "PARTIAL" | "UNAVAILABLE";
   generated_at?: string | null;
