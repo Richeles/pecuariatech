@@ -120,6 +120,9 @@ def gerar_nura_preventiva(contexto):
     femeas_com_data = _contagem(
         herd.get("female_animals_with_generic_vaccine_date")
     )
+    femeas_com_nascimento = _contagem(
+        herd.get("female_animals_with_birth_date")
+    )
     campo_nascimento = bool(herd.get("birth_date_field_available"))
     campo_tipo_vacina = bool(herd.get("vaccine_type_field_available"))
 
@@ -127,6 +130,7 @@ def gerar_nura_preventiva(contexto):
     eventos_disponiveis = sanitary.get("event_source_available") is True
     tratamentos = sanitary.get("treatment_records")
     vacinas_identificadas = sanitary.get("vaccine_treatment_records")
+    vacinas_com_imunogeno = _contagem(sanitary.get("vaccine_records_with_immunogen"))
     eventos = sanitary.get("sanitary_event_records")
 
     # -----------------------------------------------------
@@ -172,23 +176,41 @@ def gerar_nura_preventiva(contexto):
             )
         )
 
+        nascimento_incompleto = (
+            not campo_nascimento or femeas_com_nascimento < femeas
+        )
         if not campo_nascimento:
             pendencias.append("data de nascimento dos animais")
+        elif femeas_com_nascimento < femeas:
+            pendencias.append("data de nascimento individual das fêmeas")
+
         if not campo_tipo_vacina:
             pendencias.append("identificação do imunógeno/protocolo vacinal")
+        elif _contagem(vacinas_identificadas) == 0:
+            pendencias.append("histórico individual de vacinação")
+        elif vacinas_com_imunogeno < _contagem(vacinas_identificadas):
+            pendencias.append("identificação do imunógeno nos registros vacinais")
 
-        if not campo_nascimento or not campo_tipo_vacina:
+        historico_vacinal_incompleto = (
+            not campo_tipo_vacina
+            or _contagem(vacinas_identificadas) == 0
+            or vacinas_com_imunogeno < _contagem(vacinas_identificadas)
+        )
+
+        if nascimento_incompleto or historico_vacinal_incompleto:
             alertas.append(
                 _alerta(
                     "brucelose-dados-insuficientes",
                     "attention",
                     "NURA não consegue classificar a janela individual de vacinação",
                     (
-                        f"Há {femeas} fêmea(s) cadastrada(s). "
-                        f"{femeas_com_data} possuem uma data genérica em data_vacina, "
-                        "mas o cadastro não identifica nascimento nem qual vacina "
-                        "foi aplicada. Por isso, não é possível afirmar que alguma "
-                        "fêmea esteja atrasada ou em janela de vacinação."
+                        f"Há {femeas} fêmea(s) cadastrada(s); {femeas_com_nascimento} "
+                        f"possuem nascimento registrado e {femeas_com_data} possuem "
+                        "uma data genérica em data_vacina. "
+                        f"Foram encontrados {_contagem(vacinas_identificadas)} registro(s) "
+                        f"vacinal(is), dos quais {vacinas_com_imunogeno} identificam o imunógeno. "
+                        "Sem os dados individuais completos, não é possível afirmar que "
+                        "alguma fêmea esteja atrasada ou em janela de vacinação."
                     ),
                     (
                         "Complete nascimento e histórico por animal: vacina, "
