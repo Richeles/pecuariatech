@@ -1,5 +1,6 @@
 ﻿import { NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 
@@ -73,6 +74,17 @@ export async function GET(req: Request) {
         }
       );
     }
+    const planGate = await requireBenefitSSR("pastagem", req);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
     const sb = supabaseServerReadOnly();
 
     /* ============================
