@@ -1386,6 +1386,7 @@ def processar_xlsx_multissetorial(
     planilhas: list[dict],
     beneficios: dict,
     trace_id: str,
+    start_time: float,
 ):
     beneficio_por_tipo = {
         "financeiro": "financeiro",
@@ -1612,6 +1613,26 @@ def processar_xlsx_multissetorial(
         })
 
     modules = sorted({item["tipo"] for item in reconhecidas})
+    finance_rows = financeiro or []
+    finance_dates = sorted(
+        str(row.get("data_lancamento"))
+        for row in finance_rows
+        if row.get("data_lancamento")
+    )
+    quality_percent = (
+        round(min(100.0, totais["normalizados"] / totais["linhas_extraidas"] * 100), 2)
+        if totais["linhas_extraidas"] > 0 else 0.0
+    )
+    persisted_percent = (
+        round(min(100.0, totais["inseridos"] / totais["normalizados"] * 100), 2)
+        if totais["normalizados"] > 0 else 0.0
+    )
+    elapsed = round(time.time() - start_time, 2)
+    financial_categories = {
+        str(row.get("categoria") or "").strip()
+        for row in finance_rows
+        if str(row.get("categoria") or "").strip()
+    }
     relatorio = {
         "ok": status == "done",
         "status": status,
@@ -1631,6 +1652,21 @@ def processar_xlsx_multissetorial(
         "modulos_importados": modules,
         "lancamentos_estimados": totais["normalizados"],
         "linhas_extraidas": totais["linhas_extraidas"],
+        "periodo_inicio": finance_dates[0] if finance_dates else "Não informado",
+        "periodo_fim": finance_dates[-1] if finance_dates else "Não informado",
+        "documento_tipo": f"Planilha Excel multissetorial ({len(modules)} módulo(s))",
+        "confianca_documento": quality_percent,
+        "indice_implantacao": persisted_percent,
+        "confiabilidade": quality_percent,
+        "qualidade_documento": quality_percent,
+        "cobertura_financeira": (
+            round(len(financial_categories) / max(1, len(finance_rows)) * 100, 2)
+            if finance_rows else 0.0
+        ),
+        "tempo_processamento": f"{elapsed}s",
+        "receitas": sum(1 for row in finance_rows if row.get("tipo") == "receita"),
+        "despesas": sum(1 for row in finance_rows if row.get("tipo") == "despesa"),
+        "categorias": len(financial_categories),
         "duplicidades": None,
         "duplicidades_verificadas": False,
         "inconsistencia": totais["erros"] + len(nao_reconhecidas),
@@ -1642,6 +1678,11 @@ def processar_xlsx_multissetorial(
             **({"financeiro": financeiro_analytics["payload"]} if financeiro_analytics else {}),
             **({"rebanho": analise_rebanho} if analise_rebanho else {}),
         } or None,
+        "risco": "Não calculado pelo importador multissetorial",
+        "oportunidade": "Não calculada pelo importador multissetorial",
+        "centro_custo": "Não consolidado",
+        "fonte_receita": "Não consolidada",
+        "recomendacao": "Conferir cada aba e os respectivos módulos antes de tomar decisões operacionais ou financeiras.",
         "modulos": {
             "financeiro": "financeiro" in modules,
             "dashboard": bool(modules),
@@ -1650,12 +1691,17 @@ def processar_xlsx_multissetorial(
             "linha_tempo": False,
             "planilha_operacional": False,
             "especialistas": False,
+            "rebanho": "rebanho" in modules,
+            "pastagem": "pastagem" in modules,
+            "engorda": "engorda" in modules,
         },
+        "especialistas": [],
         "proximas_acoes": [
             f"Conferir os dados importados no módulo {module}."
             for module in modules
         ],
         "ia_usada": False,
+        "confianca_ia": 0,
         "inseridos": totais["inseridos"],
         "novos_confirmados": totais["novos_confirmados"],
         "ja_existiam": totais["ja_existiam"],
@@ -1806,6 +1852,7 @@ async def importar_arquivo(
                     planilhas=planilhas_excel,
                     beneficios=beneficios_data,
                     trace_id=trace_id,
+                    start_time=start_time,
                 )
             # Para uma planilha útil, não depende de ela ser a primeira aba do arquivo.
             dados_brutos = planilhas_excel[0]["linhas"]
