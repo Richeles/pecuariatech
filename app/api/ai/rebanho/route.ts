@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createSSRClient } from "@/app/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -225,7 +226,7 @@ function analysisUnavailable(reason: string) {
   );
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     // Mantém a política de identidade e o bloqueio RTV já usados pelo módulo.
     const authorization = await requireNonRtvOperationalAccess();
@@ -235,6 +236,17 @@ export async function GET() {
         { ok: false, error: authorization.reason },
         {
           status: authorization.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+    const planGate = await requireBenefitSSR("rebanho", request);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
           headers: { "Cache-Control": "private, no-store" },
         }
       );
