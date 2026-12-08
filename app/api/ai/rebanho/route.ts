@@ -539,7 +539,7 @@ export async function GET() {
             .map((record) => record.animal_id)
             .filter((animalId): animalId is string => Boolean(animalId) && females.some((animal) => animal.id === animalId))
         ).size,
-        brucellosis_vaccine_records: brucellosisVaccineRecords.length,
+        brucellosis_vaccine_records_count: brucellosisVaccineRecords.length,
         birth_date_field_available: true,
         vaccine_type_field_available: true,
         gmd_records_without_validated_unit: gmdRecords,
