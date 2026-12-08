@@ -20,6 +20,18 @@ type NuraPreventiva = {
   generated_at?: string | null;
   alerts?: PreventiveAlert[];
   data_gaps?: string[];
+  evidence?: {
+    animals?: number | null;
+    females?: number | null;
+    females_with_generic_vaccine_date?: number | null;
+    birth_date_available?: boolean | null;
+    vaccine_type_available?: boolean | null;
+    treatment_records?: number | null;
+    sanitary_event_records?: number | null;
+    temperature_sensor_records?: number | null;
+    pastures?: number | null;
+    paddocks?: number | null;
+  };
   disclaimer?: string;
 };
 
@@ -355,7 +367,86 @@ export default function CentroCognitivoRebanho({
               </button>
             </div>
 
-            {activeTopic === "gmd" ? (
+            {activeTopic === "health" ? (
+              <div className="space-y-3 p-4 md:p-5">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-[#DCE9E0] bg-[#F8FBF9] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#648272]">
+                      Tratamentos consultados
+                    </div>
+                    <div className="mt-2 text-2xl font-black text-[#1D694F]">
+                      {typeof nuraPreventiva?.evidence?.treatment_records === "number"
+                        ? nuraPreventiva.evidence.treatment_records
+                        : "—"}
+                    </div>
+                    <div className="mt-1 text-[10px] text-[#789083]">
+                      {nuraPreventiva?.evidence?.treatment_records == null
+                        ? "Fonte indisponível"
+                        : "Registros vinculados"}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[#DCE9E0] bg-[#F8FBF9] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#648272]">
+                      Eventos sanitários
+                    </div>
+                    <div className="mt-2 text-2xl font-black text-[#1D694F]">
+                      {typeof nuraPreventiva?.evidence?.sanitary_event_records === "number"
+                        ? nuraPreventiva.evidence.sanitary_event_records
+                        : "—"}
+                    </div>
+                    <div className="mt-1 text-[10px] text-[#789083]">
+                      {nuraPreventiva?.evidence?.sanitary_event_records == null
+                        ? "Fonte indisponível"
+                        : "Registros vinculados"}
+                    </div>
+                  </div>
+                </div>
+                {typeof diagnostico?.sanidade === "number" && Number.isFinite(diagnostico.sanidade) && (
+                  <div className="rounded-xl border border-[#CFE9DD] bg-[#F0F8F3] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#25846B]">
+                      Indicador sanitário retornado pela fonte
+                    </div>
+                    <div className="mt-1 text-xl font-black text-[#315B46]">
+                      {new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(diagnostico.sanidade)}
+                    </div>
+                    <div className="mt-1 text-[10px] text-[#648272]">
+                      Valor exibido sem presumir escala ou classificação clínica.
+                    </div>
+                  </div>
+                )}
+                {selectedAlerts.length > 0 ? (
+                  <div className="divide-y divide-[#EAF0EC] rounded-xl border border-[#E7EFEA] bg-white">
+                    {selectedAlerts.map((alert) => {
+                      const expanded = expandedAlert === alert.id;
+                      return (
+                        <article key={alert.id} className="px-4 py-4">
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() => setExpandedAlert(expanded ? null : alert.id)}
+                            className="flex w-full items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]"
+                          >
+                            <span className="text-sm font-bold text-[#173D2D]">{alert.title}</span>
+                            <span className="text-[10px] font-bold text-[#168D75]">{expanded ? "Recolher" : "Ver dados"}</span>
+                          </button>
+                          {expanded && (
+                            <div className="mt-3 space-y-2 text-xs leading-relaxed text-[#4B6D5B]">
+                              <p>{alert.message}</p>
+                              {alert.action && <p className="font-semibold">Próxima ação: {alert.action}</p>}
+                              {alert.source_name && <p>Fonte: {alert.source_name}</p>}
+                              {alert.source_date && <p>Referência: {civilDate(alert.source_date)}</p>}
+                              {alert.source_url && <a href={alert.source_url} target="_blank" rel="noopener noreferrer" className="font-bold text-[#168D75] underline">Consultar fonte ↗</a>}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <EmptyTopic text="Não há alertas adicionais de sanidade neste retorno do motor." />
+                )}
+              </div>
+            ) : activeTopic === "gmd" ? (
               <div className="space-y-3 p-4 md:p-5">
                 <div className="rounded-xl border border-[#E5D6A9] bg-[#FFFBEE] p-4">
                   <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#98702B]">
