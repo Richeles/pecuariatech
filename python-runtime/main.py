@@ -1771,7 +1771,7 @@ async def importar_arquivo(
     # Os valores permanecem somente no runtime; nunca são retornados ao cliente.
     accepted_tokens = [
         value.strip()
-        for key in ("MOTOR_PI_INTERNAL_TOKEN", "ESR_INTERNAL_TOKEN")
+        for key in ("MOTOR_PI_INTERNAL_TOKEN", "MOTOR_PI_INTERNAL_TOKEN_PREVIOUS", "ESR_INTERNAL_TOKEN")
         if (value := os.getenv(key)) and value.strip()
     ]
 
