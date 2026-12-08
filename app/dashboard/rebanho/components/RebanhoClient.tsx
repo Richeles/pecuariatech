@@ -40,7 +40,7 @@ type NuraPreventiva = {
       animals_without_exact_paddock_name_match?: number;
       paddocks?: Array<{ id: string; nome: string; area_ha: number | string | null; capacidade_ua: number | string | null; status: string | null }>;
       relationship_note?: string;
-    }; animals_without_exact_paddock_name_match?: number; paddocks?: Array<{ id: string; nome: string; area_ha: number | string | null; capacidade_ua: number | string | null; status: string | null }>; relationship_note?: string };
+    };
     climate?: {
       provider_configured?: boolean;
       data_available?: boolean;
