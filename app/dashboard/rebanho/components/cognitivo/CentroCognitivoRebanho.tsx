@@ -539,7 +539,41 @@ export default function CentroCognitivoRebanho({
                 ) : (
                   <EmptyTopic text="Cadastre a localização da propriedade ou das pastagens para permitir uma consulta climática local." />
                 )}
-                {records?.climate?.source_url && <a href={records.climate.source_url} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-[#5BD7B2] underline">Ver fonte meteorológica →</a>}
+                {records?.climate?.current_weather && (
+                  <div className="rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Condição meteorológica atual</div>
+                      <span className="text-[9px] text-[#A9C5B5]">{records.climate.current_weather.time || "Horário não informado"}</span>
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      <div><div className="text-[9px] text-[#A9C5B5]">Temperatura</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.temperature_2m == null ? "—" : \`\${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.temperature_2m)} °C\`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Umidade relativa</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.relative_humidity_2m == null ? "—" : \`\${records.climate.current_weather.relative_humidity_2m}%\`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Sensação térmica</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.apparent_temperature == null ? "—" : \`\${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.apparent_temperature)} °C\`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Precipitação</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.precipitation == null ? "—" : \`\${records.climate.current_weather.precipitation} mm\`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Vento</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.wind_speed_10m == null ? "—" : \`\${records.climate.current_weather.wind_speed_10m} km/h\`}</div></div>
+                    </div>
+                    <p className="mt-3 text-[9px] text-[#A9C5B5]">Condições da coordenada-base cadastrada; não representam medição direta em cada piquete ou animal.</p>
+                  </div>
+                )}
+                {records?.climate?.daily_forecast?.length ? (
+                  <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                    <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Previsão dos próximos dias</div>
+                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                      {records.climate.daily_forecast.map((day) => (
+                        <div key={day.date} className="rounded-lg bg-[#153A2A] p-3">
+                          <div className="text-[10px] font-bold text-[#F0F7F2]">{civilDate(day.date)}</div>
+                          <div className="mt-1 text-xs text-[#C4D8CB]">Máx. {day.temperature_max ?? "—"}° · Mín. {day.temperature_min ?? "—"}°</div>
+                          <div className="mt-1 text-[10px] text-[#8FC8E5]">Chuva: {day.precipitation_mm ?? "—"} mm</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {records?.climate?.source_url && (
+                  <a href={records.climate.source_url} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-[#5BD7B2] underline">
+                    Dados meteorológicos por Open-Meteo · licença CC BY 4.0 →
+                  </a>
+                )}
                 <Link href="/pt/dashboard/pastagem" className="inline-flex rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF] hover:bg-[#24563D]">
                   Configurar localização em Pastagem →
                 </Link>
