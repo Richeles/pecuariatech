@@ -204,9 +204,12 @@ export async function POST(req: NextRequest) {
           avisos_normalizacao: Array.isArray(payload.avisos_normalizacao)
             ? payload.avisos_normalizacao
             : [],
-          erros_validacao: Array.isArray(payload.erros_validacao)
-            ? payload.erros_validacao
-            : [],
+          erros_validacao: [
+            ...(Array.isArray(payload.erros_validacao) ? payload.erros_validacao : []),
+            ...(typeof payload.persistence_block_reason === "string" && payload.persistence_block_reason.trim()
+              ? [payload.persistence_block_reason]
+              : []),
+          ],
           abas: Array.isArray(payload.abas)
             ? payload.abas.map((aba: any) => ({
                 aba: String(aba.aba ?? "Aba"),
