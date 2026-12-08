@@ -142,6 +142,93 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
         self.assertNotIn("está atrasada", message)
         self.assertIn("data de nascimento dos animais", result["data_gaps"])
 
+    def test_brucellosis_age_window_is_individual_and_does_not_infer_overdue(self):
+        context = preventive_context(
+            herd={
+                "total_animals": 3,
+                "female_animals": 3,
+                "female_animals_with_generic_vaccine_date": 0,
+                "female_animals_with_birth_date": 3,
+                "birth_date_field_available": True,
+                "vaccine_type_field_available": True,
+                "female_animals_records": [
+                    {
+                        "animal_id": "animal-no-record",
+                        "brinco": "F-001",
+                        "lote": "L-01",
+                        "data_nascimento": "2026-06-15",
+                    },
+                    {
+                        "animal_id": "animal-recorded",
+                        "brinco": "F-002",
+                        "lote": "L-01",
+                        "data_nascimento": "2026-07-10",
+                    },
+                    {
+                        "animal_id": "animal-outside-window",
+                        "brinco": "F-003",
+                        "lote": "L-02",
+                        "data_nascimento": "2026-01-01",
+                    },
+                ],
+                "brucellosis_vaccine_records": [
+                    {
+                        "animal_id": "animal-recorded",
+                        "imunogeno": "B19",
+                        "data_aplicacao": "2026-11-10",
+                        "lote_imunogeno": "B19-2026-01",
+                        "responsavel_tecnico": "RT",
+                    },
+                ],
+            }
+        )
+
+        result = gerar_nura_preventiva(context)
+        candidates = {
+            item["animal_id"]: item
+            for item in result["records"]["brucellosis_candidates"]
+        }
+
+        self.assertEqual(set(candidates), {"animal-no-record", "animal-recorded"})
+        self.assertEqual(candidates["animal-no-record"]["idade_meses"], 5)
+        self.assertEqual(
+            candidates["animal-no-record"]["status_registro"],
+            "sem_registro_localizado",
+        )
+        self.assertEqual(candidates["animal-recorded"]["idade_meses"], 4)
+        self.assertEqual(
+            candidates["animal-recorded"]["status_registro"],
+            "registro_localizado_na_janela",
+        )
+        self.assertEqual(
+            candidates["animal-recorded"]["registros_brucelose"][0]["imunogeno"],
+            "B19",
+        )
+
+        alert = next(
+            item for item in result["alerts"]
+            if item["id"] == "brucelose-faixa-etaria-individual"
+        )
+        self.assertIn("não comprova ausência de vacinação", alert["message"].lower())
+        self.assertNotIn("está atrasada", alert["message"].lower())
+        self.assertEqual(
+            result["evidence"]["females_in_brucellosis_age_range"],
+            2,
+        )
+
+    def test_brucellosis_candidate_skips_missing_and_future_birth_dates(self):
+        context = preventive_context(
+            herd={
+                "female_animals_records": [
+                    {"animal_id": "missing", "data_nascimento": None},
+                    {"animal_id": "future", "data_nascimento": "2027-01-01"},
+                ],
+                "brucellosis_vaccine_records": [],
+            }
+        )
+        result = gerar_nura_preventiva(context)
+        self.assertEqual(result["records"]["brucellosis_candidates"], [])
+
     def test_fmd_alert_does_not_recommend_routine_vaccination(self):
         result = gerar_nura_preventiva(preventive_context())
         alert = next(
@@ -217,7 +304,8 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
 
         self.assertIn("THI calculado", alert["message"])
         self.assertIn("não classifica sozinho", alert["message"])
-        self.assertEqual(alert["source_name"], "Embrapa Agricultura Digital — Documentos 187 (2022)")
+        self.assertEqual(alert["source_name"], "INMET")
+        self.assertEqual(alert["source_url"], "https://portal.inmet.gov.br/")
 
     def test_preventive_alerts_are_included_in_original_rebanho_contract(self):
         result = correlacionar_rebanho({

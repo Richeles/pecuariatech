@@ -8,6 +8,7 @@ type AnimalForm = {
   nome: string;
   raca: string;
   sexo: "M" | "F";
+  data_nascimento: string;
   peso_inicial: number;
   data_entrada: string;
   lote: string;
@@ -19,11 +20,13 @@ export default function CadastroAnimal() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
   const [form, setForm] = useState<AnimalForm>({
     brinco: "",
     nome: "",
     raca: "",
     sexo: "M",
+    data_nascimento: "",
     peso_inicial: 0,
     data_entrada: new Date().toISOString().split("T")[0],
     lote: "",
@@ -34,33 +37,46 @@ export default function CadastroAnimal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setFeedback(null);
     try {
       const res = await fetch("/api/rebanho", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...form,
-        }),
+        credentials: "include",
+        body: JSON.stringify(form),
       });
-      if (res.ok) {
-        setShowForm(false);
-        setForm({
-          brinco: "",
-          nome: "",
-          raca: "",
-          sexo: "M",
-          peso_inicial: 0,
-          data_entrada: new Date().toISOString().split("T")[0],
-          lote: "",
-          origem: "",
-          observacoes: "",
+      const result = await res.json().catch(() => null);
+      if (!res.ok || result?.ok !== true) {
+        setFeedback({
+          type: "error",
+          message: result?.error || "Não foi possível cadastrar o animal.",
         });
-        router.refresh();
+        return;
       }
+      setShowForm(false);
+      setForm({
+        brinco: "",
+        nome: "",
+        raca: "",
+        sexo: "M",
+        data_nascimento: "",
+        peso_inicial: 0,
+        data_entrada: new Date().toISOString().split("T")[0],
+        lote: "",
+        origem: "",
+        observacoes: "",
+      });
+      setFeedback({ type: "success", message: "Animal cadastrado no rebanho." });
+      router.refresh();
     } catch (error) {
       console.error("Erro ao cadastrar:", error);
+      setFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Falha de comunicação com o servidor.",
+      });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -76,6 +92,17 @@ export default function CadastroAnimal() {
           {showForm ? "✕ Fechar" : "+ Novo Animal"}
         </button>
       </div>
+
+      {feedback && (
+        <p
+          role="status"
+          className={feedback.type === "success"
+            ? "mb-3 rounded-xl border border-[#34D399]/30 bg-[#34D399]/10 px-3 py-2 text-sm text-[#A7F3D0]"
+            : "mb-3 rounded-xl border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-200"}
+        >
+          {feedback.message}
+        </p>
+      )}
 
       {showForm && (
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -110,6 +137,14 @@ export default function CadastroAnimal() {
               <option value="M">Macho</option>
               <option value="F">Fêmea</option>
             </select>
+            <input
+              type="date"
+              aria-label="Data de nascimento"
+              title="Data de nascimento (opcional)"
+              className="bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl p-3 text-white focus:ring-2 focus:ring-[#34D399]/60 focus:outline-none"
+              value={form.data_nascimento}
+              onChange={(e) => setForm({ ...form, data_nascimento: e.target.value })}
+            />
             <input
               type="number"
               placeholder="Peso Inicial (kg)"

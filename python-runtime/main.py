@@ -73,6 +73,7 @@ class TraceResonance:
 # =========================================================
 from application.dashboard_application import gerar_dashboard_dto
 from core.omega.kernel import OmegaKernel
+from core.omega.motors.type_inference import TypeInferenceMotor
 
 # =========================================================
 # RELATÓRIOS (ORIGINAL)
@@ -357,6 +358,48 @@ class UniversalImporter:
             raise Exception("Não foi possível decodificar o arquivo CSV")
         else:
             return []
+
+    @staticmethod
+    def ler_planilhas(conteudo: bytes, engine: str = "openpyxl") -> list[dict]:
+        """
+        Lê todas as abas XLSX sem misturar cabeçalhos entre domínios.
+        O leitor legado ler() continua retornando apenas a primeira aba
+        para preservar os consumidores existentes.
+        """
+        workbook = pd.ExcelFile(io.BytesIO(conteudo), engine=engine or "openpyxl")
+        planilhas = []
+
+        for nome_aba in workbook.sheet_names:
+            dataframe = pd.read_excel(
+                workbook,
+                sheet_name=nome_aba,
+                dtype=object,
+            )
+            dataframe = dataframe.dropna(how="all")
+            dataframe.columns = [
+                str(coluna).strip()
+                for coluna in dataframe.columns
+            ]
+            registros = dataframe.where(pd.notna(dataframe), None).to_dict(
+                orient="records"
+            )
+            registros = [
+                {
+                    str(chave).strip(): valor
+                    for chave, valor in registro.items()
+                    if chave is not None and str(chave).strip()
+                }
+                for registro in registros
+                if any(valor is not None and str(valor).strip() not in {"", "nan"} for valor in registro.values())
+            ]
+
+            if registros:
+                planilhas.append({
+                    "nome": str(nome_aba).strip() or f"Aba {len(planilhas) + 1}",
+                    "linhas": registros,
+                })
+
+        return planilhas
 
     # ============================================================
     # NORMALIZADORES E PERSISTÊNCIAS POR TIPO
@@ -856,6 +899,7 @@ class UniversalImporter:
             "peso_atual": ("pesoatual", "pesoatualkg", "peso"),
             "gmd": ("gmd", "ganhomediario", "ganhomediariodiario"),
             "data_vacina": ("datavacina", "ultimavacina", "dataultimavacina"),
+            "data_nascimento": ("datanascimento", "nascimento", "nascimentodata", "dob"),
             "piquete_atual": ("piqueteatual", "piquete", "pastagematual"),
         }
 
@@ -918,6 +962,17 @@ class UniversalImporter:
                     avisos.append(f"Linha {idx}: data da vacina inválida para o brinco {brinco}.")
                     continue
 
+            data_nascimento_raw = obter(campos, "data_nascimento")
+            data_nascimento = None
+            if limpar_texto(data_nascimento_raw):
+                data_nascimento = UniversalImporter._data_financeira(data_nascimento_raw)
+                if not data_nascimento:
+                    avisos.append(f"Linha {idx}: data de nascimento inválida para o brinco {brinco}.")
+                    continue
+                if data_nascimento > datetime.now(timezone.utc).date().isoformat():
+                    avisos.append(f"Linha {idx}: data de nascimento futura para o brinco {brinco}.")
+                    continue
+
             resultados.append({
                 "brinco": brinco[:120],
                 "lote": limpar_texto(obter(campos, "lote"))[:120],
@@ -927,6 +982,7 @@ class UniversalImporter:
                 "peso_atual": peso_atual,
                 "gmd": gmd,
                 "data_vacina": data_vacina,
+                "data_nascimento": data_nascimento,
                 "piquete_atual": limpar_texto(obter(campos, "piquete_atual"))[:120],
             })
 
@@ -1040,209 +1096,263 @@ class UniversalImporter:
 
     # --- PASTAGEM (com logs detalhados) ---
     @staticmethod
-    def normalizar_pastagem(dados_brutos, formato: str) -> list:
-        resultados = []
+    def _linhas_operacionais(dados_brutos, formato: str):
         if formato == "csv" and isinstance(dados_brutos, dict):
-            linhas = dados_brutos.get('linhas', [])
-            separador = dados_brutos.get('separador', ',')
-            logger.info(f"[Pastagem] CSV recebido: {len(linhas)} linhas, separador='{separador}'")
+            linhas = dados_brutos.get("linhas", [])
+            separador = dados_brutos.get("separador", ",")
             if not linhas:
-                logger.warning("[Pastagem] CSV vazio")
                 return []
+            reader = csv.reader(linhas, delimiter=separador)
             try:
-                for i, linha in enumerate(linhas[:3]):
-                    logger.info(f"[Pastagem] Linha {i}: {linha}")
-                reader = csv.reader(linhas, delimiter=separador)
-                cabecalho = [c.strip().lower() for c in next(reader)]
-                logger.info(f"[Pastagem] Cabeçalho: {cabecalho}")
-                for idx, row in enumerate(reader):
-                    if len(row) < len(cabecalho):
-                        logger.warning(f"[Pastagem] Linha {idx} ignorada (colunas insuficientes): {row}")
+                cabecalho = [str(value or "").strip() for value in next(reader)]
+            except StopIteration:
+                return []
+            return [
+                dict(zip(cabecalho, row))
+                for row in reader
+                if row and any(str(value or "").strip() for value in row)
+            ]
+
+        if isinstance(dados_brutos, list):
+            return [row for row in dados_brutos if isinstance(row, dict)]
+
+        if formato == "pdf" and isinstance(dados_brutos, dict):
+            registros = []
+            for tabela in dados_brutos.get("tabelas", []):
+                if not tabela or len(tabela) < 2:
+                    continue
+                cabecalho = [str(value or "").strip() for value in tabela[0]]
+                registros.extend(
+                    dict(zip(cabecalho, row))
+                    for row in tabela[1:]
+                    if row and any(str(value or "").strip() for value in row)
+                )
+            return registros
+
+        return []
+
+    @staticmethod
+    def normalizar_pastagem(dados_brutos, formato: str) -> tuple:
+        resultados = []
+        avisos = []
+
+        for linha, row in enumerate(
+            UniversalImporter._linhas_operacionais(dados_brutos, formato),
+            start=2,
+        ):
+            campos = {
+                UniversalImporter._chave_financeira(chave): valor
+                for chave, valor in row.items()
+                if chave is not None
+            }
+
+            def pick(*aliases):
+                for alias in aliases:
+                    value = campos.get(alias)
+                    if value is None:
                         continue
                     try:
-                        piquete = row[cabecalho.index("piquete")].strip() if "piquete" in cabecalho else ""
-                        area_ha = float(row[cabecalho.index("area_ha")].strip() or 0) if "area_ha" in cabecalho else 0
-                        if piquete and area_ha > 0:
-                            resultados.append({
-                                "piquete": piquete,
-                                "area_ha": area_ha,
-                                "lotacao_ua": float(row[cabecalho.index("lotacao_ua")].strip() or 0) if "lotacao_ua" in cabecalho else 0,
-                                "forragem": float(row[cabecalho.index("forragem")].strip() or 0) if "forragem" in cabecalho else 0,
-                                "ultimo_manejo": row[cabecalho.index("ultimo_manejo")].strip() if "ultimo_manejo" in cabecalho else ""
-                            })
-                        else:
-                            logger.debug(f"[Pastagem] Linha {idx} ignorada (piquete ou área inválida): {row}")
-                    except ValueError as ve:
-                        logger.warning(f"[Pastagem] Linha {idx} valor inválido: {row} | Erro: {ve}")
-                    except Exception as e:
-                        logger.exception(f"[Pastagem] Linha {idx} erro: {row} | Erro: {e}")
-                logger.info(f"[Pastagem] Extraídos {len(resultados)} pastagens válidas")
-            except Exception as e:
-                logger.exception(f"[Pastagem] Erro ao processar CSV: {e}")
-        else:
-            for row in dados_brutos:
-                try:
-                    piquete = str(row.get("piquete") or "").strip()
-                    area_ha = float(row.get("area_ha") or 0)
-                    if piquete and area_ha > 0:
-                        resultados.append({
-                            "piquete": piquete,
-                            "area_ha": area_ha,
-                            "lotacao_ua": float(row.get("lotacao_ua") or 0),
-                            "forragem": float(row.get("forragem") or 0),
-                            "ultimo_manejo": str(row.get("ultimo_manejo") or "")
-                        })
-                except Exception as e:
-                    logger.exception(f"[Pastagem] Erro na linha: {e}")
-            logger.info(f"[Pastagem] Extraídos {len(resultados)} pastagens (Excel/PDF)")
-        return resultados
+                        if pd.isna(value):
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+                    if str(value).strip().lower() not in {"", "nan", "nat", "none"}:
+                        return value
+                return None
 
-    @staticmethod
-    def validar_pastagem(pastagens: list) -> tuple:
-        validos = []
-        erros = []
-        for idx, p in enumerate(pastagens):
-            if not p.get("piquete"):
-                erros.append(f"Linha {idx+1}: piquete ausente")
+            pastagem_id = pick("pastagemid", "idpastagem")
+            pastagem_nome = pick(
+                "pastagemnome", "nomepastagem", "nomedapastagem", "nomedopasto",
+                "pastagem", "pasto", "propriedade"
+            )
+            nome_piquete = pick("piquete", "nomepiquete", "identificacaopiquete")
+            if nome_piquete is None and (
+                pastagem_id is not None or pastagem_nome is not None
+            ):
+                nome_piquete = pick("nome")
+
+            if nome_piquete is not None:
+                area = UniversalImporter._numero_operacional(
+                    pick("areaha", "areahectares", "area", "hectares")
+                )
+                numero_raw = pick("numero", "numeropiquete", "numpiquete")
+                numero = UniversalImporter._numero_operacional(numero_raw)
+
+                if numero is None:
+                    match = re.search(r"(?:^|\D)(\d+)\s*$", str(nome_piquete))
+                    numero = int(match.group(1)) if match else None
+
+                capacidade = UniversalImporter._numero_operacional(
+                    pick("capacidadeua", "capacidadesuporte", "lotacaoua", "lotacao")
+                )
+
+                if area is None or area <= 0:
+                    avisos.append(f"Linha {linha}: área do piquete ausente ou inválida.")
+                    continue
+                if numero is None or numero <= 0 or not float(numero).is_integer():
+                    avisos.append(
+                        f"Linha {linha}: informe o número do piquete (ou use um nome terminado em número)."
+                    )
+                    continue
+                if not pastagem_id and not pastagem_nome:
+                    avisos.append(
+                        f"Linha {linha}: informe pastagem_id ou nome da pastagem para preservar o vínculo."
+                    )
+                    continue
+
+                resultados.append({
+                    "tipo_registro": "piquete",
+                    "pastagem_id": str(pastagem_id).strip() if pastagem_id else None,
+                    "pastagem_nome": str(pastagem_nome).strip()[:160] if pastagem_nome else None,
+                    "numero": int(numero),
+                    "nome": str(nome_piquete).strip()[:120],
+                    "area_ha": float(area),
+                    "tipo_pasto": str(pick("tipopasto", "tipoforragem", "forragem") or "").strip() or None,
+                    "capacidade_ua": float(capacidade) if capacidade is not None else None,
+                    "status": str(pick("status") or "disponivel").strip() or "disponivel",
+                })
                 continue
-            if p.get("area_ha", 0) <= 0:
-                erros.append(f"Linha {idx+1}: area_ha inválido")
+
+            nome_pastagem = pick("nomepastagem", "nomedapastagem", "nomedopasto", "nome", "pastagem", "pasto")
+            area_pastagem = UniversalImporter._numero_operacional(
+                pick("areaha", "area", "areahectares", "hectares", "tamanho")
+            )
+            if not nome_pastagem or area_pastagem is None or area_pastagem <= 0:
+                avisos.append(
+                    f"Linha {linha}: não é um cadastro de pastagem válido; informe nome e área positiva."
+                )
                 continue
-            validos.append(p)
-        return validos, erros
+
+            capacidade_suporte = UniversalImporter._numero_operacional(
+                pick("capacidadesuporte", "capacidadeua", "lotacaoua", "lotacao")
+            )
+            produtividade = UniversalImporter._numero_operacional(
+                pick("produtividadeestimada", "produtividade")
+            )
+            data_plantio_raw = pick("dataplantio", "plantio")
+            data_plantio = (
+                UniversalImporter._data_financeira(data_plantio_raw)
+                if data_plantio_raw is not None else None
+            )
+            if data_plantio_raw is not None and not data_plantio:
+                avisos.append(f"Linha {linha}: data de plantio inválida.")
+                continue
+
+            resultados.append({
+                "tipo_registro": "pastagem",
+                "nome": str(nome_pastagem).strip()[:160],
+                "area": float(area_pastagem),
+                "tipo_forragem": str(pick("tipoforragem", "forragem", "especieforrageira", "tipopasto", "tipopastagem") or "").strip() or None,
+                "data_plantio": data_plantio,
+                "observacoes": str(pick("observacoes") or "").strip() or None,
+                "nutriente_indicado": str(pick("nutrienteindicado", "nutriente") or "").strip() or None,
+                "tipo_manejo": str(pick("tipomanejo", "manejo") or "").strip() or None,
+                "irrigacao": str(pick("irrigacao") or "").strip() or None,
+                "qualidade_solo": str(pick("qualidadesolo", "qualidades") or "").strip() or None,
+                "observacoes_nutricao": str(pick("observacoesnutricao") or "").strip() or None,
+                "produtividade_estimada": float(produtividade) if produtividade is not None else None,
+                "especie_animal": str(pick("especieanimal", "especie") or "").strip() or None,
+                "capacidade_suporte": float(capacidade_suporte) if capacidade_suporte is not None else None,
+            })
+
+        if not resultados and not avisos:
+            avisos.append("Nenhum registro de Pastagem ou Piquete foi reconhecido.")
+        return resultados, avisos
 
     @staticmethod
-    def persistir_pastagem(user_id: str, pastagens: list) -> dict:
-        if not pastagens:
-            return {"inseridos": 0, "erros": 0}
-        inseridos = 0
-        for p in pastagens:
-            try:
-                supabase.table("pastagens").insert({
-                    "user_id": user_id,
-                    **p,
-                    "criado_em": datetime.now().isoformat()
-                }).execute()
-                inseridos += 1
-            except Exception as e:
-                logger.exception(f"[Pastagem] Erro ao inserir pastagem: {e}")
-        return {"inseridos": inseridos, "erros": len(pastagens) - inseridos}
-
-    @staticmethod
-    def gerar_auditoria_pastagem(arquivo: str, pastagens: list, inseridos: int, erros: int) -> dict:
-        return {
-            "mensagem": "✅ Dados de pastagem importados com sucesso!",
-            "arquivo": arquivo,
-            "pastagens_importadas": len(pastagens),
-            "inseridos": inseridos,
-            "erros": erros,
-            "modulos": {"pastagem": True, "dashboard": True, "views": True}
-        }
-
-    # --- ENGORDA (com logs detalhados) ---
-    @staticmethod
-    def normalizar_engorda(dados_brutos, formato: str) -> list:
+    def normalizar_engorda(dados_brutos, formato: str) -> tuple:
         resultados = []
-        if formato == "csv" and isinstance(dados_brutos, dict):
-            linhas = dados_brutos.get('linhas', [])
-            separador = dados_brutos.get('separador', ',')
-            logger.info(f"[Engorda] CSV recebido: {len(linhas)} linhas, separador='{separador}'")
-            if not linhas:
-                logger.warning("[Engorda] CSV vazio")
-                return []
-            try:
-                for i, linha in enumerate(linhas[:3]):
-                    logger.info(f"[Engorda] Linha {i}: {linha}")
-                reader = csv.reader(linhas, delimiter=separador)
-                cabecalho = [c.strip().lower() for c in next(reader)]
-                logger.info(f"[Engorda] Cabeçalho: {cabecalho}")
-                for idx, row in enumerate(reader):
-                    if len(row) < len(cabecalho):
-                        logger.warning(f"[Engorda] Linha {idx} ignorada (colunas insuficientes): {row}")
+        avisos = []
+
+        for linha, row in enumerate(
+            UniversalImporter._linhas_operacionais(dados_brutos, formato),
+            start=2,
+        ):
+            campos = {
+                UniversalImporter._chave_financeira(chave): valor
+                for chave, valor in row.items()
+                if chave is not None
+            }
+
+            def pick(*aliases):
+                for alias in aliases:
+                    value = campos.get(alias)
+                    if value is None:
                         continue
                     try:
-                        lote = row[cabecalho.index("lote")].strip() if "lote" in cabecalho else ""
-                        peso_inicial = float(row[cabecalho.index("peso_inicial")].strip() or 0) if "peso_inicial" in cabecalho else 0
-                        if lote and peso_inicial > 0:
-                            resultados.append({
-                                "lote": lote,
-                                "peso_inicial": peso_inicial,
-                                "peso_atual": float(row[cabecalho.index("peso_atual")].strip() or 0) if "peso_atual" in cabecalho else 0,
-                                "gmd": float(row[cabecalho.index("gmd")].strip() or 0) if "gmd" in cabecalho else 0,
-                                "dias_cocho": int(row[cabecalho.index("dias_cocho")].strip() or 0) if "dias_cocho" in cabecalho else 0,
-                                "conversao": float(row[cabecalho.index("conversao")].strip() or 0) if "conversao" in cabecalho else 0,
-                                "status": row[cabecalho.index("status")].strip() if "status" in cabecalho else "ativo"
-                            })
-                        else:
-                            logger.debug(f"[Engorda] Linha {idx} ignorada (lote ou peso inicial inválido): {row}")
-                    except ValueError as ve:
-                        logger.warning(f"[Engorda] Linha {idx} valor inválido: {row} | Erro: {ve}")
-                    except Exception as e:
-                        logger.exception(f"[Engorda] Linha {idx} erro: {row} | Erro: {e}")
-                logger.info(f"[Engorda] Extraídos {len(resultados)} lotes válidos")
-            except Exception as e:
-                logger.exception(f"[Engorda] Erro ao processar CSV: {e}")
-        else:
-            for row in dados_brutos:
-                try:
-                    lote = str(row.get("lote") or "").strip()
-                    peso_inicial = float(row.get("peso_inicial") or 0)
-                    if lote and peso_inicial > 0:
-                        resultados.append({
-                            "lote": lote,
-                            "peso_inicial": peso_inicial,
-                            "peso_atual": float(row.get("peso_atual") or 0),
-                            "gmd": float(row.get("gmd") or 0),
-                            "dias_cocho": int(row.get("dias_cocho") or 0),
-                            "conversao": float(row.get("conversao") or 0),
-                            "status": str(row.get("status") or "ativo").strip()
-                        })
-                except Exception as e:
-                    logger.exception(f"[Engorda] Erro na linha: {e}")
-            logger.info(f"[Engorda] Extraídos {len(resultados)} lotes (Excel/PDF)")
-        return resultados
+                        if pd.isna(value):
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+                    if str(value).strip().lower() not in {"", "nan", "nat", "none"}:
+                        return value
+                return None
 
-    @staticmethod
-    def validar_engorda(lotes: list) -> tuple:
-        validos = []
-        erros = []
-        for idx, l in enumerate(lotes):
-            if not l.get("lote"):
-                erros.append(f"Linha {idx+1}: lote ausente")
+            lote = str(pick("lote", "identificacaolote", "nomelote") or "").strip()
+            peso_inicial = UniversalImporter._numero_operacional(
+                pick("pesoinicial", "pesoinicialkg", "pesoentrada", "pesoentradakg")
+            )
+            if not lote or peso_inicial is None or peso_inicial <= 0:
+                avisos.append(f"Linha {linha}: lote e peso inicial positivo são obrigatórios.")
                 continue
-            if l.get("peso_inicial", 0) <= 0:
-                erros.append(f"Linha {idx+1}: peso_inicial inválido")
+
+            payload = {
+                "lote": lote[:120],
+                "peso_inicial": float(peso_inicial),
+            }
+
+            numeric_aliases = {
+                "peso_final": ("pesofinal", "pesofinalkg", "pesoatual", "pesoatualkg"),
+                "gmd": ("gmd", "ganhomediario", "ganhomediariodiario"),
+                "duracao_dias": ("duracaodias", "diascocho", "diasengorda"),
+                "consumo_diario": ("consumodiario", "consumo"),
+                "eficiencia_conversao": ("eficienciaconversao", "conversao", "conversaoalimentar"),
+                "custo_alimentar_dia": ("custoalimentardia", "custodia"),
+            }
+            for field, aliases in numeric_aliases.items():
+                raw = pick(*aliases)
+                if raw is None:
+                    continue
+                value = UniversalImporter._numero_operacional(raw)
+                if value is None or value < 0 or (field == "duracao_dias" and not float(value).is_integer()):
+                    avisos.append(f"Linha {linha}: valor inválido no campo {field}.")
+                    payload = None
+                    break
+                payload[field] = int(value) if field == "duracao_dias" else float(value)
+
+            if payload is None:
                 continue
-            validos.append(l)
-        return validos, erros
 
-    @staticmethod
-    def persistir_engorda(user_id: str, lotes: list) -> dict:
-        if not lotes:
-            return {"inseridos": 0, "erros": 0}
-        inseridos = 0
-        for l in lotes:
-            try:
-                supabase.table("lotes_engorda").insert({
-                    "user_id": user_id,
-                    **l,
-                    "criado_em": datetime.now().isoformat()
-                }).execute()
-                inseridos += 1
-            except Exception as e:
-                logger.exception(f"[Engorda] Erro ao inserir lote: {e}")
-        return {"inseridos": inseridos, "erros": len(lotes) - inseridos}
+            for field, aliases in {
+                "tipo_racao": ("tiporacao", "racao"),
+                "suplemento": ("suplemento",),
+                "silagem": ("silagem",),
+                "nutriente_principal": ("nutrienteprincipal", "nutriente"),
+                "observacoes_nutricao": ("observacoesnutricao", "observacoes"),
+            }.items():
+                value = pick(*aliases)
+                if value is not None:
+                    payload[field] = str(value).strip()[:500] or None
 
-    @staticmethod
-    def gerar_auditoria_engorda(arquivo: str, lotes: list, inseridos: int, erros: int) -> dict:
-        return {
-            "mensagem": "✅ Dados de engorda importados com sucesso!",
-            "arquivo": arquivo,
-            "lotes_importados": len(lotes),
-            "inseridos": inseridos,
-            "erros": erros,
-            "modulos": {"engorda": True, "dashboard": True, "views": True}
-        }
+            for field, aliases in {
+                "data_inicio": ("datainicio", "entrada", "datainicial"),
+                "data_fim": ("datafim", "saida", "datafinal"),
+            }.items():
+                raw = pick(*aliases)
+                if raw is not None:
+                    parsed = UniversalImporter._data_financeira(raw)
+                    if not parsed:
+                        avisos.append(f"Linha {linha}: data inválida no campo {field}.")
+                        payload = None
+                        break
+                    payload[field] = parsed
+
+            if payload is not None:
+                resultados.append(payload)
+
+        if not resultados and not avisos:
+            avisos.append("Nenhum lote de Engorda válido foi reconhecido.")
+        return resultados, avisos
 
     # ============================================================
     # 🧠 INFERÊNCIA AUTOMÁTICA DE TIPO
@@ -1277,6 +1387,372 @@ class UniversalImporter:
         return "financeiro"
 
 # =========================================================
+# IMPORTAÇÃO XLSX MULTISSETORIAL — UMA ABA / UM MÓDULO
+# Usa o mesmo OmegaKernel, Plan Gate e PersistenceMotor existentes.
+# Não cria endpoints, tabelas ou contratos paralelos.
+# =========================================================
+def processar_xlsx_multissetorial(
+    *,
+    user_id: str,
+    filename: str,
+    conteudo: bytes,
+    planilhas: list[dict],
+    beneficios: dict,
+    trace_id: str,
+    start_time: float,
+):
+    beneficio_por_tipo = {
+        "financeiro": "financeiro",
+        "rebanho": "rebanho",
+        "pastagem": "pastagem",
+        "engorda": "engorda_base",
+    }
+    reconhecidas = []
+    nao_reconhecidas = []
+
+    for sheet in planilhas:
+        rows = sheet.get("linhas") or []
+        nome = str(sheet.get("nome") or "Aba").strip()
+        if not rows:
+            continue
+        tipo = TypeInferenceMotor._inferir(rows, "excel")
+        if tipo == "unknown":
+            nao_reconhecidas.append({
+                "aba": nome,
+                "status": "nao_reconhecida",
+                "mensagem": "Cabeçalhos não identificam um módulo com segurança; a aba não foi gravada.",
+                "linhas": len(rows),
+            })
+            continue
+        reconhecidas.append({
+            "nome": nome,
+            "linhas": rows,
+            "tipo": tipo,
+        })
+
+    if not reconhecidas:
+        return JSONResponse(
+            {
+                "ok": False,
+                "status": "type_unresolved",
+                "error": "Nenhuma aba contém cabeçalhos reconhecidos para Financeiro, Rebanho, Pastagem ou Engorda.",
+                "planilhas_encontradas": len(planilhas),
+                "abas": nao_reconhecidas,
+                "trace_id": trace_id,
+            },
+            status_code=422,
+        )
+
+    # Valida todos os benefícios antes de iniciar a primeira persistência.
+    sem_beneficio = [
+        {
+            "aba": item["nome"],
+            "modulo": item["tipo"],
+            "beneficio": beneficio_por_tipo[item["tipo"]],
+        }
+        for item in reconhecidas
+        if beneficios.get(beneficio_por_tipo[item["tipo"]]) is not True
+    ]
+    if sem_beneficio:
+        return JSONResponse(
+            {
+                "ok": False,
+                "status": "blocked",
+                "error": "O plano autenticado não inclui todos os módulos identificados no arquivo. Nenhuma aba foi persistida.",
+                "modulos_bloqueados": sem_beneficio,
+                "trace_id": trace_id,
+            },
+            status_code=403,
+        )
+
+    # Cria pastagens-pai antes das abas de piquetes-filhos, preservando pastagem_id.
+    def is_pasture_parent(item):
+        if item["tipo"] != "pastagem":
+            return False
+        first = item["linhas"][0] if item["linhas"] else {}
+        headers = {TypeInferenceMotor._normalizar_coluna(key) for key in first.keys()}
+        child_link = bool({
+            "pastagemid", "pastagemnome", "nomedapastagem", "nomedopasto",
+            "pastagem", "pasto",
+        } & headers)
+        child_identity = bool({
+            "piquete", "nomepiquete", "identificacaopiquete",
+            "numero", "numeropiquete", "numpiquete",
+        } & headers)
+        if child_link and child_identity:
+            return False
+        return bool({
+            "nome", "nomepastagem", "nomedapastagem", "nomedopasto",
+            "pastagem", "pasto",
+        } & headers) and not bool({
+            "piquete", "nomepiquete", "identificacaopiquete",
+        } & headers)
+
+    reconhecidas.sort(key=lambda item: 0 if is_pasture_parent(item) else 1)
+
+    resultados = []
+    canonical_por_modulo = {}
+    totais = {
+        "linhas_extraidas": 0,
+        "normalizados": 0,
+        "inseridos": 0,
+        "novos_confirmados": 0,
+        "ja_existiam": 0,
+        "erros": 0,
+    }
+    estados = []
+    avisos_globais = []
+
+    for indice, sheet in enumerate(reconhecidas, start=1):
+        sheet_name = sheet["nome"]
+        module = sheet["tipo"]
+        rows = sheet["linhas"]
+        scope = f"{indice}:{sheet_name.casefold()}"
+        sheet_trace = f"{trace_id}-{indice}"
+
+        kernel = OmegaKernel()
+        kernel.boot()
+        result = kernel.processar(
+            user_id=user_id,
+            conteudo=conteudo,
+            formato="excel",
+            filename=f"{filename}::{sheet_name}",
+            dados_brutos=rows,
+            tipo="auto",
+            beneficios=beneficios,
+            persistence_scope=scope,
+        )
+
+        facts = result["facts"]
+        actual_module = facts.get("tipo", {}).get("value", "unknown")
+        canonical = kernel.center.read("canonical_model") or []
+        persistence_status = kernel.center.read("persistence.status", "pending")
+        inserted = int(kernel.center.read("inseridos", 0) or 0)
+        errors = int(kernel.center.read("erros", 0) or 0)
+        warnings = kernel.center.read("normalization.errors", []) or []
+        validation_errors = kernel.center.read("validation.errors", []) or []
+        persistence_errors = kernel.center.read("persistence.errors", []) or []
+        new_confirmed = int(kernel.center.read("persistence.novos_confirmados", 0) or 0)
+        already_existed = int(kernel.center.read("persistence.reutilizados", 0) or 0)
+
+        if actual_module != module:
+            persistence_status = "type_mismatch"
+            errors = max(errors, len(rows))
+            warnings = list(warnings) + [
+                f"Aba {sheet_name}: módulo inferido divergiu entre a pré-validação e o OmegaKernel; nenhum resultado desta aba será declarado como concluído."
+            ]
+
+        if persistence_status == "blocked":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "blocked",
+                    "error": "O Plan Gate bloqueou uma aba após a validação inicial. Confira os benefícios do módulo; a operação pode conter resultados anteriores.",
+                    "aba": sheet_name,
+                    "module": actual_module,
+                    "possibly_persisted": totais["inseridos"] > 0 or inserted > 0,
+                    "abas_processadas": resultados,
+                    "trace_id": trace_id,
+                },
+                status_code=403,
+            )
+
+        sheet_result = {
+            "aba": sheet_name,
+            "modulo": actual_module,
+            "linhas_extraidas": len(rows),
+            "normalizados": len(canonical),
+            "inseridos": inserted,
+            "novos_confirmados": new_confirmed,
+            "ja_existiam": already_existed,
+            "erros": errors,
+            "persistence_status": persistence_status,
+            "avisos": warnings,
+            "erros_validacao": validation_errors + persistence_errors,
+        }
+        resultados.append(sheet_result)
+        estados.append(persistence_status)
+        canonical_por_modulo.setdefault(actual_module, []).extend(canonical)
+        avisos_globais.extend(warnings)
+
+        totais["linhas_extraidas"] += len(rows)
+        totais["normalizados"] += len(canonical)
+        totais["inseridos"] += inserted
+        totais["novos_confirmados"] += new_confirmed
+        totais["ja_existiam"] += already_existed
+        totais["erros"] += errors
+
+        TraceResonance.emit(
+            trace_id=sheet_trace,
+            stage="ABA_PERSISTIDA",
+            status=persistence_status.upper(),
+            count=inserted,
+            extra={"aba": sheet_name, "modulo": actual_module, "erros": errors},
+        )
+
+        if persistence_status == "unknown":
+            break
+
+    unknown = "unknown" in estados or "type_mismatch" in estados
+    partial = bool(nao_reconhecidas) or any(
+        state not in {"done"} for state in estados
+    ) or bool(avisos_globais)
+    if unknown:
+        status = "unknown"
+    elif partial:
+        status = "partial"
+    elif estados and all(state == "done" for state in estados):
+        status = "done"
+    else:
+        status = "failed"
+
+    if status == "unknown":
+        http_status = 503
+    elif status == "partial":
+        http_status = 207
+    elif status == "done":
+        http_status = 200
+    else:
+        http_status = 422
+
+    financeiro = canonical_por_modulo.get("financeiro", [])
+    rebanho = canonical_por_modulo.get("rebanho", [])
+    financeiro_analytics = analisar_financeiro(financeiro) if financeiro else None
+    analise_rebanho = analisar_rebanho(rebanho) if rebanho else None
+
+    auditoria = {
+        "receita_total": 0.0,
+        "despesa_total": 0.0,
+        "lucro": 0.0,
+        "roi": None,
+        "margem": None,
+        "resultado_sobre_despesas_percentual": None,
+    }
+    if financeiro_analytics:
+        auditoria.update({
+            "receita_total": float(financeiro_analytics["total_receitas_decimal"]),
+            "despesa_total": float(financeiro_analytics["total_despesas_decimal"]),
+            "lucro": float(financeiro_analytics["resultado_decimal"]),
+            "roi": financeiro_analytics["roi"],
+            "margem": numero_json(financeiro_analytics["margem_decimal"]),
+            "resultado_sobre_despesas_percentual": financeiro_analytics["roi"],
+        })
+
+    modules = sorted({item["tipo"] for item in reconhecidas})
+    finance_rows = financeiro or []
+    finance_dates = sorted(
+        str(row.get("data_lancamento"))
+        for row in finance_rows
+        if row.get("data_lancamento")
+    )
+    quality_percent = (
+        round(min(100.0, totais["normalizados"] / totais["linhas_extraidas"] * 100), 2)
+        if totais["linhas_extraidas"] > 0 else 0.0
+    )
+    persisted_percent = (
+        round(min(100.0, totais["inseridos"] / totais["normalizados"] * 100), 2)
+        if totais["normalizados"] > 0 else 0.0
+    )
+    elapsed = round(time.time() - start_time, 2)
+    financial_categories = {
+        str(row.get("categoria") or "").strip()
+        for row in finance_rows
+        if str(row.get("categoria") or "").strip()
+    }
+    relatorio = {
+        "ok": status == "done",
+        "status": status,
+        "persistence_status": status,
+        "mensagem": (
+            f"Importação multissetorial: {totais['inseridos']} registros confirmados em {len(resultados)} aba(s)."
+            if status == "done"
+            else "Importação multissetorial com pendências. Consulte o resultado de cada aba antes de reenviar."
+        ),
+        "arquivo": filename,
+        "formato": "EXCEL",
+        "tamanho": f"{len(conteudo)} bytes",
+        "planilhas_encontradas": len(planilhas),
+        "planilhas_processadas": len(resultados),
+        "abas": resultados + nao_reconhecidas,
+        "modulo_importado": modules[0] if len(modules) == 1 else "multissetorial",
+        "modulos_importados": modules,
+        "lancamentos_estimados": totais["normalizados"],
+        "linhas_extraidas": totais["linhas_extraidas"],
+        "periodo_inicio": finance_dates[0] if finance_dates else "Não informado",
+        "periodo_fim": finance_dates[-1] if finance_dates else "Não informado",
+        "documento_tipo": f"Planilha Excel multissetorial ({len(modules)} módulo(s))",
+        "confianca_documento": quality_percent,
+        "indice_implantacao": persisted_percent,
+        "confiabilidade": quality_percent,
+        "qualidade_documento": quality_percent,
+        "cobertura_financeira": (
+            round(len(financial_categories) / max(1, len(finance_rows)) * 100, 2)
+            if finance_rows else 0.0
+        ),
+        "tempo_processamento": f"{elapsed}s",
+        "receitas": sum(1 for row in finance_rows if row.get("tipo") == "receita"),
+        "despesas": sum(1 for row in finance_rows if row.get("tipo") == "despesa"),
+        "categorias": len(financial_categories),
+        "duplicidades": None,
+        "duplicidades_verificadas": False,
+        "inconsistencia": totais["erros"] + len(nao_reconhecidas),
+        "avisos_normalizacao": avisos_globais + [
+            f"Aba {item['aba']}: {item['mensagem']}" for item in nao_reconhecidas
+        ],
+        "auditoria": auditoria,
+        "analise_operacional": {
+            **({"financeiro": financeiro_analytics["payload"]} if financeiro_analytics else {}),
+            **({"rebanho": analise_rebanho} if analise_rebanho else {}),
+        } or None,
+        "risco": "Não calculado pelo importador multissetorial",
+        "oportunidade": "Não calculada pelo importador multissetorial",
+        "centro_custo": "Não consolidado",
+        "fonte_receita": "Não consolidada",
+        "recomendacao": "Conferir cada aba e os respectivos módulos antes de tomar decisões operacionais ou financeiras.",
+        "modulos": {
+            "financeiro": "financeiro" in modules,
+            "dashboard": bool(modules),
+            "views": bool(modules),
+            "motor_pi": True,
+            "linha_tempo": False,
+            "planilha_operacional": False,
+            "especialistas": False,
+            "rebanho": "rebanho" in modules,
+            "pastagem": "pastagem" in modules,
+            "engorda": "engorda" in modules,
+        },
+        "especialistas": [],
+        "proximas_acoes": [
+            f"Conferir os dados importados no módulo {module}."
+            for module in modules
+        ],
+        "ia_usada": False,
+        "confianca_ia": 0,
+        "inseridos": totais["inseridos"],
+        "novos_confirmados": totais["novos_confirmados"],
+        "ja_existiam": totais["ja_existiam"],
+        "idempotencia_verificada": True,
+        "erros": totais["erros"] + len(nao_reconhecidas),
+        "trace_id": trace_id,
+        "ressonancia": {
+            "upload": 1,
+            "abas_processadas": len(resultados),
+            "linhas_extraidas": totais["linhas_extraidas"],
+            "normalizados": totais["normalizados"],
+            "persistencia_real": totais["inseridos"],
+            "erros": totais["erros"] + len(nao_reconhecidas),
+        },
+    }
+
+    if status == "unknown":
+        relatorio["error"] = "O resultado de uma ou mais abas é inconclusivo. Consulte cada módulo antes de reenviar o arquivo."
+        relatorio["possibly_persisted"] = True
+        relatorio["reenvio_automatico"] = False
+
+    return JSONResponse(relatorio, status_code=http_status)
+
+
+# =========================================================
 # ENDPOINT DE IMPORTAÇÃO – MULTI-TIPO (COM INFERÊNCIA AUTOMÁTICA)
 # =========================================================
 @app.post("/api/importar/arquivo")
@@ -1289,21 +1765,26 @@ async def importar_arquivo(
     nivel: int = Form(1),
     x_pi_internal_token: str | None = Header(default=None),
 ):
-    expected_token = (
-        os.getenv("MOTOR_PI_INTERNAL_TOKEN")
-        or os.getenv("ESR_INTERNAL_TOKEN")
-    )
+    # Preview e Produção podem usar segredos distintos. Aceitar cada token
+    # configurado independentemente evita que um ambiente substitua o outro.
+    # Os valores permanecem somente no runtime; nunca são retornados ao cliente.
+    accepted_tokens = [
+        value.strip()
+        for key in ("MOTOR_PI_INTERNAL_TOKEN", "ESR_INTERNAL_TOKEN")
+        if (value := os.getenv(key)) and value.strip()
+    ]
 
-    if not expected_token:
+    if not accepted_tokens:
         return JSONResponse(
             {"error": "Autenticação interna do Motor π não configurada."},
             status_code=503,
         )
 
-    if not x_pi_internal_token or not secrets.compare_digest(
-        x_pi_internal_token,
-        expected_token,
-    ):
+    token_valid = bool(x_pi_internal_token) and any(
+        secrets.compare_digest(x_pi_internal_token, expected)
+        for expected in accepted_tokens
+    )
+    if not token_valid:
         return JSONResponse(
             {"error": "Autenticação interna inválida."},
             status_code=401,
@@ -1384,7 +1865,30 @@ async def importar_arquivo(
             )
 
         engine = info.get("engine")
-        dados_brutos = UniversalImporter.ler(conteudo, info["formato"], engine=engine)
+        if info["formato"] == "excel":
+            planilhas_excel = UniversalImporter.ler_planilhas(
+                conteudo,
+                engine=engine or "openpyxl",
+            )
+            if not planilhas_excel:
+                return JSONResponse(
+                    {"error": "Nenhuma aba com dados tabulares foi encontrada.", "request_id": request_id},
+                    status_code=400,
+                )
+            if tipo == "auto" and len(planilhas_excel) > 1:
+                return processar_xlsx_multissetorial(
+                    user_id=user_id,
+                    filename=file.filename,
+                    conteudo=conteudo,
+                    planilhas=planilhas_excel,
+                    beneficios=beneficios_data,
+                    trace_id=trace_id,
+                    start_time=start_time,
+                )
+            # Para uma planilha útil, não depende de ela ser a primeira aba do arquivo.
+            dados_brutos = planilhas_excel[0]["linhas"]
+        else:
+            dados_brutos = UniversalImporter.ler(conteudo, info["formato"], engine=engine)
         if not dados_brutos:
             return JSONResponse({"error": "Nenhum dado encontrado.", "request_id": request_id}, status_code=400)
 
@@ -1530,6 +2034,9 @@ async def importar_arquivo(
                     "erros": erros,
                     "total_validado": len(canonical),
                     "persistence_status": persistence_status,
+                    "avisos_normalizacao": normalization_warnings,
+                    "erros_validacao": validation_errors + persistence_errors,
+                    "persistence_block_reason": kernel.center.read("persistence.block_reason"),
                     "trace_id": trace_id,
                 },
                 status_code=422,

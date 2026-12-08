@@ -1,5 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createSSRClient } from "@/app/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -11,7 +13,11 @@ const RELATED_RECORD_LIMIT = 1_000;
 
 type AnimalMetricRow = {
   id: string;
+  brinco: string | null;
+  lote: string | null;
+  piquete_atual: string | null;
   sexo: string | null;
+  data_nascimento: string | null;
   peso_atual: number | string | null;
   gmd: number | string | null;
   data_vacina: string | null;
@@ -25,12 +31,18 @@ type SanidadeViewRow = {
 };
 
 type TreatmentRow = {
+  animal_id: string | null;
   tipo: string | null;
   descricao: string | null;
   data_aplicacao: string | null;
+  imunogeno: string | null;
+  lote_imunogeno: string | null;
+  responsavel_tecnico: string | null;
+  proxima_dose: string | null;
 };
 
 type SanitaryEventRow = {
+  animal_id: string | null;
   tipo: string | null;
   descricao: string | null;
   data_evento: string | null;
@@ -61,6 +73,22 @@ type PaddockRow = {
   capacidade_ua: number | string | null;
   status: string | null;
   pastagem_id: string | null;
+};
+
+type WeatherCurrent = {
+  time: string | null;
+  temperature_2m: number | null;
+  relative_humidity_2m: number | null;
+  apparent_temperature: number | null;
+  precipitation: number | null;
+  wind_speed_10m: number | null;
+};
+
+type WeatherDay = {
+  date: string;
+  temperature_max: number | null;
+  temperature_min: number | null;
+  precipitation_mm: number | null;
 };
 
 function finiteNumber(value: unknown): number | null {
@@ -96,6 +124,22 @@ async function fetchWithTimeout(url: URL, init: RequestInit): Promise<Response> 
       ...init,
       cache: "no-store",
       signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+
+async function fetchCommercialWeather(url: URL): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), RUNTIME_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+      next: { revalidate: 900 },
     });
   } finally {
     clearTimeout(timeoutId);
@@ -182,7 +226,7 @@ function analysisUnavailable(reason: string) {
   );
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     // Mantém a política de identidade e o bloqueio RTV já usados pelo módulo.
     const authorization = await requireNonRtvOperationalAccess();
@@ -197,11 +241,22 @@ export async function GET() {
       );
     }
 
-    const supabase = await createSSRClient();
+    const planGate = await requireBenefitSSR("rebanho", request);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+    const authClient = await createSSRClient();
     const {
       data: { user },
       error: authError,
-    } = await supabase.auth.getUser();
+    } = await authClient.auth.getUser();
 
     if (authError || !user || user.id !== authorization.userId) {
       return NextResponse.json(
@@ -213,25 +268,44 @@ export async function GET() {
       );
     }
 
+    // A sessão é verificada pelo eixo Z antes de qualquer leitura administrativa.
+    // O Service Role permanece no servidor e cada consulta é limitada ao titular
+    // ou aos IDs de animais que acabaram de ser validados para este usuário.
+    // Isso permite ler tabelas com RLS ativo sem política SELECT, sem abrir policies
+    // para clientes e sem expor a credencial ao navegador.
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!supabaseUrl || !serviceRoleKey) {
+      console.error("[AI_REBANHO][DATA] service_role_config_missing");
+      return analysisUnavailable("supabase_read_credentials_missing");
+    }
+    const dataClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUrl: false,
+      },
+    });
+
     // Fonte operacional primária: mesma tabela/titular usados pela API /api/rebanho.
     const [animalsResult, sanidadeResult, pasturesResult, paddocksResult] =
       await Promise.all([
-        supabase
+        dataClient
           .from("animais")
-          .select("id,sexo,peso_atual,gmd,data_vacina")
+          .select("id,brinco,lote,piquete_atual,sexo,peso_atual,gmd,data_vacina,data_nascimento")
           .eq("user_id", user.id)
           .limit(ANIMAL_QUERY_LIMIT),
-        supabase
+        dataClient
           .from("vw_sanidade")
           .select("score,vacinas_total,ocorrencias_total,ultima_atualizacao")
           .eq("user_id", user.id)
           .maybeSingle(),
-        supabase
+        dataClient
           .from("pastagem")
           .select("id,nome,latitude,longitude,area,capacidade_suporte")
           .eq("user_id", user.id)
           .limit(100),
-        supabase
+        dataClient
           .from("piquetes")
           .select("id,nome,area_ha,capacidade_ua,status,pastagem_id")
           .eq("user_id", user.id)
@@ -257,23 +331,23 @@ export async function GET() {
       telemetryResult,
     ] = await Promise.all([
       hasAnimals
-        ? supabase
+        ? dataClient
             .from("animal_tratamentos")
-            .select("tipo,descricao,data_aplicacao")
+            .select("animal_id,tipo,descricao,data_aplicacao,imunogeno,lote_imunogeno,responsavel_tecnico,proxima_dose")
             .in("animal_id", animalIds)
             .order("data_aplicacao", { ascending: false })
             .limit(RELATED_RECORD_LIMIT)
         : Promise.resolve({ data: [], error: null }),
       hasAnimals
-        ? supabase
+        ? dataClient
             .from("eventos_sanitarios")
-            .select("tipo,descricao,data_evento")
+            .select("animal_id,tipo,descricao,data_evento")
             .in("animal_id", animalIds)
             .order("data_evento", { ascending: false })
             .limit(RELATED_RECORD_LIMIT)
         : Promise.resolve({ data: [], error: null }),
       hasAnimals
-        ? supabase
+        ? dataClient
             .from("animal_dados")
             .select("tipo,valor_numero,valor_data,unidade,leitura_em,qualidade_dado")
             .in("animal_id", animalIds)
@@ -297,6 +371,9 @@ export async function GET() {
     const femalesWithGenericVaccineDate = females.filter(
       (animal) => Boolean(animal.data_vacina)
     ).length;
+    const femalesWithBirthDate = females.filter(
+      (animal) => Boolean(animal.data_nascimento)
+    ).length;
     const animalsWithGenericVaccineDate = animals.filter(
       (animal) => Boolean(animal.data_vacina)
     ).length;
@@ -308,6 +385,99 @@ export async function GET() {
     const paddocks = (paddocksResult.data ?? []) as PaddockRow[];
 
     const vaccineTreatmentRecords = treatments.filter(includesVaccineLabel);
+    const vaccineRecordsWithImmunogen = vaccineTreatmentRecords.filter(
+      (record) => Boolean(record.imunogeno?.trim())
+    );
+    const femaleAnimalIds = new Set(females.map((animal) => animal.id));
+    const brucellosisVaccineRecords = vaccineTreatmentRecords
+      .filter((record) =>
+        femaleAnimalIds.has(record.animal_id ?? "") &&
+        /\b(?:b19|rb51)\b|brucelose/i.test(record.imunogeno ?? "")
+      )
+      .map((record) => ({
+        animal_id: record.animal_id,
+        imunogeno: record.imunogeno,
+        data_aplicacao: record.data_aplicacao,
+        lote_imunogeno: record.lote_imunogeno,
+        responsavel_tecnico: record.responsavel_tecnico,
+      }));
+    const animalsById = new Map(animals.map((animal) => [animal.id, animal]));
+    const paddocksByName = new Map(
+      paddocks
+        .filter((paddock) => Boolean(paddock.nome?.trim()))
+        .map((paddock) => [paddock.nome.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), paddock])
+    );
+    const animalReference = (animalId: string | null) => {
+      const animal = animalId ? animalsById.get(animalId) : undefined;
+      return animal
+        ? { animal_id: animal.id, brinco: animal.brinco, lote: animal.lote }
+        : { animal_id: animalId, brinco: null, lote: null };
+    };
+    const vaccinationRecords = vaccineTreatmentRecords.slice(0, 40).map((record) => ({
+      ...animalReference(record.animal_id),
+      tipo: record.tipo,
+      descricao: record.descricao,
+      data_aplicacao: record.data_aplicacao,
+      imunogeno: record.imunogeno,
+      lote_imunogeno: record.lote_imunogeno,
+      responsavel_tecnico: record.responsavel_tecnico,
+      proxima_dose: record.proxima_dose,
+    }));
+    const genericVaccinationDates = animals
+      .filter((animal) => Boolean(animal.data_vacina))
+      .slice(0, 20)
+      .map((animal) => ({
+        animal_id: animal.id,
+        brinco: animal.brinco,
+        lote: animal.lote,
+        data_vacina: animal.data_vacina,
+        data_nascimento: animal.data_nascimento,
+        imunogeno_identificado: vaccineRecordsWithImmunogen.some(
+          (record) => record.animal_id === animal.id
+        ),
+      }));
+    const treatmentDetails = treatments.slice(0, 40).map((record) => ({
+      ...animalReference(record.animal_id),
+      tipo: record.tipo,
+      descricao: record.descricao,
+      data_aplicacao: record.data_aplicacao,
+      imunogeno: record.imunogeno,
+      lote_imunogeno: record.lote_imunogeno,
+      responsavel_tecnico: record.responsavel_tecnico,
+      proxima_dose: record.proxima_dose,
+    }));
+    const sanitaryEventDetails = sanitaryEvents.slice(0, 20).map((record) => ({
+      ...animalReference(record.animal_id),
+      tipo: record.tipo,
+      descricao: record.descricao,
+      data_evento: record.data_evento,
+    }));
+    const managementAnimals = animals
+      .filter((animal) => Boolean(animal.piquete_atual?.trim()))
+      .slice(0, 30)
+      .map((animal) => {
+        const label = animal.piquete_atual?.trim() ?? "";
+        const normalized = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        const matchingPaddock = paddocksByName.get(normalized);
+        return {
+          animal_id: animal.id,
+          brinco: animal.brinco,
+          lote: animal.lote,
+          piquete_informado: label,
+          nome_correspondente_no_cadastro: matchingPaddock?.nome ?? null,
+          correspondencia_exata_por_nome: Boolean(matchingPaddock),
+          area_ha: matchingPaddock?.area_ha ?? null,
+          capacidade_ua: matchingPaddock?.capacidade_ua ?? null,
+        };
+      });
+    const animalsWithoutPaddockLabel = animals
+      .filter((animal) => !animal.piquete_atual?.trim())
+      .slice(0, 30)
+      .map((animal) => ({
+        animal_id: animal.id,
+        brinco: animal.brinco,
+        lote: animal.lote,
+      }));
     const temperatureSensorRecords = telemetry.filter(
       (record) =>
         (record.tipo ?? "").toLowerCase() === "temperatura" &&
@@ -364,12 +534,26 @@ export async function GET() {
     const preventiveContext = {
       generated_at: new Date().toISOString(),
       herd: {
+        female_animals_records: females.map((animal) => ({
+          animal_id: animal.id,
+          brinco: animal.brinco,
+          lote: animal.lote,
+          data_nascimento: animal.data_nascimento,
+        })),
+        brucellosis_vaccine_records: brucellosisVaccineRecords,
         total_animals: animals.length,
         female_animals: females.length,
         female_animals_with_generic_vaccine_date: femalesWithGenericVaccineDate,
         animals_with_generic_vaccine_date: animalsWithGenericVaccineDate,
-        birth_date_field_available: false,
-        vaccine_type_field_available: false,
+        female_animals_with_birth_date: femalesWithBirthDate,
+        female_animals_with_identified_vaccine_record: new Set(
+          vaccineRecordsWithImmunogen
+            .map((record) => record.animal_id)
+            .filter((animalId): animalId is string => Boolean(animalId) && females.some((animal) => animal.id === animalId))
+        ).size,
+        brucellosis_vaccine_records_count: brucellosisVaccineRecords.length,
+        birth_date_field_available: true,
+        vaccine_type_field_available: true,
         gmd_records_without_validated_unit: gmdRecords,
       },
       sanitary_history: {
@@ -377,6 +561,9 @@ export async function GET() {
         treatment_records: treatmentSourceAvailable ? treatments.length : null,
         vaccine_treatment_records: treatmentSourceAvailable
           ? vaccineTreatmentRecords.length
+          : null,
+        vaccine_records_with_immunogen: treatmentSourceAvailable
+          ? vaccineRecordsWithImmunogen.length
           : null,
         last_treatment_date: treatmentSourceAvailable
           ? treatments[0]?.data_aplicacao ?? null
@@ -430,13 +617,78 @@ export async function GET() {
       climate: {
         provider_configured: false,
         data_available: false,
-        reason: pasturesWithCoordinates.length
+        reason: (pasturesWithCoordinates.length
           ? "weather_provider_not_configured"
-          : "pasture_coordinates_missing",
-        source_name: null,
-        source_url: null,
+          : "pasture_coordinates_missing") as string | null,
+        source_name: null as string | null,
+        source_url: null as string | null,
+        current_weather: null as WeatherCurrent | null,
+        daily_forecast: [] as WeatherDay[],
+        location_name: null as string | null,
       },
     };
+
+    // Open-Meteo: somente endpoint comercial e somente com credencial de servidor.
+    // Uma única coordenada-base evita multiplicar chamadas por cada piquete.
+    const weatherApiKey = process.env.OPEN_METEO_API_KEY?.trim();
+    const weatherLocation = pasturesWithCoordinates[0] ?? null;
+    if (weatherLocation && weatherApiKey) {
+      preventiveContext.climate.provider_configured = true;
+      preventiveContext.climate.source_name = "Open-Meteo — API comercial";
+      preventiveContext.climate.source_url = "https://open-meteo.com/";
+      preventiveContext.climate.location_name = weatherLocation.nome;
+      preventiveContext.climate.reason = "weather_provider_pending_response";
+      try {
+        const weatherUrl = new URL("https://customer-api.open-meteo.com/v1/forecast");
+        weatherUrl.searchParams.set("latitude", String(weatherLocation.latitude));
+        weatherUrl.searchParams.set("longitude", String(weatherLocation.longitude));
+        weatherUrl.searchParams.set("current", "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m");
+        weatherUrl.searchParams.set("daily", "temperature_2m_max,temperature_2m_min,precipitation_sum");
+        weatherUrl.searchParams.set("forecast_days", "3");
+        weatherUrl.searchParams.set("timezone", "auto");
+        weatherUrl.searchParams.set("apikey", weatherApiKey);
+
+        const weatherResponse = await fetchCommercialWeather(weatherUrl);
+        const weatherPayload = await weatherResponse.json().catch(() => null);
+        const current = weatherPayload?.current;
+        const daily = weatherPayload?.daily;
+        const hasCurrent = weatherResponse.ok &&
+          current &&
+          Number.isFinite(Number(current.temperature_2m)) &&
+          Number.isFinite(Number(current.relative_humidity_2m));
+
+        if (hasCurrent) {
+          preventiveContext.climate.data_available = true;
+          preventiveContext.climate.reason = null;
+          preventiveContext.climate.current_weather = {
+            time: typeof current.time === "string" ? current.time : null,
+            temperature_2m: finiteNumber(current.temperature_2m),
+            relative_humidity_2m: finiteNumber(current.relative_humidity_2m),
+            apparent_temperature: finiteNumber(current.apparent_temperature),
+            precipitation: finiteNumber(current.precipitation),
+            wind_speed_10m: finiteNumber(current.wind_speed_10m),
+          };
+          const dates = Array.isArray(daily?.time) ? daily.time : [];
+          preventiveContext.climate.daily_forecast = dates.slice(0, 3).map((date: string, index: number) => ({
+            date,
+            temperature_max: finiteNumber(daily?.temperature_2m_max?.[index]),
+            temperature_min: finiteNumber(daily?.temperature_2m_min?.[index]),
+            precipitation_mm: finiteNumber(daily?.precipitation_sum?.[index]),
+          }));
+        } else {
+          preventiveContext.climate.reason = weatherResponse.ok
+            ? "weather_payload_incomplete"
+            : "weather_provider_http_error";
+          console.error("[AI_REBANHO][CLIMATE] Resposta meteorológica indisponível:", weatherResponse.status);
+        }
+      } catch (error) {
+        preventiveContext.climate.reason =
+          error instanceof Error && error.name === "AbortError"
+            ? "weather_provider_timeout"
+            : "weather_provider_unreachable";
+        console.error("[AI_REBANHO][CLIMATE]", preventiveContext.climate.reason);
+      }
+    }
 
     // Peso usa somente medições atuais positivas. As outras métricas permanecem
     // ausentes quando não há fonte e unidade válidas.
@@ -545,7 +797,56 @@ export async function GET() {
         runtime_status: "ONLINE",
         analysis_status: diagnostic.diagnostico_completo ? "COMPLETE" : "PARTIAL",
         diagnostico: diagnostic,
-        nura_preventiva: diagnostic.nura_preventiva ?? null,
+        nura_preventiva: diagnostic.nura_preventiva
+          ? {
+              ...diagnostic.nura_preventiva,
+              records: {
+                ...(diagnostic.nura_preventiva.records ?? {}),
+                animals: animals.slice(0, 100).map((animal) => ({
+                  animal_id: animal.id,
+                  brinco: animal.brinco,
+                  lote: animal.lote,
+                  sexo: animal.sexo,
+                  data_nascimento: animal.data_nascimento,
+                })),
+                vaccinations: vaccinationRecords,
+                generic_vaccination_dates: genericVaccinationDates,
+                treatments: treatmentDetails,
+                sanitary_events: sanitaryEventDetails,
+                management: {
+                  animals_with_paddock_label: managementAnimals,
+                  animals_without_paddock_label: animalsWithoutPaddockLabel,
+                  animals_with_paddock_label_total: animals.filter((animal) => Boolean(animal.piquete_atual?.trim())).length,
+                  animals_without_paddock_label_total: animals.filter((animal) => !animal.piquete_atual?.trim()).length,
+                  animals_with_exact_paddock_name_match: managementAnimals.filter((item) => item.correspondencia_exata_por_nome).length,
+                  animals_without_exact_paddock_name_match: managementAnimals.filter((item) => !item.correspondencia_exata_por_nome).length,
+                  paddocks: paddocks.slice(0, 30).map((paddock) => ({
+                    id: paddock.id,
+                    nome: paddock.nome,
+                    area_ha: paddock.area_ha,
+                    capacidade_ua: paddock.capacidade_ua,
+                    status: paddock.status,
+                  })),
+                  relationship_note: "A correspondência por nome é apenas uma conferência textual; não substitui vínculo relacional animal-piquete validado.",
+                },
+                climate: {
+                  provider_configured: preventiveContext.climate.provider_configured,
+                  data_available: preventiveContext.climate.data_available,
+                  source_name: preventiveContext.climate.source_name,
+                  source_url: preventiveContext.climate.source_url,
+                  reason: preventiveContext.climate.reason,
+                  location_name: preventiveContext.climate.location_name,
+                  current_weather: preventiveContext.climate.current_weather,
+                  daily_forecast: preventiveContext.climate.daily_forecast,
+                  locations: pasturesWithCoordinates.slice(0, 20).map((pasture) => ({
+                    nome: pasture.nome,
+                    latitude: pasture.latitude,
+                    longitude: pasture.longitude,
+                  })),
+                },
+              },
+            }
+          : null,
         advisory: Array.isArray(engineResponse.advisory)
           ? engineResponse.advisory
           : Array.isArray(diagnostic.advisory)
@@ -559,6 +860,7 @@ export async function GET() {
           animais: animals.length,
           com_peso_atual: currentWeights.length,
           peso_medio_atual_kg: payload.peso,
+          gmd_records_without_validated_unit: gmdRecords,
         },
         contexto_evidencias: diagnostic.contexto_evidencias ?? null,
       },

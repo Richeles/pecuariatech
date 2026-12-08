@@ -76,33 +76,44 @@ class TypeInferenceMotor:
     def _inferir(cls, dados_brutos, formato: str) -> str:
         cabecalhos = cls._cabecalhos(dados_brutos, formato)
 
-        pastagem_piquete = {"piquete", "nomepiquete", "identificacaopiquete"}
-        pastagem_area = {"areaha", "areahectares", "area"}
-        pastagem_complemento = {"lotacaoua", "lotacao", "forragem", "capacidadeua"}
+        pastagem_parent_name = {"nome", "nomepastagem", "nomedapastagem", "nomedopasto", "pastagem", "pasto"}
+        pastagem_area = {"area", "areaha", "areahectares", "hectares"}
+        pastagem_forage = {
+            "tipoforragem", "forragem", "especieforrageira",
+            "capacidadeua", "capacidadesuporte", "nutrienteindicado",
+            "tipomanejo", "irrigacao", "tipopasto", "tipopastagem",
+        }
+        pastagem_paddock = {"piquete", "nomepiquete", "identificacaopiquete"}
+        pastagem_link = {"pastagemid", "pastagemnome", "nomepastagem", "nomedapastagem", "pastagem", "pasto"}
+        pastagem_paddock_meta = {
+            "numero", "numeropiquete", "lotacaoua", "lotacao",
+            "capacidadeua", "capacidadesuporte", "tipopasto",
+            "forragem", "tipoforragem",
+        }
 
         rebanho_brinco = {"brinco", "tag", "identificacao", "identificador"}
         rebanho_peso_entrada = {"pesoentrada", "pesoentradakg", "pesoinicial", "pesoinicialkg"}
-        rebanho_atributos = {"lote", "sexo", "raca", "racabovina"}
+        rebanho_atributos = {"lote", "sexo", "raca", "racabovina", "datanascimento"}
 
         engorda_lote = {"lote", "identificacaolote"}
         engorda_peso_inicial = {"pesoinicial", "pesoinicialkg", "pesoentrada", "pesoentradakg"}
-        engorda_peso_atual = {"pesoatual", "pesoatualkg"}
-        engorda_gmd = {"gmd", "ganhomediario"}
+        engorda_peso_atual = {"pesoatual", "pesoatualkg", "pesofinal", "pesofinalkg"}
+        engorda_gmd = {"gmd", "ganhomediario", "ganhomediariodiario"}
 
         financeiro_data = {
             "data", "datalancamento", "datamovimento", "date", "dt",
-            "datacontabil", "datapagamento",
+            "datacontabil", "datapagamento", "datacompetencia",
         }
         financeiro_valor = {
             "valor", "valortotal", "valorr", "valorrs", "valorbrl",
-            "valorreais", "valorbruto", "valorliquido",
-            "total", "amount", "montante", "debito", "debitos", "valordebito",
+            "valorreais", "valorbruto", "valorliquido", "total",
+            "amount", "montante", "debito", "debitos", "valordebito",
             "credito", "creditos", "valorcredito", "entrada", "entradas",
             "saida", "saidas", "debit", "credit",
         }
         financeiro_historico = {
             "descricao", "historico", "lancamento", "description", "memo",
-            "estabelecimento", "fornecedor", "favorecido",
+            "estabelecimento", "fornecedor", "favorecido", "documento",
         }
         financeiro_tipo = {
             "tipo", "natureza", "movimento", "tipomovimento", "operacao",
@@ -110,10 +121,24 @@ class TypeInferenceMotor:
         }
 
         for colunas in cabecalhos:
-            tem_piquete = bool(pastagem_piquete & colunas)
+            # Pastagem-pai e piquete-filho usam contratos distintos.
+            # Ambos são identificados como Pastagem; o normalizador decide
+            # o tipo de registro e a persistência valida o vínculo.
+            tem_nome_pastagem = bool(pastagem_parent_name & colunas)
             tem_area = bool(pastagem_area & colunas)
-            tem_pastagem_complementar = bool(pastagem_complemento & colunas)
-            if tem_piquete and tem_area and tem_pastagem_complementar:
+            tem_forragem = bool(pastagem_forage & colunas)
+            tem_piquete = bool(pastagem_paddock & colunas)
+            tem_link_pastagem = bool(pastagem_link & colunas)
+            tem_meta_piquete = bool(pastagem_paddock_meta & colunas)
+
+            if tem_nome_pastagem and tem_area and tem_forragem:
+                return "pastagem"
+            nome_generico = "nome" in colunas
+            numero_piquete = bool({"numero", "numeropiquete", "numpiquete"} & colunas)
+            vinculo_explicito = bool({"pastagemid", "pastagemnome", "nomedapastagem", "nomedopasto"} & colunas)
+            if tem_piquete and tem_area and (tem_link_pastagem or tem_meta_piquete):
+                return "pastagem"
+            if nome_generico and numero_piquete and tem_area and vinculo_explicito:
                 return "pastagem"
 
             tem_brinco = bool(rebanho_brinco & colunas)
@@ -140,7 +165,6 @@ class TypeInferenceMotor:
         if formato in ("pdf", "text") and cls._inferir_financeiro_por_texto(dados_brutos):
             return "financeiro"
 
-        # Não transformar formato desconhecido em Financeiro por padrão.
         return "unknown"
 
     def execute(self, center):

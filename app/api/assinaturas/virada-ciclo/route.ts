@@ -5,8 +5,13 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isCronRequestAuthorized } from "@/app/api/_lib/isCronRequestAuthorized";
 
-export async function POST() {
+async function executarViradaCiclo(request: Request) {
+  if (!isCronRequestAuthorized(request)) {
+    return NextResponse.json({ erro: "Não autorizado." }, { status: 401 });
+  }
+
   try {
     // ================================
     // CLIENTE SUPABASE (SERVER ONLY)
@@ -107,4 +112,14 @@ export async function POST() {
       { status: 500 }
     );
   }
+}
+
+
+// Vercel Cron envia GET; POST é mantido para compatibilidade com chamadas existentes.
+export async function GET(request: Request) {
+  return executarViradaCiclo(request);
+}
+
+export async function POST(request: Request) {
+  return executarViradaCiclo(request);
 }
