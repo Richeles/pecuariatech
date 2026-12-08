@@ -98,7 +98,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   const [mensagem, setMensagem] = useState<string>("");
   const [showForm, setShowForm] = useState(false);
   const [modoOrigem, setModoOrigem] = useState<"excel" | "pdf" | "csv" | "documento" | null>(null);
-  const [destinoManual, setDestinoManual] = useState<"auto" | "financeiro" | "rebanho">("auto");
+  const [destinoManual, setDestinoManual] = useState<"auto" | "financeiro" | "rebanho" | "pastagem" | "engorda">("auto");
   const tipoEfetivo = tipo === "auto" ? destinoManual : tipo;
 
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -189,20 +189,24 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   const isFormatoPermitido = (nome: string) => {
     const ext = nome.split('.').pop()?.toLowerCase();
 
-    // TXT/MD são rascunhos financeiros. Rebanho aceita apenas DOCX tabular,
-    // sem transformar texto livre em cadastros de animais.
-    if (tipoEfetivo === "rebanho" && ext === "docx") return true;
+    // Somente formatos efetivamente lidos pelos motores e normalizadores:
+    // DOCX tabular pode alimentar os quatro módulos; TXT/MD permanecem
+    // restritos a rascunhos financeiros, sem converter texto livre em cadastros.
+    if (ext === "docx") {
+      if (tipoEfetivo === "financeiro" || tipoEfetivo === "rebanho") return true;
+      return plano !== "starter";
+    }
     if (
       (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") &&
-      ["docx", "txt", "md"].includes(ext || "")
+      ["txt", "md"].includes(ext || "")
     ) {
       return true;
     }
 
     if (plano === "starter") {
-      return ext === "xlsx" || ext === "xls" || ext === "csv";
+      return ["xlsx", "xls", "csv"].includes(ext || "");
     }
-    return ext === "xlsx" || ext === "xls" || ext === "pdf" || ext === "csv";
+    return ["xlsx", "xls", "pdf", "csv"].includes(ext || "");
   };
 
   // ============================================================
@@ -778,7 +782,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
               <select
                 value={destinoManual}
                 onChange={(event) => {
-                  setDestinoManual(event.target.value as "auto" | "financeiro" | "rebanho");
+                  setDestinoManual(event.target.value as "auto" | "financeiro" | "rebanho" | "pastagem" | "engorda");
                   setArquivo(null);
                   setMensagem("");
                   setUploadError(null);
@@ -790,9 +794,11 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                 <option value="auto">Detectar automaticamente pelo cabeçalho</option>
                 <option value="financeiro">Financeiro</option>
                 <option value="rebanho">Rebanho</option>
+                <option value="pastagem">Pastagem</option>
+                <option value="engorda">Engorda</option>
               </select>
               <span className="mt-2 block text-xs text-[#A7F3D0]/50">
-                Se a estrutura não identificar o módulo com segurança, escolha Financeiro ou Rebanho manualmente.
+                Se a estrutura não identificar o módulo com segurança, escolha Financeiro, Rebanho, Pastagem ou Engorda manualmente.
               </span>
             </label>
           )}
@@ -904,7 +910,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                     ? ".pdf"
                     : modoOrigem === "csv"
                     ? ".csv"
-                    : tipoEfetivo === "rebanho" ? ".docx" : ".docx,.txt,.md"
+                    : tipoEfetivo === "rebanho" ? ".docx" : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx,.txt,.md" : plano === "starter" ? "" : ".docx"
                 }
                 className="hidden"
                 id="upload-arquivo"
@@ -930,7 +936,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                   {arquivo ? arquivo.name : `Selecione o arquivo ${modoOrigem.toUpperCase()}`}
                 </p>
                 <p className="text-xs text-[#A7F3D0]/40 mt-1">
-                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : tipoEfetivo === "rebanho" ? ".docx" : ".docx, .txt, .md"}
+                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : tipoEfetivo === "rebanho" ? ".docx" : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx, .txt, .md" : plano === "starter" ? "indisponível neste plano" : ".docx"}
                 </p>
               </label>
             </div>
