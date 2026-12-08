@@ -53,6 +53,9 @@ type NuraPreventiva = {
       data_available?: boolean;
       source_name?: string | null;
       source_url?: string | null;
+      license_url?: string | null;
+      attribution_text?: string | null;
+      forecast_model?: string | null;
       reason?: string | null;
       location_name?: string | null;
       current_weather?: { time: string | null; temperature_2m: number | null; relative_humidity_2m: number | null; apparent_temperature: number | null; precipitation: number | null; wind_speed_10m: number | null } | null;
@@ -793,11 +796,11 @@ export default function CentroCognitivoRebanho({
                     <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Origem meteorológica</div>
                     <span className="rounded-full bg-[#3C3520] px-2 py-1 text-[9px] font-bold text-[#F0C978]">{records?.climate?.data_available ? "Dados recebidos" : "Pendente"}</span>
                   </div>
-                  <div className="mt-2 text-sm font-bold text-[#F0F7F2]">{records?.climate?.source_name || "Provedor meteorológico não configurado"}</div>
+                  <div className="mt-2 text-sm font-bold text-[#F0F7F2]">{records?.climate?.source_name || (records?.climate?.reason === "weather_contact_identity_not_configured" ? "MET Norway — identificação pública pendente" : "Provedor meteorológico não configurado")}</div>
                   <p className="mt-1 text-xs leading-relaxed text-[#C4D8CB]">
                     {records?.climate?.data_available
-                      ? "A NURA recebeu dados da fonte indicada. A leitura e a recomendação devem apresentar horário e localização de referência."
-                      : "O painel não recebeu temperatura ou previsão local. O endpoint climático geral não substitui as condições meteorológicas da propriedade."}
+                      ? "Previsão meteorológica obtida para as coordenadas da propriedade. O horário e o modelo de previsão acompanham a fonte."
+                      : "O painel ainda não recebeu uma previsão local validada. Confira as coordenadas da pastagem e a identificação pública exigida pelo provedor; não usamos um clima genérico como substituto."}
                   </p>
                 </div>
                 {records?.climate?.locations?.length ? (
@@ -816,7 +819,7 @@ export default function CentroCognitivoRebanho({
                 {records?.climate?.current_weather && (
                   <div className="rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Condição meteorológica atual</div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Previsão mais próxima da propriedade</div>
                       <span className="text-[9px] text-[#A9C5B5]">{records.climate.current_weather.time || "Horário não informado"}</span>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -826,7 +829,7 @@ export default function CentroCognitivoRebanho({
                       <div><div className="text-[9px] text-[#A9C5B5]">Precipitação</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.precipitation == null ? "—" : `${records.climate.current_weather.precipitation} mm`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Vento</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.wind_speed_10m == null ? "—" : `${records.climate.current_weather.wind_speed_10m} km/h`}</div></div>
                     </div>
-                    <p className="mt-3 text-[9px] text-[#A9C5B5]">Condições da coordenada-base cadastrada; não representam medição direta em cada piquete ou animal.</p>
+                    <p className="mt-3 text-[9px] text-[#A9C5B5]">Previsão do modelo para a coordenada-base cadastrada; não é uma medição direta em cada piquete ou animal.</p>
                   </div>
                 )}
                 {records?.climate?.daily_forecast?.length ? (
@@ -844,9 +847,19 @@ export default function CentroCognitivoRebanho({
                   </div>
                 ) : null}
                 {records?.climate?.source_url && (
-                  <a href={records.climate.source_url} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-[#5BD7B2] underline">
-                    Dados meteorológicos por Open-Meteo · licença CC BY 4.0 →
-                  </a>
+                  <div className="space-y-1">
+                    <a href={records.climate.source_url} target="_blank" rel="noopener noreferrer" className="block text-[11px] font-bold text-[#5BD7B2] underline">
+                      {records.climate.attribution_text || "Dados meteorológicos por MET Norway"} →
+                    </a>
+                    {records.climate.license_url && (
+                      <a href={records.climate.license_url} target="_blank" rel="noopener noreferrer" className="block text-[10px] text-[#A9C5B5] underline">
+                        Licença Creative Commons CC BY 4.0
+                      </a>
+                    )}
+                    {records.climate.forecast_model && (
+                      <p className="text-[9px] text-[#A9C5B5]">Modelo: {records.climate.forecast_model}</p>
+                    )}
+                  </div>
                 )}
                 <Link href="/pt/dashboard/pastagem" className="inline-flex rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF] hover:bg-[#24563D]">
                   Configurar localização em Pastagem →
