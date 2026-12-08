@@ -229,7 +229,7 @@ class MotorPiFileReaderTests(unittest.TestCase):
         fixtures = [
             (
                 "rebanho",
-                ["Brinco", "Lote", "Sexo", "Peso Entrada (kg)", "Data Nascimento"],
+                ["Brinco", "Lote", "Sexo", "Peso Entrada", "Data Nascimento"],
                 ["PDF-R-001", "Lote PDF", "F", "265", "10/02/2024"],
                 UniversalImporter.normalizar_rebanho,
             ),
