@@ -590,20 +590,74 @@ export default function CentroCognitivoRebanho({
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Aplicações registradas em tratamentos</div>
                     {records.vaccinations.map((record, index) => (
-                      <IndividualRecord key={`vaccine-${record.animal_id ?? "na"}-${record.data_aplicacao ?? index}-${index}`} title={record.tipo || record.descricao || "Vacinação registrada"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
+                      <IndividualRecord key={`vaccine-${record.animal_id ?? "na"}-${record.data_aplicacao ?? index}-${index}`} title={record.imunogeno || record.tipo || record.descricao || "Vacinação registrada"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={[
+                          record.descricao,
+                          record.lote_imunogeno ? "Lote do imunógeno: " + record.lote_imunogeno : null,
+                          record.responsavel_tecnico ? "Responsável: " + record.responsavel_tecnico : null,
+                          record.proxima_dose ? "Próxima dose: " + (civilDate(record.proxima_dose) ?? record.proxima_dose) : null,
+                        ].filter(Boolean).join(" · ")} />
                     ))}
                   </div>
                 ) : (
                   <EmptyTopic text="Nenhuma aplicação identificada nos registros de tratamentos consultados. Isso não comprova ausência de vacinação." />
                 )}
-                {records?.generic_vaccination_dates?.length ? (
+                {records?.generic_vaccination_dates?.some((record) => !record.imunogeno_identificado) ? (
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Datas genéricas cadastradas</div>
-                    {records.generic_vaccination_dates.map((record, index) => (
+                    {records.generic_vaccination_dates.filter((record) => !record.imunogeno_identificado).map((record, index) => (
                       <IndividualRecord key={`generic-vaccine-${record.animal_id}-${index}`} title="Data de vacina sem imunógeno identificado" identifier={record.brinco} lot={record.lote} date={record.data_vacina} description="O cadastro possui uma data, mas ainda não identifica a vacina ou o protocolo aplicado." />
                     ))}
                   </div>
                 ) : null}
+                {records?.animals?.length ? (
+                  <form onSubmit={handleRegisterVaccination} className="space-y-3 rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Registrar aplicação</div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[#C4D8CB]">Grave a aplicação no histórico do animal. O registro não substitui a validação do protocolo pelo médico-veterinário responsável.</p>
+                    </div>
+                    <label className="block">
+                      <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Animal</span>
+                      <select required value={vaccinationForm.animal_id} onChange={(event) => setVaccinationForm((current) => ({ ...current, animal_id: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                        <option value="">Selecione o animal</option>
+                        {records.animals.map((animal) => (
+                          <option key={animal.animal_id} value={animal.animal_id}>
+                            {animal.brinco || animal.animal_id.slice(0, 8)}{animal.lote ? " · Lote " + animal.lote : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Vacina / imunógeno</span>
+                        <input required maxLength={180} value={vaccinationForm.imunogeno} onChange={(event) => setVaccinationForm((current) => ({ ...current, imunogeno: event.target.value }))} placeholder="Identificação do imunógeno" className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Data da aplicação</span>
+                        <input type="date" required max={new Date().toISOString().slice(0, 10)} value={vaccinationForm.data_aplicacao} onChange={(event) => setVaccinationForm((current) => ({ ...current, data_aplicacao: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Lote do imunógeno</span>
+                        <input maxLength={120} value={vaccinationForm.lote_imunogeno} onChange={(event) => setVaccinationForm((current) => ({ ...current, lote_imunogeno: event.target.value }))} placeholder="Lote (opcional)" className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Responsável técnico</span>
+                        <input maxLength={180} value={vaccinationForm.responsavel_tecnico} onChange={(event) => setVaccinationForm((current) => ({ ...current, responsavel_tecnico: event.target.value }))} placeholder="Profissional responsável" className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                      </label>
+                      <label className="block sm:col-span-2">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Próxima dose (quando indicada)</span>
+                        <input type="date" min={vaccinationForm.data_aplicacao || undefined} value={vaccinationForm.proxima_dose} onChange={(event) => setVaccinationForm((current) => ({ ...current, proxima_dose: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                      </label>
+                    </div>
+                    {vaccinationFeedback && (
+                      <p role="status" className={vaccinationFeedback.type === "success" ? "text-[11px] text-[#8DE0BF]" : "text-[11px] text-[#F2B9A9]"}>{vaccinationFeedback.message}</p>
+                    )}
+                    <button type="submit" disabled={vaccinationSubmitting} className="rounded-lg bg-[#DFF3E5] px-4 py-2 text-xs font-black text-[#17613A] disabled:opacity-60">
+                      {vaccinationSubmitting ? "Registrando..." : "Salvar vacinação"}
+                    </button>
+                  </form>
+                ) : (
+                  <EmptyTopic text="Cadastre ou importe os animais do rebanho antes de registrar uma aplicação." />
+                )}
                 <Link href="/pt/dashboard/rebanho#cadastro-animal" className="inline-flex rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF] hover:bg-[#24563D]">
                   Atualizar cadastro do rebanho →
                 </Link>
