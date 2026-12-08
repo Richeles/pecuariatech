@@ -993,6 +993,43 @@ export default function CentroCognitivoRebanho({
                 ) : (
                   <EmptyTopic text="Não há dados pendentes informados pelo motor." />
                 )}
+                {records?.animals?.some((animal) => !animal.data_nascimento) ? (
+                  <div className="mt-4 space-y-3 rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#F0C978]">Completar nascimento individual</div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[#E4D7B5]">A data de nascimento permite acompanhar janelas etárias. Sem esse dado, a NURA não classifica uma fêmea como atrasada.</p>
+                    </div>
+                    {records.animals.filter((animal) => !animal.data_nascimento).map((animal) => (
+                      <div key={animal.animal_id} className="rounded-lg border border-[#79663A] bg-[#4A3E25] p-3">
+                        <div className="text-xs font-bold text-[#FFF4D8]">
+                          Brinco {animal.brinco || animal.animal_id.slice(0, 8)}{animal.lote ? " · Lote " + animal.lote : ""}
+                        </div>
+                        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                          <input
+                            type="date"
+                            max={new Date().toISOString().slice(0, 10)}
+                            value={birthDateDrafts[animal.animal_id] ?? ""}
+                            onChange={(event) => setBirthDateDrafts((current) => ({ ...current, [animal.animal_id]: event.target.value }))}
+                            className="min-w-0 flex-1 rounded-lg border border-[#8A7543] bg-[#312A1A] px-3 py-2 text-xs text-white"
+                          />
+                          <button
+                            type="button"
+                            disabled={birthDateSaving === animal.animal_id || !birthDateDrafts[animal.animal_id]}
+                            onClick={() => handleUpdateBirthDate(animal.animal_id)}
+                            className="rounded-lg bg-[#FFF0D5] px-3 py-2 text-[10px] font-black text-[#80520F] disabled:opacity-50"
+                          >
+                            {birthDateSaving === animal.animal_id ? "Salvando..." : "Salvar nascimento"}
+                          </button>
+                        </div>
+                        {birthDateFeedback[animal.animal_id] && (
+                          <p role="status" className={"mt-2 text-[10px] " + (birthDateFeedback[animal.animal_id].type === "success" ? "text-[#C5E8C9]" : "text-[#F2B9A9]")}>
+                            {birthDateFeedback[animal.animal_id].message}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             ) : selectedAlerts.length > 0 ? (
               <div className="divide-y divide-[#31523F]">
