@@ -1148,6 +1148,11 @@ class UniversalImporter:
                 return None
 
             nome_piquete = pick("piquete", "nomepiquete", "identificacaopiquete")
+            if nome_piquete is None and (
+                pastagem_id is not None
+                or pastagem_nome is not None
+            ):
+                nome_piquete = pick("nome")
             pastagem_id = pick("pastagemid", "idpastagem")
             pastagem_nome = pick(
                 "pastagemnome", "nomepastagem", "pastagem", "pasto", "propriedade"
