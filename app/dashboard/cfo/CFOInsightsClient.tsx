@@ -158,7 +158,7 @@ export default function CFOInsightsClient() {
   const margem = financeiroDisponivel
     ? numericOrNull(cfoIntelligence.kpis.margem_operacional_pct)
     : null;
-  // EBITDA não faz parte da vw_financeiro_resumo consumida pelo CFO atual.
+  // Preserva o EBITDA do DTO oficial do Motor π quando a fonte financeira confirma dados.
   const ebitda: number | null = financeiroDisponivel ? numericOrNull(data?.ebitda) : null;
 
   const quantidadeAnimais = numericOrNull(data?.quantidade) ?? 0;
