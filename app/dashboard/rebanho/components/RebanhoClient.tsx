@@ -26,6 +26,15 @@ type PreventiveAlert = {
 
 type NuraPreventiva = {
   version?: string;
+  records?: {
+    vaccinations?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null }>;
+    generic_vaccination_dates?: Array<{ animal_id: string; brinco: string | null; lote: string | null; data_vacina: string; imunogeno_identificado: false }>;
+    treatments?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null }>;
+    sanitary_events?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_evento: string | null }>;
+    management?: { animals_with_paddock_label?: Array<{ animal_id: string; brinco: string | null; lote: string | null; piquete_informado: string; nome_correspondente_no_cadastro: string | null; correspondencia_exata_por_nome: boolean; area_ha: number | string | null; capacidade_ua: number | string | null }>; animals_with_exact_paddock_name_match?: number; animals_without_exact_paddock_name_match?: number; paddocks?: Array<{ id: string; nome: string; area_ha: number | string | null; capacidade_ua: number | string | null; status: string | null }>; relationship_note?: string };
+    climate?: { provider_configured?: boolean; data_available?: boolean; source_name?: string | null; source_url?: string | null; locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }> };
+  };
+  version?: string;
   status?: "READY" | "PARTIAL" | "UNAVAILABLE";
   generated_at?: string | null;
   alerts?: PreventiveAlert[];
@@ -86,6 +95,16 @@ type ApiRow = {
   movimentacao_data_saida: string | null;
 };
 
+type EngordaApiRow = {
+  id: string;
+  lote: string | null;
+  peso_inicial: number | string | null;
+  peso_final: number | string | null;
+  data_inicio: string | null;
+  data_fim: string | null;
+  duracao_dias: number | null;
+};
+
 type AnimalUI = {
   animal_id: string;
   brinco: string;
@@ -108,6 +127,8 @@ export default function RebanhoClient() {
   const [q, setQ] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [runtimeAI, setRuntimeAI] = useState<RuntimeAI | null>(null);
+  const [engordaRows, setEngordaRows] = useState<EngordaApiRow[]>([]);
+  const [engordaStatus, setEngordaStatus] = useState<"loading" | "available" | "not_included" | "error">("loading");
   const [localRefreshKey, setLocalRefreshKey] = useState(0);
 
   // Atualiza localmente sempre que um upload for concluído (dashboardRefreshKey muda)
@@ -158,6 +179,48 @@ export default function RebanhoClient() {
     load();
     return () => { ativo = false; };
   }, [dashboardRefreshKey, localRefreshKey]); // ← recarrega quando há novo upload
+
+  // Consulta somente leitura pela API oficial da Engorda. O endpoint mantém
+  // autenticação, bloqueio RTV e Plan Gate engorda_base; a NURA não contorna benefícios.
+  useEffect(() => {
+    let ativo = true;
+    async function loadEngorda() {
+      setEngordaStatus("loading");
+      try {
+        const response = await fetch("/api/engorda", {
+          cache: "no-store",
+          credentials: "include",
+        });
+        if (!ativo) return;
+        if (response.status === 401 || response.status === 403) {
+          setEngordaRows([]);
+          setEngordaStatus("not_included");
+          return;
+        }
+        if (!response.ok) {
+          setEngordaRows([]);
+          setEngordaStatus("error");
+          return;
+        }
+        const payload = await response.json().catch(() => null);
+        if (!ativo) return;
+        if (payload?.ok && Array.isArray(payload.rows)) {
+          setEngordaRows(payload.rows as EngordaApiRow[]);
+          setEngordaStatus("available");
+        } else {
+          setEngordaRows([]);
+          setEngordaStatus("error");
+        }
+      } catch {
+        if (ativo) {
+          setEngordaRows([]);
+          setEngordaStatus("error");
+        }
+      }
+    }
+    loadEngorda();
+    return () => { ativo = false; };
+  }, [dashboardRefreshKey, localRefreshKey]);
 
   const animals = useMemo<AnimalUI[]>(() => {
     if (!rows?.length) return [];
@@ -334,12 +397,15 @@ export default function RebanhoClient() {
           runtimeStatus={runtimeAI?.runtime_status}
           nuraPreventiva={runtimeAI?.nura_preventiva}
           gmdRecordsWithoutValidatedUnit={runtimeAI?.resumo_operacional?.gmd_records_without_validated_unit ?? null}
+          engordaRows={engordaRows}
+          engordaStatus={engordaStatus}
         />
 
         {/* CADASTRO ANIMAL */}
-        <CadastroAnimal key={localRefreshKey} />
+        <div id="cadastro-animal"><CadastroAnimal key={localRefreshKey} /></div>
 
         {/* SANIDADE */}
+        <div id="sanidade-animal">
         <RebanhoSanidadePainel
           key={localRefreshKey}
           total={resumo.total}
@@ -349,6 +415,7 @@ export default function RebanhoClient() {
           femeas={resumo.femeas}
           racasTop={resumo.racasTop}
         />
+        </div>
 
         {/* VISÃO EXECUTIVA */}
         <div className="grid gap-6 lg:grid-cols-3">
