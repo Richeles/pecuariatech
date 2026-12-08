@@ -13,6 +13,7 @@ from openpyxl import Workbook
 from reportlab.pdfgen import canvas
 
 from main import UniversalImporter
+from core.omega.motors.type_inference import TypeInferenceMotor
 
 
 class MotorPiFileReaderTests(unittest.TestCase):
@@ -34,6 +35,66 @@ class MotorPiFileReaderTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["Descrição"], "Venda")
         self.assertEqual(rows[0]["Valor"], 1250.75)
+
+    def test_xlsx_multiple_tabs_are_independently_classified(self):
+        buffer = io.BytesIO()
+        workbook = Workbook()
+
+        pasture = workbook.active
+        pasture.title = "Pastagens"
+        pasture.append(["Nome da Pastagem", "Área (ha)", "Forragem"])
+        pasture.append(["Braquiária Norte", 18.5, "Brachiaria brizantha"])
+
+        engorda = workbook.create_sheet("Engorda")
+        engorda.append(["Lote", "Peso Inicial (kg)", "Peso Atual (kg)", "GMD"])
+        engorda.append(["Lote A", 350, 410, 1.2])
+
+        paddocks = workbook.create_sheet("Piquetes")
+        paddocks.append(["Nome", "Área (ha)", "Número", "Pastagem ID"])
+        paddocks.append(["Piquete 1", 4.5, 1, "11111111-1111-4111-8111-111111111111"])
+
+        workbook.save(buffer)
+        sheets = UniversalImporter.ler_planilhas(
+            buffer.getvalue(),
+            engine="openpyxl",
+        )
+
+        self.assertEqual([sheet["nome"] for sheet in sheets], [
+            "Pastagens", "Engorda", "Piquetes"
+        ])
+        self.assertEqual(
+            TypeInferenceMotor._inferir(sheets[0]["linhas"], "excel"),
+            "pastagem",
+        )
+        self.assertEqual(
+            TypeInferenceMotor._inferir(sheets[1]["linhas"], "excel"),
+            "engorda",
+        )
+        self.assertEqual(
+            TypeInferenceMotor._inferir(sheets[2]["linhas"], "excel"),
+            "pastagem",
+        )
+
+        pasture_rows, pasture_warnings = UniversalImporter.normalizar_pastagem(
+            sheets[0]["linhas"], "excel"
+        )
+        self.assertEqual(pasture_warnings, [])
+        self.assertEqual(pasture_rows[0]["nome"], "Braquiária Norte")
+        self.assertEqual(pasture_rows[0]["area"], 18.5)
+
+        paddock_rows, paddock_warnings = UniversalImporter.normalizar_pastagem(
+            sheets[2]["linhas"], "excel"
+        )
+        self.assertEqual(paddock_warnings, [])
+        self.assertEqual(paddock_rows[0]["tipo_registro"], "piquete")
+        self.assertEqual(paddock_rows[0]["pastagem_id"], "11111111-1111-4111-8111-111111111111")
+
+        engorda_rows, engorda_warnings = UniversalImporter.normalizar_engorda(
+            sheets[1]["linhas"], "excel"
+        )
+        self.assertEqual(engorda_warnings, [])
+        self.assertEqual(engorda_rows[0]["lote"], "Lote A")
+        self.assertEqual(engorda_rows[0]["peso_inicial"], 350.0)
 
     def test_csv_reader_detects_semicolon_and_preserves_quoted_content(self):
         payload = (
