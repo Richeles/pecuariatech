@@ -376,6 +376,19 @@ export async function GET() {
     const vaccineRecordsWithImmunogen = vaccineTreatmentRecords.filter(
       (record) => Boolean(record.imunogeno?.trim())
     );
+    const femaleAnimalIds = new Set(females.map((animal) => animal.id));
+    const brucellosisVaccineRecords = vaccineTreatmentRecords
+      .filter((record) =>
+        femaleAnimalIds.has(record.animal_id ?? "") &&
+        /\\b(?:b19|rb51)\\b|brucelose/i.test(record.imunogeno ?? "")
+      )
+      .map((record) => ({
+        animal_id: record.animal_id,
+        imunogeno: record.imunogeno,
+        data_aplicacao: record.data_aplicacao,
+        lote_imunogeno: record.lote_imunogeno,
+        responsavel_tecnico: record.responsavel_tecnico,
+      }));
     const animalsById = new Map(animals.map((animal) => [animal.id, animal]));
     const paddocksByName = new Map(
       paddocks
@@ -509,6 +522,13 @@ export async function GET() {
     const preventiveContext = {
       generated_at: new Date().toISOString(),
       herd: {
+        female_animals_records: females.map((animal) => ({
+          animal_id: animal.id,
+          brinco: animal.brinco,
+          lote: animal.lote,
+          data_nascimento: animal.data_nascimento,
+        })),
+        brucellosis_vaccine_records: brucellosisVaccineRecords,
         total_animals: animals.length,
         female_animals: females.length,
         female_animals_with_generic_vaccine_date: femalesWithGenericVaccineDate,
@@ -519,6 +539,7 @@ export async function GET() {
             .map((record) => record.animal_id)
             .filter((animalId): animalId is string => Boolean(animalId) && females.some((animal) => animal.id === animalId))
         ).size,
+        brucellosis_vaccine_records: brucellosisVaccineRecords.length,
         birth_date_field_available: true,
         vaccine_type_field_available: true,
         gmd_records_without_validated_unit: gmdRecords,
@@ -768,6 +789,7 @@ export async function GET() {
           ? {
               ...diagnostic.nura_preventiva,
               records: {
+                ...(diagnostic.nura_preventiva.records ?? {}),
                 animals: animals.slice(0, 100).map((animal) => ({
                   animal_id: animal.id,
                   brinco: animal.brinco,
