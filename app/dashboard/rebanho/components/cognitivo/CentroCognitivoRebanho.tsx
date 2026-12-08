@@ -33,6 +33,7 @@ type Props = {
     sanidade?: number | null;
     peso?: number | null;
     ganho?: number | null;
+    metricas_pendentes?: string[];
   } | null;
   advisory?: string[];
   decisao?: string;
@@ -41,7 +42,7 @@ type Props = {
   nuraPreventiva?: NuraPreventiva | null;
 };
 
-type TopicId = "vaccination" | "health" | "climate" | "management" | "data";
+type TopicId = "vaccination" | "health" | "climate" | "management" | "gmd" | "data";
 
 type Topic = {
   id: TopicId;
@@ -81,6 +82,13 @@ const TOPICS: Topic[] = [
     accent: "lime",
   },
   {
+    id: "gmd",
+    label: "GMD",
+    subtitle: "Ganho e evolução do peso",
+    icon: "↗",
+    accent: "lime",
+  },
+  {
     id: "data",
     label: "Dados pendentes",
     subtitle: "Completar informações",
@@ -90,10 +98,15 @@ const TOPICS: Topic[] = [
 ];
 
 function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data"> {
-  const text = `${alert.id} ${alert.title} ${alert.message}`.toLowerCase();
+  const text = `${alert.id} ${alert.title} ${alert.message}`
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase();
+
   if (/brucelose|aftosa|raiva|vacina|vacin/.test(text)) return "vaccination";
-  if (/sanidad|tratamento|histórico sanit|evento sanit|imun/.test(text)) return "health";
-  if (/clima|temperatura|telemetria|térmic|termic|thi/.test(text)) return "climate";
+  if (/\\bgmd\\b|ganho medio|ganho de peso|peso evolutivo/.test(text)) return "gmd";
+  if (/sanidade|sanitario|tratamento|historico sanit|evento sanit|imun/.test(text)) return "health";
+  if (/clima|temperatura|telemetria|termic|thi/.test(text)) return "climate";
   return "management";
 }
 
@@ -160,6 +173,7 @@ function topicPalette(accent: Topic["accent"], selected: boolean) {
 }
 
 export default function CentroCognitivoRebanho({
+  diagnostico,
   advisory = [],
   runtimeOnline,
   runtimeStatus,
@@ -178,9 +192,14 @@ export default function CentroCognitivoRebanho({
         count:
           topic.id === "data"
             ? dataGaps.length
-            : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
+            : topic.id === "gmd"
+              ? Math.max(
+                  alerts.filter((alert) => categoryForAlert(alert) === "gmd").length,
+                  diagnostico?.ganho == null || diagnostico?.metricas_pendentes?.includes("ganho") ? 1 : 0
+                )
+              : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
       })),
-    [alerts, dataGaps]
+    [alerts, dataGaps, diagnostico?.ganho, diagnostico?.metricas_pendentes]
   );
 
   const selectedTopic = TOPICS.find((topic) => topic.id === activeTopic) ?? null;
@@ -264,7 +283,7 @@ export default function CentroCognitivoRebanho({
         </div>
 
         {/* Clickable topic tiles: no alert copy until the user selects a topic. */}
-        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
           {topicCounts.map((topic) => {
             const selected = activeTopic === topic.id;
             const palette = topicPalette(topic.accent, selected);
@@ -336,7 +355,64 @@ export default function CentroCognitivoRebanho({
               </button>
             </div>
 
-            {activeTopic === "data" ? (
+            {activeTopic === "gmd" ? (
+              <div className="space-y-3 p-4 md:p-5">
+                <div className="rounded-xl border border-[#E5D6A9] bg-[#FFFBEE] p-4">
+                  <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#98702B]">
+                    Validação do GMD
+                  </div>
+                  {typeof diagnostico?.ganho === "number" && Number.isFinite(diagnostico.ganho) ? (
+                    <>
+                      <div className="mt-2 text-2xl font-black text-[#315B46]">
+                        {new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 }).format(diagnostico.ganho)}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#6E684D]">
+                        Valor recebido do motor. A unidade e o intervalo de pesagem precisam estar confirmados antes de interpretar o indicador.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="mt-2 text-sm font-bold text-[#6C5528]">
+                        GMD ainda não validado
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#6E684D]">
+                        O campo existe nos registros, mas a origem, a unidade e o intervalo entre pesagens ainda não foram validados. A NURA não estima nem classifica o ganho diário sem essas informações.
+                      </p>
+                    </>
+                  )}
+                </div>
+                {selectedAlerts.length > 0 ? (
+                  <div className="divide-y divide-[#EAF0EC] rounded-xl border border-[#E7EFEA] bg-white">
+                    {selectedAlerts.map((alert) => {
+                      const expanded = expandedAlert === alert.id;
+                      return (
+                        <article key={alert.id} className="px-4 py-4">
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() => setExpandedAlert(expanded ? null : alert.id)}
+                            className="flex w-full items-center justify-between gap-3 text-left"
+                          >
+                            <span className="text-sm font-bold text-[#173D2D]">{alert.title}</span>
+                            <span className="text-[10px] font-bold text-[#168D75]">{expanded ? "Recolher" : "Ver dados"}</span>
+                          </button>
+                          {expanded && (
+                            <div className="mt-3 space-y-2 text-xs leading-relaxed text-[#4B6D5B]">
+                              <p>{alert.message}</p>
+                              {alert.action && <p className="font-semibold">Próxima ação: {alert.action}</p>}
+                              {alert.source_name && <p>Fonte: {alert.source_name}</p>}
+                              {alert.source_url && <a href={alert.source_url} target="_blank" rel="noopener noreferrer" className="font-bold text-[#168D75] underline">Consultar fonte ↗</a>}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <EmptyTopic text="Não há alertas de GMD adicionais. Complete os registros de pesagem para ampliar a análise." />
+                )}
+              </div>
+            ) : activeTopic === "data" ? (
               <div className="p-4 md:p-5">
                 {dataGaps.length > 0 ? (
                   <div className="grid gap-2 sm:grid-cols-2">
