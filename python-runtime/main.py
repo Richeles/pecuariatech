@@ -1160,7 +1160,7 @@ class UniversalImporter:
 
             if nome_piquete is not None:
                 area = UniversalImporter._numero_operacional(
-                    pick("areaha", "areahectares", "area")
+                    pick("areaha", "areahectares", "area", "hectares")
                 )
                 numero_raw = pick("numero", "numeropiquete", "numpiquete")
                 numero = UniversalImporter._numero_operacional(numero_raw)
@@ -1229,7 +1229,7 @@ class UniversalImporter:
                 "tipo_registro": "pastagem",
                 "nome": str(nome_pastagem).strip()[:160],
                 "area": float(area_pastagem),
-                "tipo_forragem": str(pick("tipoforragem", "forragem", "especieforrageira") or "").strip() or None,
+                "tipo_forragem": str(pick("tipoforragem", "forragem", "especieforrageira", "tipopasto", "tipopastagem") or "").strip() or None,
                 "data_plantio": data_plantio,
                 "observacoes": str(pick("observacoes") or "").strip() or None,
                 "nutriente_indicado": str(pick("nutrienteindicado", "nutriente") or "").strip() or None,
