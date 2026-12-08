@@ -141,6 +141,7 @@ export async function GET() {
         raca: item.raca || "—",
         sexo: sexoNormalizado,
         peso: item.peso_atual ?? item.peso_entrada ?? null,
+        data_nascimento: item.data_nascimento ?? null,
         status_biologico: "Ativo",
         movimentacao_local:
           item.piquete_atual || item.lote || "—",
