@@ -676,6 +676,61 @@ export default function CentroCognitivoRebanho({
                     ))}
                   </div>
                 ) : null}
+                {records?.brucellosis_candidates?.length ? (
+                  <div className="space-y-2 rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#F0C978]">
+                        Triagem etária individual · 3 a 8 meses
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[#E4D7B5]">
+                        Fêmeas com idade calculada a partir do nascimento registrado. A lista não declara atraso nem substitui a conferência da UF, da classificação de risco e do comprovante oficial.
+                      </p>
+                    </div>
+                    {records.brucellosis_candidates.map((candidate, index) => {
+                      const statusLabel =
+                        candidate.status_registro === "registro_localizado_na_janela"
+                          ? "Registro localizado na janela"
+                          : candidate.status_registro === "registro_localizado_data_indeterminada"
+                            ? "Registro localizado · data indeterminada"
+                            : candidate.status_registro === "registro_localizado_fora_da_janela"
+                              ? "Registro localizado fora da janela"
+                              : "Sem registro localizado no sistema";
+                      const statusClass =
+                        candidate.status_registro === "registro_localizado_na_janela"
+                          ? "bg-[#DFF3E5] text-[#17613A]"
+                          : "bg-[#FFF0D5] text-[#80520F]";
+                      return (
+                        <article key={candidate.animal_id || "candidate-" + index} className="rounded-lg border border-[#79663A] bg-[#4A3E25] p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-xs font-bold text-[#FFF4D8]">
+                              Brinco {candidate.brinco || candidate.animal_id?.slice(0, 8) || "Não identificado"}
+                              {candidate.lote ? " · Lote " + candidate.lote : ""}
+                            </div>
+                            <span className={"rounded-full px-2 py-1 text-[9px] font-black " + statusClass}>
+                              {statusLabel}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[10px] text-[#E4D7B5]">
+                            {candidate.idade_meses} meses · Nascimento {civilDate(candidate.data_nascimento)}
+                          </div>
+                          {candidate.registros_brucelose?.length ? (
+                            <div className="mt-2 space-y-1">
+                              {candidate.registros_brucelose.map((record, recordIndex) => (
+                                <div key={recordIndex} className="text-[10px] leading-relaxed text-[#E4D7B5]">
+                                  {record.imunogeno || "Imunógeno identificado"} · Aplicação {civilDate(record.data_aplicacao) || "Data não informada"}
+                                  {record.idade_na_aplicacao_meses == null ? "" : " · " + record.idade_na_aplicacao_meses + " meses na aplicação"}
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+                    <p className="text-[10px] leading-relaxed text-[#E4D7B5]">
+                      “Sem registro localizado” significa ausência de evidência no histórico consultado, não comprovação de que a vacinação não ocorreu. Confirme o registro no Serviço Veterinário Estadual e com o responsável técnico.
+                    </p>
+                  </div>
+                ) : null}
                 {records?.animals?.length ? (
                   <form onSubmit={handleRegisterVaccination} className="space-y-3 rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
                     <div>
