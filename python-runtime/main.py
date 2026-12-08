@@ -1452,7 +1452,7 @@ def processar_xlsx_multissetorial(
             return False
         first = item["linhas"][0] if item["linhas"] else {}
         headers = {TypeInferenceMotor._normalizar_coluna(key) for key in first.keys()}
-        return bool({"nome", "nomepastagem"} & headers) and not bool(
+        return bool({"nome", "nomepastagem", "nomedapastagem", "nomedopasto", "pastagem", "pasto"} & headers) and not bool(
             {"piquete", "nomepiquete", "identificacaopiquete"} & headers
         )
 
