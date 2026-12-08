@@ -1166,7 +1166,7 @@ class UniversalImporter:
                 numero = UniversalImporter._numero_operacional(numero_raw)
 
                 if numero is None:
-                    match = re.search(r"(?:^|\\D)(\\d+)\\s*$", str(nome_piquete))
+                    match = re.search(r"(?:^|\D)(\d+)\s*$", str(nome_piquete))
                     numero = int(match.group(1)) if match else None
 
                 capacidade = UniversalImporter._numero_operacional(
