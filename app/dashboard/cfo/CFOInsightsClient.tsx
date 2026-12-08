@@ -158,8 +158,8 @@ export default function CFOInsightsClient() {
   const margem = financeiroDisponivel
     ? numericOrNull(cfoIntelligence.kpis.margem_operacional_pct)
     : null;
-  // EBITDA não faz parte da vw_financeiro_resumo consumida pelo CFO atual.
-  const ebitda: number | null = null;
+  // Preserva o EBITDA do DTO oficial do Motor π quando a fonte financeira confirma dados.
+  const ebitda: number | null = financeiroDisponivel ? numericOrNull(data?.ebitda) : null;
 
   const quantidadeAnimais = numericOrNull(data?.quantidade) ?? 0;
   const areaPastagem = numericOrNull(data?.area_total_ha) ?? 0;
@@ -598,7 +598,7 @@ export default function CFOInsightsClient() {
         </p>
         <div className="mt-4 flex flex-wrap gap-4 text-xs text-[#A7F3D0]/80">
           <span className="flex items-center gap-1">
-            <span className="text-[#34D399]">✅</span> Resultado/receita: {roi.toFixed(1)}%
+            <span className="text-[#34D399]">✅</span> Resultado/receita: {roi === null ? "—" : `${roi.toFixed(1)}%`}
           </span>
           <span className="flex items-center gap-1">
             <span className="text-[#34D399]">✅</span> EBITDA: {ebitda === null ? "—" : `R$ ${ebitda.toLocaleString()}`}
