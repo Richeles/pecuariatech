@@ -525,9 +525,9 @@ export async function GET() {
       climate: {
         provider_configured: false,
         data_available: false,
-        reason: pasturesWithCoordinates.length
+        reason: (pasturesWithCoordinates.length
           ? "weather_provider_not_configured"
-          : "pasture_coordinates_missing",
+          : "pasture_coordinates_missing") as string | null,
         source_name: null as string | null,
         source_url: null as string | null,
         current_weather: null as WeatherCurrent | null,
