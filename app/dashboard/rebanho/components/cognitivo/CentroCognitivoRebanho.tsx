@@ -91,6 +91,7 @@ type Props = {
     duracao_dias: number | null;
   }>;
   engordaStatus?: "loading" | "available" | "not_included" | "error";
+  onRefresh?: () => void;
 };
 
 type TopicId = "vaccination" | "health" | "climate" | "management" | "gmd" | "data";
@@ -309,9 +310,23 @@ export default function CentroCognitivoRebanho({
   gmdRecordsWithoutValidatedUnit,
   engordaRows = [],
   engordaStatus = "loading",
+  onRefresh,
 }: Props) {
   const [activeTopic, setActiveTopic] = useState<TopicId | null>(null);
   const [expandedAlert, setExpandedAlert] = useState<string | null>(null);
+  const [vaccinationForm, setVaccinationForm] = useState({
+    animal_id: "",
+    imunogeno: "",
+    data_aplicacao: "",
+    lote_imunogeno: "",
+    responsavel_tecnico: "",
+    proxima_dose: "",
+  });
+  const [vaccinationSubmitting, setVaccinationSubmitting] = useState(false);
+  const [vaccinationFeedback, setVaccinationFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [birthDateDrafts, setBirthDateDrafts] = useState<Record<string, string>>({});
+  const [birthDateSaving, setBirthDateSaving] = useState<string | null>(null);
+  const [birthDateFeedback, setBirthDateFeedback] = useState<Record<string, { type: "success" | "error"; message: string }>>({});
 
   const alerts = nuraPreventiva?.alerts ?? [];
   const dataGaps = nuraPreventiva?.data_gaps ?? [];
@@ -364,6 +379,84 @@ export default function CentroCognitivoRebanho({
   const visibleAdvisory = advisory.filter(
     (item) => !alerts.some((alert) => alert.message === item)
   );
+
+  async function handleRegisterVaccination(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setVaccinationSubmitting(true);
+    setVaccinationFeedback(null);
+    try {
+      const response = await fetch("/api/rebanho", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ action: "registrar_vacinacao", ...vaccinationForm }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.error || "Não foi possível registrar a vacinação.");
+      }
+      setVaccinationFeedback({ type: "success", message: "Vacinação registrada no histórico individual do animal." });
+      setVaccinationForm((current) => ({
+        ...current,
+        imunogeno: "",
+        data_aplicacao: "",
+        lote_imunogeno: "",
+        responsavel_tecnico: "",
+        proxima_dose: "",
+      }));
+      onRefresh?.();
+    } catch (error) {
+      setVaccinationFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Falha ao registrar a vacinação.",
+      });
+    } finally {
+      setVaccinationSubmitting(false);
+    }
+  }
+
+  async function handleUpdateBirthDate(animalId: string) {
+    const dataNascimento = birthDateDrafts[animalId];
+    if (!dataNascimento) {
+      setBirthDateFeedback((current) => ({
+        ...current,
+        [animalId]: { type: "error", message: "Informe a data de nascimento." },
+      }));
+      return;
+    }
+    setBirthDateSaving(animalId);
+    try {
+      const response = await fetch("/api/rebanho", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "atualizar_nascimento",
+          animal_id: animalId,
+          data_nascimento: dataNascimento,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.error || "Não foi possível atualizar o nascimento.");
+      }
+      setBirthDateFeedback((current) => ({
+        ...current,
+        [animalId]: { type: "success", message: "Nascimento atualizado." },
+      }));
+      onRefresh?.();
+    } catch (error) {
+      setBirthDateFeedback((current) => ({
+        ...current,
+        [animalId]: {
+          type: "error",
+          message: error instanceof Error ? error.message : "Falha ao atualizar o nascimento.",
+        },
+      }));
+    } finally {
+      setBirthDateSaving(null);
+    }
+  }
 
   function selectTopic(topicId: TopicId) {
     setActiveTopic((current) => (current === topicId ? null : topicId));
