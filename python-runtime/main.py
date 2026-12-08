@@ -360,13 +360,13 @@ class UniversalImporter:
             return []
 
     @staticmethod
-    def ler_planilhas(conteudo: bytes) -> list[dict]:
+    def ler_planilhas(conteudo: bytes, engine: str = "openpyxl") -> list[dict]:
         """
         Lê todas as abas XLSX sem misturar cabeçalhos entre domínios.
         O leitor legado ler() continua retornando apenas a primeira aba
         para preservar os consumidores existentes.
         """
-        workbook = pd.ExcelFile(io.BytesIO(conteudo), engine="openpyxl")
+        workbook = pd.ExcelFile(io.BytesIO(conteudo), engine=engine or "openpyxl")
         planilhas = []
 
         for nome_aba in workbook.sheet_names:
@@ -1784,7 +1784,10 @@ async def importar_arquivo(
 
         engine = info.get("engine")
         if info["formato"] == "excel":
-            planilhas_excel = UniversalImporter.ler_planilhas(conteudo)
+            planilhas_excel = UniversalImporter.ler_planilhas(
+                conteudo,
+                engine=engine or "openpyxl",
+            )
             if not planilhas_excel:
                 return JSONResponse(
                     {"error": "Nenhuma aba com dados tabulares foi encontrada.", "request_id": request_id},
