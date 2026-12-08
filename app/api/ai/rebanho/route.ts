@@ -380,7 +380,7 @@ export async function GET() {
     const brucellosisVaccineRecords = vaccineTreatmentRecords
       .filter((record) =>
         femaleAnimalIds.has(record.animal_id ?? "") &&
-        /\\b(?:b19|rb51)\\b|brucelose/i.test(record.imunogeno ?? "")
+        /\b(?:b19|rb51)\b|brucelose/i.test(record.imunogeno ?? "")
       )
       .map((record) => ({
         animal_id: record.animal_id,
