@@ -11,6 +11,9 @@ const RELATED_RECORD_LIMIT = 1_000;
 
 type AnimalMetricRow = {
   id: string;
+  brinco: string | null;
+  lote: string | null;
+  piquete_atual: string | null;
   sexo: string | null;
   peso_atual: number | string | null;
   gmd: number | string | null;
@@ -25,12 +28,14 @@ type SanidadeViewRow = {
 };
 
 type TreatmentRow = {
+  animal_id: string | null;
   tipo: string | null;
   descricao: string | null;
   data_aplicacao: string | null;
 };
 
 type SanitaryEventRow = {
+  animal_id: string | null;
   tipo: string | null;
   descricao: string | null;
   data_evento: string | null;
@@ -218,7 +223,7 @@ export async function GET() {
       await Promise.all([
         supabase
           .from("animais")
-          .select("id,sexo,peso_atual,gmd,data_vacina")
+          .select("id,brinco,lote,piquete_atual,sexo,peso_atual,gmd,data_vacina")
           .eq("user_id", user.id)
           .limit(ANIMAL_QUERY_LIMIT),
         supabase
@@ -259,7 +264,7 @@ export async function GET() {
       hasAnimals
         ? supabase
             .from("animal_tratamentos")
-            .select("tipo,descricao,data_aplicacao")
+            .select("animal_id,tipo,descricao,data_aplicacao")
             .in("animal_id", animalIds)
             .order("data_aplicacao", { ascending: false })
             .limit(RELATED_RECORD_LIMIT)
@@ -267,7 +272,7 @@ export async function GET() {
       hasAnimals
         ? supabase
             .from("eventos_sanitarios")
-            .select("tipo,descricao,data_evento")
+            .select("animal_id,tipo,descricao,data_evento")
             .in("animal_id", animalIds)
             .order("data_evento", { ascending: false })
             .limit(RELATED_RECORD_LIMIT)
@@ -308,6 +313,64 @@ export async function GET() {
     const paddocks = (paddocksResult.data ?? []) as PaddockRow[];
 
     const vaccineTreatmentRecords = treatments.filter(includesVaccineLabel);
+    const animalsById = new Map(animals.map((animal) => [animal.id, animal]));
+    const paddocksByName = new Map(
+      paddocks
+        .filter((paddock) => Boolean(paddock.nome?.trim()))
+        .map((paddock) => [paddock.nome.trim().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase(), paddock])
+    );
+    const animalReference = (animalId: string | null) => {
+      const animal = animalId ? animalsById.get(animalId) : undefined;
+      return animal
+        ? { animal_id: animal.id, brinco: animal.brinco, lote: animal.lote }
+        : { animal_id: animalId, brinco: null, lote: null };
+    };
+    const vaccinationRecords = vaccineTreatmentRecords.slice(0, 20).map((record) => ({
+      ...animalReference(record.animal_id),
+      tipo: record.tipo,
+      descricao: record.descricao,
+      data_aplicacao: record.data_aplicacao,
+    }));
+    const genericVaccinationDates = animals
+      .filter((animal) => Boolean(animal.data_vacina))
+      .slice(0, 20)
+      .map((animal) => ({
+        animal_id: animal.id,
+        brinco: animal.brinco,
+        lote: animal.lote,
+        data_vacina: animal.data_vacina,
+        imunogeno_identificado: false,
+      }));
+    const treatmentDetails = treatments.slice(0, 20).map((record) => ({
+      ...animalReference(record.animal_id),
+      tipo: record.tipo,
+      descricao: record.descricao,
+      data_aplicacao: record.data_aplicacao,
+    }));
+    const sanitaryEventDetails = sanitaryEvents.slice(0, 20).map((record) => ({
+      ...animalReference(record.animal_id),
+      tipo: record.tipo,
+      descricao: record.descricao,
+      data_evento: record.data_evento,
+    }));
+    const managementAnimals = animals
+      .filter((animal) => Boolean(animal.piquete_atual?.trim()))
+      .slice(0, 30)
+      .map((animal) => {
+        const label = animal.piquete_atual?.trim() ?? "";
+        const normalized = label.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+        const matchingPaddock = paddocksByName.get(normalized);
+        return {
+          animal_id: animal.id,
+          brinco: animal.brinco,
+          lote: animal.lote,
+          piquete_informado: label,
+          nome_correspondente_no_cadastro: matchingPaddock?.nome ?? null,
+          correspondencia_exata_por_nome: Boolean(matchingPaddock),
+          area_ha: matchingPaddock?.area_ha ?? null,
+          capacidade_ua: matchingPaddock?.capacidade_ua ?? null,
+        };
+      });
     const temperatureSensorRecords = telemetry.filter(
       (record) =>
         (record.tipo ?? "").toLowerCase() === "temperatura" &&
@@ -545,7 +608,41 @@ export async function GET() {
         runtime_status: "ONLINE",
         analysis_status: diagnostic.diagnostico_completo ? "COMPLETE" : "PARTIAL",
         diagnostico: diagnostic,
-        nura_preventiva: diagnostic.nura_preventiva ?? null,
+        nura_preventiva: diagnostic.nura_preventiva
+          ? {
+              ...diagnostic.nura_preventiva,
+              records: {
+                vaccinations: vaccinationRecords,
+                generic_vaccination_dates: genericVaccinationDates,
+                treatments: treatmentDetails,
+                sanitary_events: sanitaryEventDetails,
+                management: {
+                  animals_with_paddock_label: managementAnimals,
+                  animals_with_exact_paddock_name_match: managementAnimals.filter((item) => item.correspondencia_exata_por_nome).length,
+                  animals_without_exact_paddock_name_match: managementAnimals.filter((item) => !item.correspondencia_exata_por_nome).length,
+                  paddocks: paddocks.slice(0, 30).map((paddock) => ({
+                    id: paddock.id,
+                    nome: paddock.nome,
+                    area_ha: paddock.area_ha,
+                    capacidade_ua: paddock.capacidade_ua,
+                    status: paddock.status,
+                  })),
+                  relationship_note: "A correspondência por nome é apenas uma conferência textual; não substitui vínculo relacional animal-piquete validado.",
+                },
+                climate: {
+                  provider_configured: preventiveContext.climate.provider_configured,
+                  data_available: preventiveContext.climate.data_available,
+                  source_name: preventiveContext.climate.source_name,
+                  source_url: preventiveContext.climate.source_url,
+                  locations: pasturesWithCoordinates.slice(0, 20).map((pasture) => ({
+                    nome: pasture.nome,
+                    latitude: pasture.latitude,
+                    longitude: pasture.longitude,
+                  })),
+                },
+              },
+            }
+          : null,
         advisory: Array.isArray(engineResponse.advisory)
           ? engineResponse.advisory
           : Array.isArray(diagnostic.advisory)
