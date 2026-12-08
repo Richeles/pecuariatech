@@ -140,23 +140,57 @@ export default function CFOInsightsClient() {
     };
   }, [dashboardRefreshKey, loading]);
 
-  // Dados reais do DTO
-  const roi = data?.roi ?? 0;
-  const margem = data?.margem ?? 0;
-  const ebitda = data?.ebitda ?? 0;
-  const scorePi = data?.score_pi ?? 0;
-  const capitalScore = data?.capital_score ?? 0;
-  const gmd = data?.gmd ?? 0;
-  const lotacao = data?.lotacao ?? 0;
-  const risco = data?.risco_estrutural?.toUpperCase() ?? "N/D";
+  // As métricas só são exibidas quando a fonte correspondente confirma registros.
+  const financeiroDisponivel =
+    cfoIntelligence?.data_status === "available" && cfoIntelligence.degraded === false;
+  const numericOrNull = (value: unknown): number | null =>
+    typeof value === "number" && Number.isFinite(value) ? value : null;
+  const receitaFonte = financeiroDisponivel
+    ? numericOrNull(cfoIntelligence.kpis.receita_total)
+    : null;
+  const resultadoFonte = financeiroDisponivel
+    ? numericOrNull(cfoIntelligence.kpis.resultado_operacional)
+    : null;
+  const roi =
+    receitaFonte !== null && receitaFonte > 0 && resultadoFonte !== null
+      ? (resultadoFonte / receitaFonte) * 100
+      : null;
+  const margem = financeiroDisponivel
+    ? numericOrNull(cfoIntelligence.kpis.margem_operacional_pct)
+    : null;
+  // EBITDA não faz parte da vw_financeiro_resumo consumida pelo CFO atual.
+  const ebitda: number | null = null;
+
+  const quantidadeAnimais = numericOrNull(data?.quantidade) ?? 0;
+  const areaPastagem = numericOrNull(data?.area_total_ha) ?? 0;
+  const baseOperacionalDisponivel = quantidadeAnimais > 0 || areaPastagem > 0;
+  const scorePi = baseOperacionalDisponivel
+    ? numericOrNull(data?.score_pi)
+    : null;
+  const capitalScore = baseOperacionalDisponivel
+    ? numericOrNull(data?.capital_score)
+    : null;
+  const gmd = quantidadeAnimais > 0
+    ? numericOrNull(data?.gmd)
+    : null;
+  const lotacao = quantidadeAnimais > 0 && areaPastagem > 0
+    ? numericOrNull(data?.lotacao)
+    : null;
+  const risco = baseOperacionalDisponivel && data?.risco_estrutural
+    ? data.risco_estrutural.toUpperCase()
+    : "N/D";
 
   // ============================================================
   // 1. BADGES DE INTERPRETAÇÃO
   // ============================================================
-  const interpretacaoROI = "RESULTADO / RECEITA";
-  const interpretacaoMargem = "MARGEM CONSOLIDADA";
-  const interpretacaoScore = scorePi > 80 ? "EXCELENTE" : scorePi > 60 ? "BOM" : "ATENÇÃO";
-  const interpretacaoCapital = capitalScore > 80 ? "MATURIDADE ELEVADA" : capitalScore > 60 ? "MATURIDADE INTERMEDIÁRIA" : "ATENÇÃO";
+  const interpretacaoROI = roi === null ? "SEM DADOS" : "RESULTADO / RECEITA";
+  const interpretacaoMargem = margem === null ? "SEM DADOS" : "MARGEM SOBRE RECEITA";
+  const interpretacaoScore = scorePi === null
+    ? "SEM DADOS"
+    : scorePi > 80 ? "EXCELENTE" : scorePi > 60 ? "BOM" : "ATENÇÃO";
+  const interpretacaoCapital = capitalScore === null
+    ? "SEM DADOS"
+    : capitalScore > 80 ? "MATURIDADE ELEVADA" : capitalScore > 60 ? "MATURIDADE INTERMEDIÁRIA" : "ATENÇÃO";
   const interpretacaoRisco = risco === "BAIXO" ? "RISCO BAIXO" : risco === "MODERADO" ? "RISCO MODERADO" : risco === "ALTO" ? "RISCO ALTO" : "SEM CLASSIFICAÇÃO";
 
   // ============================================================
@@ -171,19 +205,21 @@ export default function CFOInsightsClient() {
   // 3. RADAR FINANCEIRO
   // ============================================================
   const radarData = [
-    { pilar: "Resultado/receita", valor: Math.min(roi / 10, 100) },
-    { pilar: "Margem", valor: Math.min(margem, 100) },
+    { pilar: "Resultado/receita", valor: roi === null ? null : Math.min(roi / 10, 100) },
+    { pilar: "Margem", valor: margem === null ? null : Math.min(margem, 100) },
     { pilar: "Score π", valor: scorePi },
     { pilar: "Capital Score", valor: capitalScore },
-    { pilar: "GMD", valor: Math.min(gmd * 80, 100) },
-    { pilar: "Lotação", valor: Math.min(lotacao * 200, 100) },
+    { pilar: "GMD", valor: gmd === null ? null : Math.min(gmd * 80, 100) },
+    { pilar: "Lotação", valor: lotacao === null ? null : Math.min(lotacao * 200, 100) },
   ];
+  const radarDisponivel = radarData.some((item) => item.valor !== null);
 
   // ============================================================
   // 4. RECOMENDAÇÃO EXECUTIVA
   // ============================================================
-  const recomendacao =
-    "A leitura atual representa os indicadores consolidados disponíveis. Recomendações de expansão, redução de custos ou mudança operacional exigem comparação entre períodos e validação dos lançamentos de origem.";
+  const recomendacao = !financeiroDisponivel && !baseOperacionalDisponivel
+    ? "Não há registros financeiros, de rebanho ou de pastagem suficientes para uma recomendação executiva. Cadastre ou importe dados reais; o painel não transforma ausência de registros em zero ou classificação de risco."
+    : "A leitura atual representa os indicadores consolidados disponíveis. Recomendações de expansão, redução de custos ou mudança operacional exigem comparação entre períodos e validação dos lançamentos de origem.";
 
 
   // ============================================================
@@ -243,7 +279,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Resultado / receita</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoROI}</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{roi.toFixed(1)}%</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{roi === null ? "—" : `${roi.toFixed(1)}%`}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaROI}</div>
         </div>
 
@@ -253,7 +289,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Margem</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoMargem}</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{margem.toFixed(1)}%</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{margem === null ? "—" : `${margem.toFixed(1)}%`}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaMargem}</div>
         </div>
 
@@ -261,10 +297,10 @@ export default function CFOInsightsClient() {
         <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
           <div className="flex items-center justify-between">
             <span className="text-sm text-slate-500">EBITDA</span>
-            <span className="text-xs font-bold text-slate-500">VALOR CONSOLIDADO</span>
+            <span className="text-xs font-bold text-slate-500">FORA DA FONTE ATUAL</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">R$ {ebitda.toLocaleString()}</div>
-          <div className="text-xs text-slate-500 mt-1">Sem série histórica</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{ebitda === null ? "—" : `R$ ${ebitda.toLocaleString()}`}</div>
+          <div className="text-xs text-slate-500 mt-1">Não disponível na view financeira atual</div>
         </div>
 
         {/* Score π */}
@@ -273,7 +309,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Score π</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoScore}</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{scorePi.toFixed(1)}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{scorePi === null ? "—" : scorePi.toFixed(1)}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaScore}</div>
         </div>
 
@@ -283,7 +319,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Capital Score</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoCapital}</span>
           </div>
-          <div className="text-3xl font-black text-emerald-700 mt-1">{capitalScore.toFixed(1)}</div>
+          <div className="text-3xl font-black text-emerald-700 mt-1">{capitalScore === null ? "—" : capitalScore.toFixed(1)}</div>
           <div className="text-xs text-slate-500 mt-1">Índice consolidado</div>
         </div>
 
@@ -294,7 +330,9 @@ export default function CFOInsightsClient() {
               ? "border-green-200 bg-green-50"
               : risco === "MODERADO"
               ? "border-yellow-200 bg-yellow-50"
-              : "border-red-200 bg-red-50"
+              : risco === "ALTO"
+              ? "border-red-200 bg-red-50"
+              : "border-slate-200 bg-slate-50"
           }`}
         >
           <div className="flex items-center justify-between">
@@ -303,7 +341,7 @@ export default function CFOInsightsClient() {
           </div>
           <div
             className={`text-3xl font-black mt-1 ${
-              risco === "BAIXO" ? "text-green-600" : risco === "MODERADO" ? "text-yellow-600" : "text-red-600"
+              risco === "BAIXO" ? "text-green-600" : risco === "MODERADO" ? "text-yellow-600" : risco === "ALTO" ? "text-red-600" : "text-slate-600"
             }`}
           >
             {risco}
@@ -318,10 +356,10 @@ export default function CFOInsightsClient() {
           <div className="flex items-center justify-between">
             <span className="text-sm text-slate-500">GMD (kg/dia)</span>
             <span className="text-xs font-bold text-emerald-600">
-              {gmd > 1.2 ? "DESEMPENHO SUPERIOR" : gmd > 0.8 ? "MODERADO" : "ATENÇÃO"}
+              {gmd === null ? "SEM DADOS" : gmd > 1.2 ? "DESEMPENHO SUPERIOR" : gmd > 0.8 ? "MODERADO" : "ATENÇÃO"}
             </span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{gmd.toFixed(3)}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{gmd === null ? "—" : gmd.toFixed(3)}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaGMD}</div>
         </div>
         <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
@@ -331,7 +369,7 @@ export default function CFOInsightsClient() {
               INDICADOR OPERACIONAL
             </span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{lotacao.toFixed(2)}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{lotacao === null ? "—" : lotacao.toFixed(2)}</div>
           <div className="text-xs text-slate-500 mt-1">Sem série histórica</div>
         </div>
       </div>
@@ -519,24 +557,30 @@ export default function CFOInsightsClient() {
       <div className="rounded-3xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-8 shadow-xl">
         <h3 className="text-sm font-black tracking-[0.25em] text-[#34D399]">📊 Radar Financeiro 360°</h3>
         <p className="mt-1 text-xs text-[#A7F3D0]/40">Visão integrada dos pilares financeiros e operacionais</p>
-        <div className="h-64 mt-4">
-          <ResponsiveContainer width="100%" height="100%">
-            <RadarChart data={radarData}>
-              <PolarGrid stroke="#2A5A3A" />
-              <PolarAngleAxis dataKey="pilar" tick={{ fill: "#A7F3D0", fontSize: 11 }} />
-              <PolarRadiusAxis stroke="#A7F3D0" tick={{ fill: "#A7F3D0", fontSize: 10 }} />
-              <Radar name="Valor" dataKey="valor" stroke="#34D399" fill="#34D399" fillOpacity={0.3} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#1A3F2A",
-                  borderColor: "#34D399/30",
-                  borderRadius: "12px",
-                  color: "#fff",
-                }}
-              />
-            </RadarChart>
-          </ResponsiveContainer>
-        </div>
+        {radarDisponivel ? (
+          <div className="h-64 mt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadarChart data={radarData}>
+                <PolarGrid stroke="#2A5A3A" />
+                <PolarAngleAxis dataKey="pilar" tick={{ fill: "#A7F3D0", fontSize: 11 }} />
+                <PolarRadiusAxis stroke="#A7F3D0" tick={{ fill: "#A7F3D0", fontSize: 10 }} />
+                <Radar name="Valor" dataKey="valor" stroke="#34D399" fill="#34D399" fillOpacity={0.3} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#1A3F2A",
+                    borderColor: "#34D399/30",
+                    borderRadius: "12px",
+                    color: "#fff",
+                  }}
+                />
+              </RadarChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <p className="mt-4 rounded-xl border border-[#34D399]/10 p-6 text-sm text-[#A7F3D0]/60">
+            O radar será apresentado após a confirmação de dados operacionais ou financeiros reais.
+          </p>
+        )}
       </div>
 
       {/* RECOMENDAÇÃO EXECUTIVA */}
@@ -557,13 +601,13 @@ export default function CFOInsightsClient() {
             <span className="text-[#34D399]">✅</span> Resultado/receita: {roi.toFixed(1)}%
           </span>
           <span className="flex items-center gap-1">
-            <span className="text-[#34D399]">✅</span> EBITDA: R$ {ebitda.toLocaleString()}
+            <span className="text-[#34D399]">✅</span> EBITDA: {ebitda === null ? "—" : `R$ ${ebitda.toLocaleString()}`}
           </span>
           <span className="flex items-center gap-1">
             <span className="text-[#34D399]">✅</span> Risco: {risco}
           </span>
           <span className="flex items-center gap-1">
-            <span className="text-[#34D399]">✅</span> Score π: {scorePi.toFixed(1)}
+            <span className="text-[#34D399]">✅</span> Score π: {scorePi === null ? "—" : scorePi.toFixed(1)}
           </span>
         </div>
 

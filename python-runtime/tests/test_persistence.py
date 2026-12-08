@@ -33,7 +33,10 @@ class FakeQuery:
         self.payload = None
 
     def select(self, _columns):
-        self.operation = "select"
+        # No Supabase, .insert(...).select(...) escolhe as colunas retornadas
+        # sem transformar a operação de INSERT em SELECT.
+        if self.operation is None:
+            self.operation = "select"
         self.columns = _columns
         return self
 
@@ -49,6 +52,15 @@ class FakeQuery:
     def upsert(self, payload, **_kwargs):
         self.operation = "upsert"
         self.payload = payload
+        return self
+
+    def insert(self, payload):
+        self.operation = "insert"
+        self.payload = payload
+        return self
+
+    def single(self):
+        self.single_result = True
         return self
 
     def execute(self):
@@ -71,6 +83,18 @@ class FakeQuery:
                     for column in columns
                 })
             return types.SimpleNamespace(data=selected)
+
+        if self.operation == "insert":
+            records = self.payload if isinstance(self.payload, list) else [self.payload]
+            inserted = []
+            for record in records:
+                stored = dict(record)
+                if not stored.get("id"):
+                    stored["id"] = f"fake-{self.table_name}-{len(rows) + 1}"
+                rows.append(stored)
+                inserted.append(stored)
+            data = inserted[0] if getattr(self, "single_result", False) else inserted
+            return types.SimpleNamespace(data=data)
 
         if self.operation != "upsert":
             raise AssertionError(f"Operação inesperada: {self.operation}")
@@ -278,6 +302,52 @@ class PersistenceMotorTests(unittest.TestCase):
         self.assertEqual(fake.rows["movimentacoes"], [])
         self.assertEqual(fake.upsert_calls.get("movimentacoes"), 1)
         self.assertIn("não reenvie automaticamente", center.read("persistence.block_reason").lower())
+
+
+    def test_pastagem_e_piquete_sao_persistidos_com_vinculo_e_titularidade(self):
+        fake = FakeSupabase()
+        center = self.center(
+            "pastagem",
+            [
+                {
+                    "tipo_registro": "pastagem",
+                    "nome": "Pasto Norte",
+                    "area": 18.5,
+                    "tipo_forragem": "Brachiaria brizantha",
+                },
+                {
+                    "tipo_registro": "piquete",
+                    "pastagem_nome": "Pasto Norte",
+                    "numero": 1,
+                    "nome": "Piquete Norte 01",
+                    "area_ha": 4.5,
+                    "capacidade_ua": 12,
+                },
+            ],
+            beneficios={
+                "financeiro": True,
+                "rebanho": True,
+                "pastagem": True,
+                "engorda_base": True,
+            },
+        )
+
+        with patch.object(persistence_module, "supabase", fake):
+            persistence_module.PersistenceMotor().execute(center)
+
+        self.assertEqual(center.read("persistence.status"), "done")
+        self.assertEqual(center.read("inseridos"), 2)
+        self.assertEqual(center.read("persistence.novos_confirmados"), 2)
+        self.assertEqual(len(fake.rows["pastagem"]), 1)
+        self.assertEqual(len(fake.rows["piquetes"]), 1)
+
+        parent = fake.rows["pastagem"][0]
+        paddock = fake.rows["piquetes"][0]
+        self.assertEqual(parent["user_id"], self.USER_ID)
+        self.assertEqual(paddock["user_id"], self.USER_ID)
+        self.assertEqual(paddock["pastagem_id"], parent["id"])
+        self.assertEqual(paddock["numero"], 1)
+
 
 
 if __name__ == "__main__":

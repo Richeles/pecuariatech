@@ -92,7 +92,8 @@ class NormalizerMotor:
         if tipo == "unknown":
             return [], [
                 "Não foi possível identificar o módulo com segurança. "
-                "Selecione Financeiro ou Rebanho manualmente antes de importar."
+                "Selecione Financeiro, Rebanho, Pastagem ou Engorda manualmente "
+                "e confira os cabeçalhos antes de importar."
             ]
         if tipo == "pastagem":
             return UniversalImporter.normalizar_pastagem(dados_brutos, formato)

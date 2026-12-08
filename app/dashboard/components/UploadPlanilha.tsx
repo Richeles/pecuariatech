@@ -67,6 +67,9 @@ type RespostaPython = {
   recomendacao: string;
   modulos: {
     financeiro: boolean;
+    rebanho: boolean;
+    pastagem: boolean;
+    engorda: boolean;
     dashboard: boolean;
     views: boolean;
     motor_pi: boolean;
@@ -98,7 +101,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   const [mensagem, setMensagem] = useState<string>("");
   const [showForm, setShowForm] = useState(false);
   const [modoOrigem, setModoOrigem] = useState<"excel" | "pdf" | "csv" | "documento" | null>(null);
-  const [destinoManual, setDestinoManual] = useState<"auto" | "financeiro" | "rebanho">("auto");
+  const [destinoManual, setDestinoManual] = useState<"auto" | "financeiro" | "rebanho" | "pastagem" | "engorda">("auto");
   const tipoEfetivo = tipo === "auto" ? destinoManual : tipo;
 
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -189,20 +192,21 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
   const isFormatoPermitido = (nome: string) => {
     const ext = nome.split('.').pop()?.toLowerCase();
 
-    // TXT/MD são rascunhos financeiros. Rebanho aceita apenas DOCX tabular,
-    // sem transformar texto livre em cadastros de animais.
-    if (tipoEfetivo === "rebanho" && ext === "docx") return true;
+    // Somente formatos efetivamente lidos pelos motores e normalizadores:
+    // DOCX tabular pode alimentar os quatro módulos; TXT/MD permanecem
+    // restritos a rascunhos financeiros, sem converter texto livre em cadastros.
+    if (ext === "docx") return true;
     if (
       (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") &&
-      ["docx", "txt", "md"].includes(ext || "")
+      ["txt", "md"].includes(ext || "")
     ) {
       return true;
     }
 
     if (plano === "starter") {
-      return ext === "xlsx" || ext === "xls" || ext === "csv";
+      return ["xlsx", "xls", "csv"].includes(ext || "");
     }
-    return ext === "xlsx" || ext === "xls" || ext === "pdf" || ext === "csv";
+    return ["xlsx", "xls", "pdf", "csv"].includes(ext || "");
   };
 
   // ============================================================
@@ -316,13 +320,16 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           fonte_receita: result.fonte_receita || "—",
           recomendacao: result.recomendacao || "—",
           modulos: {
-            financeiro: result.modulos?.financeiro || false,
-            dashboard: result.modulos?.dashboard || false,
-            views: result.modulos?.views || false,
-            motor_pi: result.modulos?.motor_pi || false,
-            linha_tempo: result.modulos?.linha_tempo || false,
-            planilha_operacional: result.modulos?.planilha_operacional || false,
-            especialistas: result.modulos?.especialistas || false,
+            financeiro: result.modulos?.financeiro === true || result.modulo_importado === "financeiro",
+            rebanho: result.modulos?.rebanho === true || result.modulo_importado === "rebanho",
+            pastagem: result.modulos?.pastagem === true || result.modulo_importado === "pastagem",
+            engorda: result.modulos?.engorda === true || result.modulo_importado === "engorda",
+            dashboard: result.modulos?.dashboard === true,
+            views: result.modulos?.views === true,
+            motor_pi: result.modulos?.motor_pi === true,
+            linha_tempo: result.modulos?.linha_tempo === true,
+            planilha_operacional: result.modulos?.planilha_operacional === true,
+            especialistas: result.modulos?.especialistas === true,
           },
           especialistas: result.especialistas || [],
           proximas_acoes: result.proximas_acoes || [
@@ -778,7 +785,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
               <select
                 value={destinoManual}
                 onChange={(event) => {
-                  setDestinoManual(event.target.value as "auto" | "financeiro" | "rebanho");
+                  setDestinoManual(event.target.value as "auto" | "financeiro" | "rebanho" | "pastagem" | "engorda");
                   setArquivo(null);
                   setMensagem("");
                   setUploadError(null);
@@ -790,9 +797,11 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                 <option value="auto">Detectar automaticamente pelo cabeçalho</option>
                 <option value="financeiro">Financeiro</option>
                 <option value="rebanho">Rebanho</option>
+                <option value="pastagem">Pastagem</option>
+                <option value="engorda">Engorda</option>
               </select>
               <span className="mt-2 block text-xs text-[#A7F3D0]/50">
-                Se a estrutura não identificar o módulo com segurança, escolha Financeiro ou Rebanho manualmente.
+                Se a estrutura não identificar o módulo com segurança, escolha Financeiro, Rebanho, Pastagem ou Engorda manualmente.
               </span>
             </label>
           )}
@@ -904,7 +913,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                     ? ".pdf"
                     : modoOrigem === "csv"
                     ? ".csv"
-                    : tipoEfetivo === "rebanho" ? ".docx" : ".docx,.txt,.md"
+                    : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx,.txt,.md" : ".docx"
                 }
                 className="hidden"
                 id="upload-arquivo"
@@ -930,7 +939,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                   {arquivo ? arquivo.name : `Selecione o arquivo ${modoOrigem.toUpperCase()}`}
                 </p>
                 <p className="text-xs text-[#A7F3D0]/40 mt-1">
-                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : tipoEfetivo === "rebanho" ? ".docx" : ".docx, .txt, .md"}
+                  {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx, .txt, .md" : ".docx"}
                 </p>
               </label>
             </div>

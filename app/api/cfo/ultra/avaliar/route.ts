@@ -1,41 +1,80 @@
-// CAMINHO: app/api/cfo/ultra/avaliar/route.ts
-// PecuariaTech — CFO Ultra (Motor de Avaliação)
-// Etapa 4 — Base para alertas automáticos
-
-import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { NextRequest, NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
+import { getCfoUltraEvaluation } from "@/app/services/financeiro/getCfoUltraEvaluation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  try {
-    // 🔹 Fonte Y (temporária)
-    const resultado_operacional = -1250;
-    const margem_percentual = 0;
+function serverSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
-    let nivel: "normal" | "atencao" | "critico" = "normal";
-    let mensagem = "Operação dentro do esperado.";
+  if (!url || !serviceRoleKey) {
+    throw new Error("supabase_server_config_missing");
+  }
 
-    if (resultado_operacional < 0) {
-      nivel = "critico";
-      mensagem =
-        "Resultado operacional negativo. CFO recomenda ação imediata.";
-    }
+  return createClient(url, serviceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}
 
-    return NextResponse.json({
-      status: "ok",
-      sistema: "PecuariaTech CFO Ultra",
-      avaliacao: {
-        nivel,
-        resultado_operacional,
-        margem_percentual,
-        mensagem,
-      },
-    });
-  } catch (error) {
+export async function GET(request: NextRequest) {
+  const access = await requireNonRtvOperationalAccess();
+
+  if (access.allowed === false) {
     return NextResponse.json(
-      { erro: "Falha no motor CFO Ultra" },
-      { status: 500 }
+      { ok: false, error: access.reason },
+      {
+        status: access.status,
+        headers: { "Cache-Control": "private, no-store" },
+      }
+    );
+  }
+
+  const planGate = await requireBenefitSSR("cfo_ultra", request);
+  if (!planGate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: planGate.reason },
+      {
+        status: planGate.httpStatus,
+        headers: { "Cache-Control": "private, no-store" },
+      }
+    );
+  }
+
+  try {
+    const evaluation = await getCfoUltraEvaluation(
+      serverSupabase(),
+      access.userId
+    );
+
+    return NextResponse.json(
+      {
+        ok: true,
+        sistema: "PecuariaTech CFO Ultra",
+        ...evaluation,
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (error) {
+    const reason =
+      error instanceof Error ? error.message : "cfo_ultra_runtime_unavailable";
+    console.error("[CFO_ULTRA][API]", reason);
+
+    return NextResponse.json(
+      {
+        ok: false,
+        status: "unavailable",
+        error: "Não foi possível consultar a fonte financeira oficial.",
+        source: "public.vw_financeiro_resumo",
+      },
+      { status: 503, headers: { "Cache-Control": "private, no-store" } }
     );
   }
 }

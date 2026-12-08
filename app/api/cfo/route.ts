@@ -3,6 +3,7 @@
 // PecuariaTech – API CFO Inteligente Premium
 
 import { NextRequest, NextResponse } from "next/server";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
@@ -36,6 +37,16 @@ export async function GET(req: NextRequest) {
         { ok: false, error: operationalAccess.reason },
         {
           status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+    const planGate = await requireBenefitSSR("cfo", req);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
           headers: { "Cache-Control": "private, no-store" },
         }
       );
@@ -89,6 +100,16 @@ export async function POST(req: NextRequest) {
         { ok: false, error: operationalAccess.reason },
         {
           status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+    const planGate = await requireBenefitSSR("cfo", req);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
           headers: { "Cache-Control": "private, no-store" },
         }
       );

@@ -131,15 +131,18 @@ async function fetchWithTimeout(url: URL, init: RequestInit): Promise<Response> 
 }
 
 
-async function fetchCommercialWeather(url: URL): Promise<Response> {
+async function fetchMetNorwayWeather(url: URL, userAgent: string): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), RUNTIME_TIMEOUT_MS);
   try {
     return await fetch(url, {
       method: "GET",
-      headers: { Accept: "application/json" },
+      headers: {
+        Accept: "application/json",
+        "User-Agent": userAgent,
+      },
       signal: controller.signal,
-      next: { revalidate: 900 },
+      next: { revalidate: 10_800 },
     });
   } finally {
     clearTimeout(timeoutId);
@@ -618,75 +621,179 @@ export async function GET(request: NextRequest) {
         provider_configured: false,
         data_available: false,
         reason: (pasturesWithCoordinates.length
-          ? "weather_provider_not_configured"
+          ? "weather_contact_identity_not_configured"
           : "pasture_coordinates_missing") as string | null,
         source_name: null as string | null,
         source_url: null as string | null,
+        license_url: null as string | null,
+        attribution_text: null as string | null,
+        forecast_model: null as string | null,
         current_weather: null as WeatherCurrent | null,
         daily_forecast: [] as WeatherDay[],
         location_name: null as string | null,
       },
     };
 
-    // Open-Meteo: somente endpoint comercial e somente com credencial de servidor.
-    // Uma única coordenada-base evita multiplicar chamadas por cada piquete.
-    const weatherApiKey = process.env.OPEN_METEO_API_KEY?.trim();
+    // MET Norway Locationforecast 2.0: previsão global, inclusive uso comercial
+    // sob CC BY 4.0. O User-Agent deve identificar a aplicação e fornecer
+    // uma URL pública com dados de contato, conforme os termos do provedor.
+    // Cache de 3h e coordenadas truncadas em 4 casas decimais são requisitos
+    // operacionais para reduzir consultas idênticas e respeitar os termos.
+    const weatherUserAgent = process.env.METNORWAY_USER_AGENT?.trim();
+    const contactAt = weatherUserAgent?.indexOf("@") ?? -1;
+    const contactDomain = contactAt > 0
+      ? weatherUserAgent?.slice(contactAt + 1) ?? ""
+      : "";
+    const weatherUserAgentHasContact = Boolean(
+      weatherUserAgent &&
+      (
+        weatherUserAgent.includes("https://") ||
+        weatherUserAgent.includes("http://") ||
+        (contactDomain.includes(".") && !contactDomain.includes(" "))
+      )
+    );
     const weatherLocation = pasturesWithCoordinates[0] ?? null;
-    if (weatherLocation && weatherApiKey) {
-      preventiveContext.climate.provider_configured = true;
-      preventiveContext.climate.source_name = "Open-Meteo — API comercial";
-      preventiveContext.climate.source_url = "https://open-meteo.com/";
-      preventiveContext.climate.location_name = weatherLocation.nome;
-      preventiveContext.climate.reason = "weather_provider_pending_response";
-      try {
-        const weatherUrl = new URL("https://customer-api.open-meteo.com/v1/forecast");
-        weatherUrl.searchParams.set("latitude", String(weatherLocation.latitude));
-        weatherUrl.searchParams.set("longitude", String(weatherLocation.longitude));
-        weatherUrl.searchParams.set("current", "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m");
-        weatherUrl.searchParams.set("daily", "temperature_2m_max,temperature_2m_min,precipitation_sum");
-        weatherUrl.searchParams.set("forecast_days", "3");
-        weatherUrl.searchParams.set("timezone", "auto");
-        weatherUrl.searchParams.set("apikey", weatherApiKey);
+    if (weatherLocation && weatherUserAgent && weatherUserAgentHasContact) {
+      const latitude = Number(Number(weatherLocation.latitude).toFixed(4));
+      const longitude = Number(Number(weatherLocation.longitude).toFixed(4));
+      const validCoordinates =
+        Number.isFinite(latitude) &&
+        Number.isFinite(longitude) &&
+        latitude >= -90 &&
+        latitude <= 90 &&
+        longitude >= -180 &&
+        longitude <= 180;
 
-        const weatherResponse = await fetchCommercialWeather(weatherUrl);
-        const weatherPayload = await weatherResponse.json().catch(() => null);
-        const current = weatherPayload?.current;
-        const daily = weatherPayload?.daily;
-        const hasCurrent = weatherResponse.ok &&
-          current &&
-          Number.isFinite(Number(current.temperature_2m)) &&
-          Number.isFinite(Number(current.relative_humidity_2m));
+      if (!validCoordinates) {
+        preventiveContext.climate.reason = "pasture_coordinates_invalid";
+      } else {
+        preventiveContext.climate.provider_configured = true;
+        preventiveContext.climate.source_name = "MET Norway — Locationforecast 2.0";
+        preventiveContext.climate.source_url =
+          "https://api.met.no/weatherapi/locationforecast/2.0/documentation";
+        preventiveContext.climate.license_url = "https://creativecommons.org/licenses/by/4.0/";
+        preventiveContext.climate.attribution_text =
+          "MET Norway — Locationforecast 2.0, dados sob licença CC BY 4.0";
+        preventiveContext.climate.forecast_model = "ECMWF — previsão global";
+        preventiveContext.climate.location_name = weatherLocation.nome;
+        preventiveContext.climate.reason = "weather_provider_pending_response";
 
-        if (hasCurrent) {
-          preventiveContext.climate.data_available = true;
-          preventiveContext.climate.reason = null;
-          preventiveContext.climate.current_weather = {
-            time: typeof current.time === "string" ? current.time : null,
-            temperature_2m: finiteNumber(current.temperature_2m),
-            relative_humidity_2m: finiteNumber(current.relative_humidity_2m),
-            apparent_temperature: finiteNumber(current.apparent_temperature),
-            precipitation: finiteNumber(current.precipitation),
-            wind_speed_10m: finiteNumber(current.wind_speed_10m),
-          };
-          const dates = Array.isArray(daily?.time) ? daily.time : [];
-          preventiveContext.climate.daily_forecast = dates.slice(0, 3).map((date: string, index: number) => ({
-            date,
-            temperature_max: finiteNumber(daily?.temperature_2m_max?.[index]),
-            temperature_min: finiteNumber(daily?.temperature_2m_min?.[index]),
-            precipitation_mm: finiteNumber(daily?.precipitation_sum?.[index]),
-          }));
-        } else {
-          preventiveContext.climate.reason = weatherResponse.ok
-            ? "weather_payload_incomplete"
-            : "weather_provider_http_error";
-          console.error("[AI_REBANHO][CLIMATE] Resposta meteorológica indisponível:", weatherResponse.status);
+        try {
+          const weatherUrl = new URL(
+            "https://api.met.no/weatherapi/locationforecast/2.0/compact"
+          );
+          weatherUrl.searchParams.set("lat", latitude.toFixed(4));
+          weatherUrl.searchParams.set("lon", longitude.toFixed(4));
+
+          const weatherResponse = await fetchMetNorwayWeather(
+            weatherUrl,
+            weatherUserAgent
+          );
+          const weatherPayload = await weatherResponse.json().catch(() => null);
+          const series = Array.isArray(weatherPayload?.properties?.timeseries)
+            ? weatherPayload.properties.timeseries
+            : [];
+          const first = series[0];
+          const firstDetails = first?.data?.instant?.details;
+          const temperature = finiteNumber(firstDetails?.air_temperature);
+          const humidity = finiteNumber(firstDetails?.relative_humidity);
+          const windMps = finiteNumber(firstDetails?.wind_speed);
+
+          if (
+            weatherResponse.ok &&
+            typeof first?.time === "string" &&
+            temperature !== null &&
+            humidity !== null
+          ) {
+            const nextHour = first?.data?.next_1_hours;
+            const nextSixHours = first?.data?.next_6_hours;
+            preventiveContext.climate.data_available = true;
+            preventiveContext.climate.reason = null;
+            preventiveContext.climate.current_weather = {
+              time: first.time,
+              temperature_2m: temperature,
+              relative_humidity_2m: humidity,
+              apparent_temperature: finiteNumber(
+                firstDetails?.apparent_air_temperature
+              ),
+              precipitation: finiteNumber(
+                nextHour?.details?.precipitation_amount
+              ),
+              wind_speed_10m:
+                windMps === null ? null : Number((windMps * 3.6).toFixed(1)),
+            };
+
+            const byDate = new Map<
+              string,
+              {
+                temperatures: number[];
+                rollingMax: number[];
+                rollingMin: number[];
+                precipitation: number[];
+              }
+            >();
+
+            for (const point of series) {
+              if (typeof point?.time !== "string") continue;
+              const date = point.time.slice(0, 10);
+              const details = point?.data?.instant?.details ?? {};
+              const period6 = point?.data?.next_6_hours?.details ?? {};
+              const period1 = point?.data?.next_1_hours?.details ?? {};
+              const day = byDate.get(date) ?? {
+                temperatures: [],
+                rollingMax: [],
+                rollingMin: [],
+                precipitation: [],
+              };
+
+              const pointTemperature = finiteNumber(details.air_temperature);
+              const rollingMax = finiteNumber(period6.air_temperature_max);
+              const rollingMin = finiteNumber(period6.air_temperature_min);
+              const precipitation = finiteNumber(period1.precipitation_amount);
+
+              if (pointTemperature !== null) day.temperatures.push(pointTemperature);
+              if (rollingMax !== null) day.rollingMax.push(rollingMax);
+              if (rollingMin !== null) day.rollingMin.push(rollingMin);
+              // Somar somente janelas explícitas de 1h evita somar previsões
+              // móveis de 6h que se sobrepõem.
+              if (precipitation !== null) day.precipitation.push(precipitation);
+              byDate.set(date, day);
+            }
+
+            preventiveContext.climate.daily_forecast = Array.from(byDate.entries())
+              .slice(0, 3)
+              .map(([date, values]) => {
+                const maxima = values.rollingMax.length
+                  ? values.rollingMax
+                  : values.temperatures;
+                const minima = values.rollingMin.length
+                  ? values.rollingMin
+                  : values.temperatures;
+                return {
+                  date,
+                  temperature_max: maxima.length ? Math.max(...maxima) : null,
+                  temperature_min: minima.length ? Math.min(...minima) : null,
+                  precipitation_mm: values.precipitation.length
+                    ? Number(values.precipitation.reduce((sum, value) => sum + value, 0).toFixed(1))
+                    : null,
+                };
+              });
+          } else {
+            preventiveContext.climate.reason = weatherResponse.ok
+              ? "weather_payload_incomplete"
+              : `weather_provider_http_${weatherResponse.status}`;
+            console.error(
+              "[AI_REBANHO][CLIMATE] Resposta meteorológica indisponível:",
+              weatherResponse.status
+            );
+          }
+        } catch (error) {
+          preventiveContext.climate.reason =
+            error instanceof Error && error.name === "AbortError"
+              ? "weather_provider_timeout"
+              : "weather_provider_unreachable";
+          console.error("[AI_REBANHO][CLIMATE]", preventiveContext.climate.reason);
         }
-      } catch (error) {
-        preventiveContext.climate.reason =
-          error instanceof Error && error.name === "AbortError"
-            ? "weather_provider_timeout"
-            : "weather_provider_unreachable";
-        console.error("[AI_REBANHO][CLIMATE]", preventiveContext.climate.reason);
       }
     }
 
@@ -840,8 +947,8 @@ export async function GET(request: NextRequest) {
                   daily_forecast: preventiveContext.climate.daily_forecast,
                   locations: pasturesWithCoordinates.slice(0, 20).map((pasture) => ({
                     nome: pasture.nome,
-                    latitude: pasture.latitude,
-                    longitude: pasture.longitude,
+                    latitude: Number(Number(pasture.latitude).toFixed(4)),
+                    longitude: Number(Number(pasture.longitude).toFixed(4)),
                   })),
                 },
               },

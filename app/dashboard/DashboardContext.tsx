@@ -23,6 +23,9 @@ export type DashboardDTO = {
   maturidade_digital: number;
   capital_intelectual: number;
   risco_estrutural: string;
+  quantidade?: number;
+  peso_medio?: number;
+  area_total_ha?: number;
 };
 
 type DashboardContextValue = {

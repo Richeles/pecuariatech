@@ -131,7 +131,12 @@ class TypeInferenceMotor:
             tem_link_pastagem = bool(pastagem_link & colunas)
             tem_meta_piquete = bool(pastagem_paddock_meta & colunas)
 
-            if tem_nome_pastagem and tem_area and tem_forragem:
+            nome_pastagem_explicito = bool(
+                {"nomepastagem", "nomedapastagem", "nomedopasto"} & colunas
+            )
+            if (tem_nome_pastagem and tem_area and tem_forragem) or (
+                nome_pastagem_explicito and tem_area
+            ):
                 return "pastagem"
             nome_generico = "nome" in colunas
             numero_piquete = bool({"numero", "numeropiquete", "numpiquete"} & colunas)
