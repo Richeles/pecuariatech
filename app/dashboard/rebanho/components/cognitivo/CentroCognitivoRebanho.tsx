@@ -1,7 +1,7 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ClipboardList, CloudSun, HeartPulse, Sprout, Syringe, TrendingUp, type LucideIcon } from "lucide-react";
 
 type PreventiveAlert = {
   id: string;
@@ -17,6 +17,20 @@ type PreventiveAlert = {
 
 type NuraPreventiva = {
   version?: string;
+  records?: {
+    vaccinations?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null }>;
+    generic_vaccination_dates?: Array<{ animal_id: string; brinco: string | null; lote: string | null; data_vacina: string; imunogeno_identificado: false }>;
+    treatments?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null }>;
+    sanitary_events?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_evento: string | null }>;
+    management?: {
+      animals_with_paddock_label?: Array<{ animal_id: string; brinco: string | null; lote: string | null; piquete_informado: string; nome_correspondente_no_cadastro: string | null; correspondencia_exata_por_nome: boolean; area_ha: number | string | null; capacidade_ua: number | string | null }>;
+      animals_with_exact_paddock_name_match?: number;
+      animals_without_exact_paddock_name_match?: number;
+      paddocks?: Array<{ id: string; nome: string; area_ha: number | string | null; capacidade_ua: number | string | null; status: string | null }>;
+      relationship_note?: string;
+    };
+    climate?: { provider_configured?: boolean; data_available?: boolean; source_name?: string | null; source_url?: string | null; locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }> };
+  };
   status?: "READY" | "PARTIAL" | "UNAVAILABLE";
   generated_at?: string | null;
   alerts?: PreventiveAlert[];
@@ -53,6 +67,16 @@ type Props = {
   runtimeOnline?: boolean;
   runtimeStatus?: string;
   nuraPreventiva?: NuraPreventiva | null;
+  engordaRows?: Array<{
+    id: string;
+    lote: string | null;
+    peso_inicial: number | string | null;
+    peso_final: number | string | null;
+    data_inicio: string | null;
+    data_fim: string | null;
+    duracao_dias: number | null;
+  }>;
+  engordaStatus?: "loading" | "available" | "not_included" | "error";
 };
 
 type TopicId = "vaccination" | "health" | "climate" | "management" | "gmd" | "data";
@@ -61,7 +85,7 @@ type Topic = {
   id: TopicId;
   label: string;
   subtitle: string;
-  icon: LucideIcon;
+  emoji: string;
   accent: "teal" | "green" | "lime" | "blue" | "amber";
 };
 
@@ -70,42 +94,42 @@ const TOPICS: Topic[] = [
     id: "vaccination",
     label: "Vacinação",
     subtitle: "Calendário e campanhas",
-    icon: Syringe,
+    emoji: "💉",
     accent: "teal",
   },
   {
     id: "health",
     label: "Sanidade",
     subtitle: "Tratamentos e ocorrências",
-    icon: HeartPulse,
+    emoji: "🩺",
     accent: "green",
   },
   {
     id: "climate",
     label: "Clima",
     subtitle: "Temperatura e conforto",
-    icon: CloudSun,
+    emoji: "🌤️",
     accent: "blue",
   },
   {
     id: "management",
     label: "Manejo",
     subtitle: "Pastagem e lotação",
-    icon: Sprout,
+    emoji: "🌱",
     accent: "lime",
   },
   {
     id: "gmd",
     label: "GMD",
     subtitle: "Ganho e evolução do peso",
-    icon: TrendingUp,
+    emoji: "📈",
     accent: "lime",
   },
   {
     id: "data",
     label: "Dados pendentes",
     subtitle: "Completar informações",
-    icon: ClipboardList,
+    emoji: "📋",
     accent: "amber",
   },
 ];
@@ -136,6 +160,76 @@ function civilDate(value?: string | null) {
     month: "2-digit",
     year: "numeric",
   }).format(parsed);
+}
+
+type EngordaRow = {
+  id: string;
+  lote: string | null;
+  peso_inicial: number | string | null;
+  peso_final: number | string | null;
+  data_inicio: string | null;
+  data_fim: string | null;
+  duracao_dias: number | null;
+};
+
+function dateOrdinal(value?: string | null): number | null {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const timestamp = Date.UTC(year, month - 1, day);
+  const date = new Date(timestamp);
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return Math.floor(timestamp / 86_400_000);
+}
+
+function calculateGmd(row: EngordaRow): number | null {
+  const initial = Number(row.peso_inicial);
+  const final = Number(row.peso_final);
+  const start = dateOrdinal(row.data_inicio);
+  const end = dateOrdinal(row.data_fim);
+  if (!Number.isFinite(initial) || !Number.isFinite(final) || initial <= 0 || final <= 0 || start === null || end === null) return null;
+  const days = end - start;
+  if (days <= 0) return null;
+  return Number(((final - initial) / days).toFixed(3));
+}
+
+function gapDestination(gap: string): { href: string; label: string } {
+  const value = gap.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/gmd|pesagem|peso|engorda/.test(value)) return { href: "/pt/dashboard/engorda", label: "Abrir Engorda" };
+  if (/clima|coordenada|latitude|longitude|pastagem|piquete|lotacao|capacidade|area/.test(value)) return { href: "/pt/dashboard/pastagem", label: "Abrir Pastagem" };
+  if (/sanidade|tratamento|evento/.test(value)) return { href: "/pt/dashboard/rebanho#sanidade-animal", label: "Ver sanidade" };
+  return { href: "/pt/dashboard/rebanho#cadastro-animal", label: "Atualizar rebanho" };
+}
+
+function IndividualRecord({
+  title,
+  identifier,
+  lot,
+  date,
+  description,
+}: {
+  title: string;
+  identifier?: string | null;
+  lot?: string | null;
+  date?: string | null;
+  description?: string | null;
+}) {
+  return (
+    <article className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs font-bold text-[#F0F7F2]">{title}</div>
+        <div className="text-[10px] font-semibold text-[#8DE0BF]">
+          {identifier ? \`Brinco \${identifier}\` : "Animal sem brinco identificado"}
+          {lot ? \` · Lote \${lot}\` : ""}
+        </div>
+      </div>
+      {description && <p className="mt-1 text-[11px] leading-relaxed text-[#BBD2C4]">{description}</p>}
+      {date && <p className="mt-2 text-[10px] text-[#8FAF9C]">Data registrada: {civilDate(date)}</p>}
+    </article>
+  );
 }
 
 function levelLabel(level: PreventiveAlert["level"]) {
@@ -192,12 +286,20 @@ export default function CentroCognitivoRebanho({
   runtimeStatus,
   nuraPreventiva,
   gmdRecordsWithoutValidatedUnit,
+  engordaRows = [],
+  engordaStatus = "loading",
 }: Props) {
   const [activeTopic, setActiveTopic] = useState<TopicId | null>(null);
   const [expandedAlert, setExpandedAlert] = useState<string | null>(null);
 
   const alerts = nuraPreventiva?.alerts ?? [];
   const dataGaps = nuraPreventiva?.data_gaps ?? [];
+  const records = nuraPreventiva?.records;
+  const validatedEngorda = useMemo(
+    () => engordaRows.map((row) => ({ ...row, calculated_gmd: calculateGmd(row) })),
+    [engordaRows]
+  );
+  const validatedEngordaCount = validatedEngorda.filter((row) => row.calculated_gmd !== null).length;
 
   const topicCounts = useMemo(
     () =>
@@ -207,10 +309,10 @@ export default function CentroCognitivoRebanho({
           topic.id === "data"
             ? dataGaps.length
             : topic.id === "gmd"
-              ? gmdRecordsWithoutValidatedUnit ?? "—"
+              ? engordaStatus === "available" ? validatedEngordaCount : gmdRecordsWithoutValidatedUnit ?? "—"
               : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
       })),
-    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit]
+    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit, engordaStatus, validatedEngordaCount]
   );
 
   const selectedTopic = TOPICS.find((topic) => topic.id === activeTopic) ?? null;
@@ -308,7 +410,7 @@ export default function CentroCognitivoRebanho({
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${palette.icon}`}>
-                    <topic.icon size={23} strokeWidth={2.5} aria-hidden="true" />
+                    <span className="text-[25px] leading-none drop-shadow-sm" role="img" aria-label={topic.label}>{topic.emoji}</span>
                   </span>
                   <span className={`rounded-lg px-2 py-1 text-xs font-black tabular-nums ${palette.count}`}>
                     {topic.count}
