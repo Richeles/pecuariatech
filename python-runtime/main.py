@@ -1765,21 +1765,26 @@ async def importar_arquivo(
     nivel: int = Form(1),
     x_pi_internal_token: str | None = Header(default=None),
 ):
-    expected_token = (
-        os.getenv("MOTOR_PI_INTERNAL_TOKEN")
-        or os.getenv("ESR_INTERNAL_TOKEN")
-    )
+    # Preview e Produção podem usar segredos distintos. Aceitar cada token
+    # configurado independentemente evita que um ambiente substitua o outro.
+    # Os valores permanecem somente no runtime; nunca são retornados ao cliente.
+    accepted_tokens = [
+        value.strip()
+        for key in ("MOTOR_PI_INTERNAL_TOKEN", "ESR_INTERNAL_TOKEN")
+        if (value := os.getenv(key)) and value.strip()
+    ]
 
-    if not expected_token:
+    if not accepted_tokens:
         return JSONResponse(
             {"error": "Autenticação interna do Motor π não configurada."},
             status_code=503,
         )
 
-    if not x_pi_internal_token or not secrets.compare_digest(
-        x_pi_internal_token,
-        expected_token,
-    ):
+    token_valid = bool(x_pi_internal_token) and any(
+        secrets.compare_digest(x_pi_internal_token, expected)
+        for expected in accepted_tokens
+    )
+    if not token_valid:
         return JSONResponse(
             {"error": "Autenticação interna inválida."},
             status_code=401,
