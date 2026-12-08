@@ -97,6 +97,16 @@ export async function GET(req: NextRequest) {
       process.env.PYTHON_API_URL ||
       "https://pecuariatech-motor-pi.onrender.com";
 
+    const motorPiInternalToken = process.env.MOTOR_PI_INTERNAL_TOKEN?.trim();
+
+    if (!motorPiInternalToken) {
+      console.error("[DASHBOARD][PYTHON] Token interno do Motor π não configurado.");
+      return NextResponse.json(
+        { error: "Motor π temporariamente indisponível" },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
     const url = `${pythonApi}/api/pi/dashboard/${user.id}`;
 
     const controller = new AbortController();
@@ -114,6 +124,7 @@ export async function GET(req: NextRequest) {
       const response = await fetch(url, {
         headers: {
           "Cache-Control": "no-cache",
+          "X-Pi-Internal-Token": motorPiInternalToken,
         },
         signal: controller.signal,
         cache: "no-store",
@@ -165,7 +176,7 @@ export async function GET(req: NextRequest) {
         `[DASHBOARD][PYTHON] Dashboard concluído em ${Date.now() - inicio}ms`
       );
 
-      return NextResponse.json(data);
+      return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
 
     } catch (error: any) {
       const duracao = Date.now() - inicio;

@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Segredo interno compartilhado somente entre Vercel e Motor π.
-    // Fallback mantém compatibilidade com o segredo já usado pelo eixo ESR.
+    // Mantém a chave atual do importador e compatibilidade com o eixo ESR.
     const internalToken =
       process.env.MOTOR_PI_INTERNAL_TOKEN?.trim() ||
       process.env.ESR_INTERNAL_TOKEN?.trim();
