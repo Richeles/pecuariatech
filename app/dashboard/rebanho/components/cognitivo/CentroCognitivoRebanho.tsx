@@ -99,6 +99,7 @@ type Topic = {
   label: string;
   subtitle: string;
   emoji: string;
+  counterLabel: string;
   accent: "teal" | "green" | "lime" | "blue" | "amber";
 };
 
@@ -108,6 +109,7 @@ const TOPICS: Topic[] = [
     label: "Vacinação",
     subtitle: "Calendário e campanhas",
     emoji: "💉",
+    counterLabel: "alertas",
     accent: "teal",
   },
   {
@@ -115,6 +117,7 @@ const TOPICS: Topic[] = [
     label: "Sanidade",
     subtitle: "Tratamentos e ocorrências",
     emoji: "🩺",
+    counterLabel: "alertas",
     accent: "green",
   },
   {
@@ -122,6 +125,7 @@ const TOPICS: Topic[] = [
     label: "Clima",
     subtitle: "Temperatura e conforto",
     emoji: "🌤️",
+    counterLabel: "alertas",
     accent: "blue",
   },
   {
@@ -129,6 +133,7 @@ const TOPICS: Topic[] = [
     label: "Manejo",
     subtitle: "Pastagem e lotação",
     emoji: "🌱",
+    counterLabel: "alertas",
     accent: "lime",
   },
   {
@@ -136,6 +141,7 @@ const TOPICS: Topic[] = [
     label: "GMD",
     subtitle: "Ganho e evolução do peso",
     emoji: "📈",
+    counterLabel: "ciclos",
     accent: "lime",
   },
   {
@@ -143,6 +149,7 @@ const TOPICS: Topic[] = [
     label: "Dados pendentes",
     subtitle: "Completar informações",
     emoji: "📋",
+    counterLabel: "pendências",
     accent: "amber",
   },
 ];
@@ -376,7 +383,7 @@ export default function CentroCognitivoRebanho({
               NURA Preventiva 360°
             </h2>
             <p className="mt-1 text-xs text-white/80 md:text-sm">
-              Escolha um assunto para consultar os alertas e orientações da fazenda.
+              Acompanhe o rebanho e veja quais ações merecem atenção na fazenda.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -395,10 +402,10 @@ export default function CentroCognitivoRebanho({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#57CDA8]">
-              Painel de assuntos
+              Acompanhamento inteligente
             </div>
             <h3 className="mt-1 text-base font-extrabold text-[#F0F7F2] md:text-lg">
-              Onde deseja consultar?
+              O que precisa da sua atenção?
             </h3>
           </div>
           {updatedAt && (
@@ -425,8 +432,9 @@ export default function CentroCognitivoRebanho({
                   <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${palette.icon}`}>
                     <span className="text-[25px] leading-none drop-shadow-sm" role="img" aria-label={topic.label}>{topic.emoji}</span>
                   </span>
-                  <span className={`rounded-lg px-2 py-1 text-xs font-black tabular-nums ${palette.count}`}>
-                    {topic.count}
+                  <span className={`inline-flex items-baseline rounded-lg px-2 py-1 ${palette.count}`} aria-label={`${topic.count} ${topic.counterLabel}`}>
+                    <span className="text-xs font-black tabular-nums">{topic.count}</span>
+                    <span className="ml-1 text-[8px] font-bold uppercase tracking-wide">{topic.counterLabel}</span>
                   </span>
                 </div>
                 <div className="mt-3 text-sm font-extrabold leading-tight text-[#F0F7F2]">
@@ -437,20 +445,13 @@ export default function CentroCognitivoRebanho({
                 </p>
                 <div className="mt-3 flex items-center justify-between">
                   <span className="text-[10px] font-bold text-[#5BD7B2]">
-                    {selected ? "Fechar" : "Abrir tópico"}
+                    {selected ? "Fechar" : "Ver acompanhamento"}
                   </span>
                   <span className="text-sm font-bold text-[#5BD7B2]" aria-hidden="true">
                     {selected ? "−" : "↗"}
                   </span>
                 </div>
-                <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#315342]">
-                  <div
-                    className={`h-full rounded-full ${palette.bar}`}
-                    style={{
-                      width: `${typeof topic.count === "number" && topic.count > 0 ? Math.max(12, Math.min(100, topic.count * 18)) : 0}%`,
-                    }}
-                  />
-                </div>
+                <div className="mt-3 h-px w-full bg-[#315342]" />
               </button>
             );
           })}
@@ -923,7 +924,7 @@ export default function CentroCognitivoRebanho({
               ↗
             </span>
             <p className="text-xs text-[#B4CCBE]">
-              Clique em um dos tópicos acima para abrir somente as informações daquele assunto.
+              Selecione um assunto para ver os registros da fazenda, entender a situação e seguir para a próxima ação.
             </p>
           </div>
         )}
