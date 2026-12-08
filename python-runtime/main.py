@@ -2225,6 +2225,9 @@ async def importar_arquivo(
             "recomendacao": recomendacao,
             "modulos": {
                 "financeiro": tipo_final == "financeiro",
+                "rebanho": tipo_final == "rebanho",
+                "pastagem": tipo_final == "pastagem",
+                "engorda": tipo_final == "engorda",
                 "dashboard": tipo_final == "financeiro",
                 "views": tipo_final == "financeiro",
                 "motor_pi": True,
