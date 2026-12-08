@@ -11,6 +11,9 @@ sys.modules["supabase_client"] = supabase_stub
 from docx import Document
 from openpyxl import Workbook
 from reportlab.pdfgen import canvas
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import letter
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
 
 from main import UniversalImporter
 from core.omega.motors.type_inference import TypeInferenceMotor
@@ -160,6 +163,103 @@ class MotorPiFileReaderTests(unittest.TestCase):
         self.assertIn("Relatorio financeiro", result["texto"])
         self.assertTrue(result["linhas"])
         self.assertIsInstance(result["tabelas"], list)
+
+
+    def _docx_table(self, headers, values):
+        document = Document()
+        table = document.add_table(rows=1, cols=len(headers))
+        for index, value in enumerate(headers):
+            table.cell(0, index).text = str(value)
+        row = table.add_row()
+        for index, value in enumerate(values):
+            row.cells[index].text = str(value)
+        buffer = io.BytesIO()
+        document.save(buffer)
+        return buffer.getvalue()
+
+    def _pdf_table(self, headers, values):
+        buffer = io.BytesIO()
+        document = SimpleDocTemplate(buffer, pagesize=letter)
+        table = Table([headers, values], repeatRows=1)
+        table.setStyle(TableStyle([
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ]))
+        document.build([table])
+        return buffer.getvalue()
+
+    def test_docx_tabular_supports_rebanho_pastagem_and_engorda(self):
+        fixtures = [
+            (
+                "rebanho",
+                ["Brinco", "Lote", "Sexo", "Raça", "Peso Entrada (kg)", "Data Nascimento"],
+                ["DOCX-R-001", "Lote R", "F", "Nelore", "280", "15/03/2024"],
+                UniversalImporter.normalizar_rebanho,
+            ),
+            (
+                "pastagem",
+                ["Nome da Pastagem", "Área (ha)", "Forragem"],
+                ["Pasto DOCX", "18.5", "Brachiaria brizantha"],
+                UniversalImporter.normalizar_pastagem,
+            ),
+            (
+                "engorda",
+                ["Lote", "Peso Inicial (kg)", "Peso Atual (kg)", "GMD"],
+                ["Lote DOCX", "350", "420", "1.1"],
+                UniversalImporter.normalizar_engorda,
+            ),
+        ]
+
+        for module, headers, values, normalizer in fixtures:
+            with self.subTest(module=module):
+                payload = self._docx_table(headers, values)
+                detected = UniversalImporter.detectar(f"{module}.docx", payload)
+                self.assertTrue(detected["valido"])
+                self.assertEqual(detected["formato"], "docx")
+
+                rows = UniversalImporter.ler(payload, "docx")
+                self.assertEqual(TypeInferenceMotor._inferir(rows, "docx"), module)
+
+                records, warnings = normalizer(rows, "docx")
+                self.assertEqual(warnings, [])
+                self.assertEqual(len(records), 1)
+
+    def test_pdf_tabular_supports_rebanho_pastagem_and_engorda(self):
+        fixtures = [
+            (
+                "rebanho",
+                ["Brinco", "Lote", "Sexo", "Peso Entrada (kg)", "Data Nascimento"],
+                ["PDF-R-001", "Lote PDF", "F", "265", "10/02/2024"],
+                UniversalImporter.normalizar_rebanho,
+            ),
+            (
+                "pastagem",
+                ["Nome da Pastagem", "Área (ha)", "Forragem"],
+                ["Pasto PDF", "22.5", "Panicum maximum"],
+                UniversalImporter.normalizar_pastagem,
+            ),
+            (
+                "engorda",
+                ["Lote", "Peso Inicial (kg)", "Peso Atual (kg)", "GMD"],
+                ["Lote PDF", "360", "430", "1.0"],
+                UniversalImporter.normalizar_engorda,
+            ),
+        ]
+
+        for module, headers, values, normalizer in fixtures:
+            with self.subTest(module=module):
+                payload = self._pdf_table(headers, values)
+                detected = UniversalImporter.detectar(f"{module}.pdf", payload)
+                self.assertTrue(detected["valido"])
+                self.assertEqual(detected["formato"], "pdf")
+
+                raw = UniversalImporter.ler(payload, "pdf", detected.get("engine"))
+                self.assertEqual(TypeInferenceMotor._inferir(raw, "pdf"), module)
+
+                records, warnings = normalizer(raw, "pdf")
+                self.assertEqual(warnings, [])
+                self.assertEqual(len(records), 1)
 
 
 if __name__ == "__main__":
