@@ -327,6 +327,15 @@ export default function CentroCognitivoRebanho({
   const [birthDateDrafts, setBirthDateDrafts] = useState<Record<string, string>>({});
   const [birthDateSaving, setBirthDateSaving] = useState<string | null>(null);
   const [birthDateFeedback, setBirthDateFeedback] = useState<Record<string, { type: "success" | "error"; message: string }>>({});
+  const [healthForm, setHealthForm] = useState({
+    action: "registrar_tratamento" as "registrar_tratamento" | "registrar_evento_sanitario",
+    animal_id: "",
+    tipo: "",
+    descricao: "",
+    data_registro: "",
+  });
+  const [healthSubmitting, setHealthSubmitting] = useState(false);
+  const [healthFeedback, setHealthFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   const alerts = nuraPreventiva?.alerts ?? [];
   const dataGaps = nuraPreventiva?.data_gaps ?? [];
@@ -412,6 +421,48 @@ export default function CentroCognitivoRebanho({
       });
     } finally {
       setVaccinationSubmitting(false);
+    }
+  }
+
+  async function handleRegisterHealthRecord(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setHealthSubmitting(true);
+    setHealthFeedback(null);
+    try {
+      const payload = {
+        action: healthForm.action,
+        animal_id: healthForm.animal_id,
+        tipo: healthForm.tipo,
+        descricao: healthForm.descricao,
+        ...(healthForm.action === "registrar_evento_sanitario"
+          ? { data_evento: healthForm.data_registro }
+          : { data_aplicacao: healthForm.data_registro }),
+      };
+      const response = await fetch("/api/rebanho", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || result?.ok !== true) {
+        throw new Error(result?.error || "Não foi possível registrar a informação sanitária.");
+      }
+      setHealthFeedback({
+        type: "success",
+        message: healthForm.action === "registrar_evento_sanitario"
+          ? "Ocorrência registrada no histórico sanitário."
+          : "Tratamento registrado no histórico individual.",
+      });
+      setHealthForm((current) => ({ ...current, tipo: "", descricao: "", data_registro: "" }));
+      onRefresh?.();
+    } catch (error) {
+      setHealthFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Falha ao registrar a informação sanitária.",
+      });
+    } finally {
+      setHealthSubmitting(false);
     }
   }
 
@@ -860,7 +911,55 @@ export default function CentroCognitivoRebanho({
                 ) : (
                   <EmptyTopic text="A consulta não retornou registros individuais de tratamento ou eventos. Ausência de histórico não comprova ausência de ocorrência." />
                 )}
-                {selectedAlerts.length > 0 ? (
+                                {records?.animals?.length ? (
+                  <form onSubmit={handleRegisterHealthRecord} className="space-y-3 rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Atualizar histórico sanitário</div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[#C4D8CB]">Registre tratamentos e ocorrências vinculados a um animal. A NURA organiza os dados e não substitui avaliação veterinária.</p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Tipo de registro</span>
+                        <select value={healthForm.action} onChange={(event) => setHealthForm((current) => ({ ...current, action: event.target.value as "registrar_tratamento" | "registrar_evento_sanitario" }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                          <option value="registrar_tratamento">Tratamento / aplicação</option>
+                          <option value="registrar_evento_sanitario">Ocorrência sanitária</option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Animal</span>
+                        <select required value={healthForm.animal_id} onChange={(event) => setHealthForm((current) => ({ ...current, animal_id: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                          <option value="">Selecione o animal</option>
+                          {records.animals.map((animal) => (
+                            <option key={animal.animal_id} value={animal.animal_id}>
+                              {animal.brinco || animal.animal_id.slice(0, 8)}{animal.lote ? " · Lote " + animal.lote : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Tipo</span>
+                        <input required maxLength={120} value={healthForm.tipo} onChange={(event) => setHealthForm((current) => ({ ...current, tipo: event.target.value }))} placeholder={healthForm.action === "registrar_evento_sanitario" ? "Ex.: ocorrência, observação" : "Ex.: tratamento, vermifugação"} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Data</span>
+                        <input type="date" required max={new Date().toISOString().slice(0, 10)} value={healthForm.data_registro} onChange={(event) => setHealthForm((current) => ({ ...current, data_registro: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                      </label>
+                    </div>
+                    <label className="block">
+                      <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Descrição</span>
+                      <textarea required maxLength={500} rows={2} value={healthForm.descricao} onChange={(event) => setHealthForm((current) => ({ ...current, descricao: event.target.value }))} placeholder="Descreva o que foi realizado ou observado" className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                    </label>
+                    {healthFeedback && (
+                      <p role="status" className={healthFeedback.type === "success" ? "text-[11px] text-[#8DE0BF]" : "text-[11px] text-[#F2B9A9]"}>{healthFeedback.message}</p>
+                    )}
+                    <button type="submit" disabled={healthSubmitting} className="rounded-lg bg-[#DFF3E5] px-4 py-2 text-xs font-black text-[#17613A] disabled:opacity-60">
+                      {healthSubmitting ? "Salvando..." : "Salvar registro sanitário"}
+                    </button>
+                  </form>
+                ) : (
+                  <EmptyTopic text="Cadastre ou importe os animais antes de registrar tratamentos ou ocorrências." />
+                )}
+{selectedAlerts.length > 0 ? (
                   <div className="divide-y divide-[#31523F] rounded-xl border border-[#31523F] bg-[#153A2A]">
                     {selectedAlerts.map((alert) => {
                       const expanded = expandedAlert === alert.id;
