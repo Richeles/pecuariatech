@@ -72,8 +72,13 @@ def _alerta(
     acao,
     fonte,
     confianca="high",
+    referencia_override=None,
 ):
-    referencia = SOURCES.get(fonte, {})
+    referencia = (
+        referencia_override
+        if isinstance(referencia_override, dict)
+        else SOURCES.get(fonte, {})
+    )
     return {
         "id": identificador,
         "level": nivel,
@@ -382,6 +387,11 @@ def gerar_nura_preventiva(contexto):
                     "Observe os animais nos horários quentes e assegure sombra e água.",
                     "thermal_comfort",
                     "partial",
+                    referencia_override={
+                        "name": climate.get("source_name"),
+                        "url": climate.get("source_url"),
+                        "date": climate.get("source_date"),
+                    },
                 )
             )
     elif _contagem(pasture.get("pastures_with_coordinates")) == 0:
@@ -398,7 +408,7 @@ def gerar_nura_preventiva(contexto):
                     "A NURA não utilizou localização estimada do navegador."
                 ),
                 "Cadastre latitude e longitude da pastagem e habilite uma fonte meteorológica apropriada ao uso comercial.",
-                "thermal_comfort",
+                None,
                 "high",
             )
         )
@@ -414,7 +424,7 @@ def gerar_nura_preventiva(contexto):
                     "meteorológica configurada e validada para fornecer dados locais."
                 ),
                 "Configurar provedor meteorológico autorizado para uso comercial.",
-                "thermal_comfort",
+                None,
                 "high",
             )
         )
