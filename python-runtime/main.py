@@ -73,6 +73,7 @@ class TraceResonance:
 # =========================================================
 from application.dashboard_application import gerar_dashboard_dto
 from core.omega.kernel import OmegaKernel
+from core.omega.motors.type_inference import TypeInferenceMotor
 
 # =========================================================
 # RELATÓRIOS (ORIGINAL)
@@ -1368,6 +1369,313 @@ class UniversalImporter:
         return "financeiro"
 
 # =========================================================
+# IMPORTAÇÃO XLSX MULTISSETORIAL — UMA ABA / UM MÓDULO
+# Usa o mesmo OmegaKernel, Plan Gate e PersistenceMotor existentes.
+# Não cria endpoints, tabelas ou contratos paralelos.
+# =========================================================
+def processar_xlsx_multissetorial(
+    *,
+    user_id: str,
+    filename: str,
+    conteudo: bytes,
+    planilhas: list[dict],
+    beneficios: dict,
+    trace_id: str,
+):
+    beneficio_por_tipo = {
+        "financeiro": "financeiro",
+        "rebanho": "rebanho",
+        "pastagem": "pastagem",
+        "engorda": "engorda_base",
+    }
+    reconhecidas = []
+    nao_reconhecidas = []
+
+    for sheet in planilhas:
+        rows = sheet.get("linhas") or []
+        nome = str(sheet.get("nome") or "Aba").strip()
+        if not rows:
+            continue
+        tipo = TypeInferenceMotor._inferir(rows, "excel")
+        if tipo == "unknown":
+            nao_reconhecidas.append({
+                "aba": nome,
+                "status": "nao_reconhecida",
+                "mensagem": "Cabeçalhos não identificam um módulo com segurança; a aba não foi gravada.",
+                "linhas": len(rows),
+            })
+            continue
+        reconhecidas.append({
+            "nome": nome,
+            "linhas": rows,
+            "tipo": tipo,
+        })
+
+    if not reconhecidas:
+        return JSONResponse(
+            {
+                "ok": False,
+                "status": "type_unresolved",
+                "error": "Nenhuma aba contém cabeçalhos reconhecidos para Financeiro, Rebanho, Pastagem ou Engorda.",
+                "planilhas_encontradas": len(planilhas),
+                "abas": nao_reconhecidas,
+                "trace_id": trace_id,
+            },
+            status_code=422,
+        )
+
+    # Valida todos os benefícios antes de iniciar a primeira persistência.
+    sem_beneficio = [
+        {
+            "aba": item["nome"],
+            "modulo": item["tipo"],
+            "beneficio": beneficio_por_tipo[item["tipo"]],
+        }
+        for item in reconhecidas
+        if beneficios.get(beneficio_por_tipo[item["tipo"]]) is not True
+    ]
+    if sem_beneficio:
+        return JSONResponse(
+            {
+                "ok": False,
+                "status": "blocked",
+                "error": "O plano autenticado não inclui todos os módulos identificados no arquivo. Nenhuma aba foi persistida.",
+                "modulos_bloqueados": sem_beneficio,
+                "trace_id": trace_id,
+            },
+            status_code=403,
+        )
+
+    # Cria pastagens-pai antes das abas de piquetes-filhos, preservando pastagem_id.
+    def is_pasture_parent(item):
+        if item["tipo"] != "pastagem":
+            return False
+        first = item["linhas"][0] if item["linhas"] else {}
+        headers = {TypeInferenceMotor._normalizar_coluna(key) for key in first.keys()}
+        return bool({"nome", "nomepastagem"} & headers) and not bool(
+            {"piquete", "nomepiquete", "identificacaopiquete"} & headers
+        )
+
+    reconhecidas.sort(key=lambda item: 0 if is_pasture_parent(item) else 1)
+
+    resultados = []
+    canonical_por_modulo = {}
+    totais = {
+        "linhas_extraidas": 0,
+        "normalizados": 0,
+        "inseridos": 0,
+        "novos_confirmados": 0,
+        "ja_existiam": 0,
+        "erros": 0,
+    }
+    estados = []
+    avisos_globais = []
+
+    for indice, sheet in enumerate(reconhecidas, start=1):
+        sheet_name = sheet["nome"]
+        module = sheet["tipo"]
+        rows = sheet["linhas"]
+        scope = f"{indice}:{sheet_name.casefold()}"
+        sheet_trace = f"{trace_id}-{indice}"
+
+        kernel = OmegaKernel()
+        kernel.boot()
+        result = kernel.processar(
+            user_id=user_id,
+            conteudo=conteudo,
+            formato="excel",
+            filename=f"{filename}::{sheet_name}",
+            dados_brutos=rows,
+            tipo="auto",
+            beneficios=beneficios,
+            persistence_scope=scope,
+        )
+
+        facts = result["facts"]
+        actual_module = facts.get("tipo", {}).get("value", "unknown")
+        canonical = kernel.center.read("canonical_model") or []
+        persistence_status = kernel.center.read("persistence.status", "pending")
+        inserted = int(kernel.center.read("inseridos", 0) or 0)
+        errors = int(kernel.center.read("erros", 0) or 0)
+        warnings = kernel.center.read("normalization.errors", []) or []
+        validation_errors = kernel.center.read("validation.errors", []) or []
+        persistence_errors = kernel.center.read("persistence.errors", []) or []
+        new_confirmed = int(kernel.center.read("persistence.novos_confirmados", 0) or 0)
+        already_existed = int(kernel.center.read("persistence.reutilizados", 0) or 0)
+
+        if actual_module != module:
+            persistence_status = "type_mismatch"
+            errors = max(errors, len(rows))
+            warnings = list(warnings) + [
+                f"Aba {sheet_name}: módulo inferido divergiu entre a pré-validação e o OmegaKernel; nenhum resultado desta aba será declarado como concluído."
+            ]
+
+        if persistence_status == "blocked":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "blocked",
+                    "error": "O Plan Gate bloqueou uma aba após a validação inicial. Confira os benefícios do módulo; a operação pode conter resultados anteriores.",
+                    "aba": sheet_name,
+                    "module": actual_module,
+                    "possibly_persisted": totais["inseridos"] > 0 or inserted > 0,
+                    "abas_processadas": resultados,
+                    "trace_id": trace_id,
+                },
+                status_code=403,
+            )
+
+        sheet_result = {
+            "aba": sheet_name,
+            "modulo": actual_module,
+            "linhas_extraidas": len(rows),
+            "normalizados": len(canonical),
+            "inseridos": inserted,
+            "novos_confirmados": new_confirmed,
+            "ja_existiam": already_existed,
+            "erros": errors,
+            "persistence_status": persistence_status,
+            "avisos": warnings,
+            "erros_validacao": validation_errors + persistence_errors,
+        }
+        resultados.append(sheet_result)
+        estados.append(persistence_status)
+        canonical_por_modulo.setdefault(actual_module, []).extend(canonical)
+        avisos_globais.extend(warnings)
+
+        totais["linhas_extraidas"] += len(rows)
+        totais["normalizados"] += len(canonical)
+        totais["inseridos"] += inserted
+        totais["novos_confirmados"] += new_confirmed
+        totais["ja_existiam"] += already_existed
+        totais["erros"] += errors
+
+        TraceResonance.emit(
+            trace_id=sheet_trace,
+            stage="ABA_PERSISTIDA",
+            status=persistence_status.upper(),
+            count=inserted,
+            extra={"aba": sheet_name, "modulo": actual_module, "erros": errors},
+        )
+
+        if persistence_status == "unknown":
+            break
+
+    unknown = "unknown" in estados or "type_mismatch" in estados
+    partial = bool(nao_reconhecidas) or any(
+        state not in {"done"} for state in estados
+    ) or bool(avisos_globais)
+    if unknown:
+        status = "unknown"
+    elif partial:
+        status = "partial"
+    elif estados and all(state == "done" for state in estados):
+        status = "done"
+    else:
+        status = "failed"
+
+    if status == "unknown":
+        http_status = 503
+    elif status == "partial":
+        http_status = 207
+    elif status == "done":
+        http_status = 200
+    else:
+        http_status = 422
+
+    financeiro = canonical_por_modulo.get("financeiro", [])
+    rebanho = canonical_por_modulo.get("rebanho", [])
+    financeiro_analytics = analisar_financeiro(financeiro) if financeiro else None
+    analise_rebanho = analisar_rebanho(rebanho) if rebanho else None
+
+    auditoria = {
+        "receita_total": 0.0,
+        "despesa_total": 0.0,
+        "lucro": 0.0,
+        "roi": None,
+        "margem": None,
+        "resultado_sobre_despesas_percentual": None,
+    }
+    if financeiro_analytics:
+        auditoria.update({
+            "receita_total": float(financeiro_analytics["total_receitas_decimal"]),
+            "despesa_total": float(financeiro_analytics["total_despesas_decimal"]),
+            "lucro": float(financeiro_analytics["resultado_decimal"]),
+            "roi": financeiro_analytics["roi"],
+            "margem": numero_json(financeiro_analytics["margem_decimal"]),
+            "resultado_sobre_despesas_percentual": financeiro_analytics["roi"],
+        })
+
+    modules = sorted({item["tipo"] for item in reconhecidas})
+    relatorio = {
+        "ok": status == "done",
+        "status": status,
+        "persistence_status": status,
+        "mensagem": (
+            f"Importação multissetorial: {totais['inseridos']} registros confirmados em {len(resultados)} aba(s)."
+            if status == "done"
+            else "Importação multissetorial com pendências. Consulte o resultado de cada aba antes de reenviar."
+        ),
+        "arquivo": filename,
+        "formato": "EXCEL",
+        "tamanho": f"{len(conteudo)} bytes",
+        "planilhas_encontradas": len(planilhas),
+        "planilhas_processadas": len(resultados),
+        "abas": resultados + nao_reconhecidas,
+        "modulo_importado": modules[0] if len(modules) == 1 else "multissetorial",
+        "modulos_importados": modules,
+        "lancamentos_estimados": totais["normalizados"],
+        "linhas_extraidas": totais["linhas_extraidas"],
+        "duplicidades": None,
+        "duplicidades_verificadas": False,
+        "inconsistencia": totais["erros"] + len(nao_reconhecidas),
+        "avisos_normalizacao": avisos_globais + [
+            f"Aba {item['aba']}: {item['mensagem']}" for item in nao_reconhecidas
+        ],
+        "auditoria": auditoria,
+        "analise_operacional": {
+            **({"financeiro": financeiro_analytics["payload"]} if financeiro_analytics else {}),
+            **({"rebanho": analise_rebanho} if analise_rebanho else {}),
+        } or None,
+        "modulos": {
+            "financeiro": "financeiro" in modules,
+            "dashboard": bool(modules),
+            "views": bool(modules),
+            "motor_pi": True,
+            "linha_tempo": False,
+            "planilha_operacional": False,
+            "especialistas": False,
+        },
+        "proximas_acoes": [
+            f"Conferir os dados importados no módulo {module}."
+            for module in modules
+        ],
+        "ia_usada": False,
+        "inseridos": totais["inseridos"],
+        "novos_confirmados": totais["novos_confirmados"],
+        "ja_existiam": totais["ja_existiam"],
+        "idempotencia_verificada": True,
+        "erros": totais["erros"] + len(nao_reconhecidas),
+        "trace_id": trace_id,
+        "ressonancia": {
+            "upload": 1,
+            "abas_processadas": len(resultados),
+            "linhas_extraidas": totais["linhas_extraidas"],
+            "normalizados": totais["normalizados"],
+            "persistencia_real": totais["inseridos"],
+            "erros": totais["erros"] + len(nao_reconhecidas),
+        },
+    }
+
+    if status == "unknown":
+        relatorio["error"] = "O resultado de uma ou mais abas é inconclusivo. Consulte cada módulo antes de reenviar o arquivo."
+        relatorio["possibly_persisted"] = True
+        relatorio["reenvio_automatico"] = False
+
+    return JSONResponse(relatorio, status_code=http_status)
+
+
+# =========================================================
 # ENDPOINT DE IMPORTAÇÃO – MULTI-TIPO (COM INFERÊNCIA AUTOMÁTICA)
 # =========================================================
 @app.post("/api/importar/arquivo")
@@ -1475,7 +1783,26 @@ async def importar_arquivo(
             )
 
         engine = info.get("engine")
-        dados_brutos = UniversalImporter.ler(conteudo, info["formato"], engine=engine)
+        if info["formato"] == "excel":
+            planilhas_excel = UniversalImporter.ler_planilhas(conteudo)
+            if not planilhas_excel:
+                return JSONResponse(
+                    {"error": "Nenhuma aba com dados tabulares foi encontrada.", "request_id": request_id},
+                    status_code=400,
+                )
+            if tipo == "auto" and len(planilhas_excel) > 1:
+                return processar_xlsx_multissetorial(
+                    user_id=user_id,
+                    filename=file.filename,
+                    conteudo=conteudo,
+                    planilhas=planilhas_excel,
+                    beneficios=beneficios_data,
+                    trace_id=trace_id,
+                )
+            # Para uma planilha útil, não depende de ela ser a primeira aba do arquivo.
+            dados_brutos = planilhas_excel[0]["linhas"]
+        else:
+            dados_brutos = UniversalImporter.ler(conteudo, info["formato"], engine=engine)
         if not dados_brutos:
             return JSONResponse({"error": "Nenhum dado encontrado.", "request_id": request_id}, status_code=400)
 
