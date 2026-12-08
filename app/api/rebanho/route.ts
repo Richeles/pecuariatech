@@ -302,6 +302,79 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, message: "Vacinação registrada no histórico individual.", data }, { status: 201 });
     }
 
+    if (body?.action === "registrar_tratamento" || body?.action === "registrar_evento_sanitario") {
+      const isSanitaryEvent = body.action === "registrar_evento_sanitario";
+      const animalId = String(body.animal_id ?? "").trim();
+      const tipo = asTrimmedText(body.tipo, 120);
+      const descricao = asTrimmedText(body.descricao, 500);
+      const dataRegistro = isSanitaryEvent ? body.data_evento : body.data_aplicacao;
+
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(animalId)) {
+        return NextResponse.json({ ok: false, error: "ID do animal inválido." }, { status: 400 });
+      }
+      if (!tipo || !descricao) {
+        return NextResponse.json({ ok: false, error: "Informe o tipo e a descrição do registro." }, { status: 400 });
+      }
+      if (!isValidDateOnly(dataRegistro)) {
+        return NextResponse.json({ ok: false, error: "Data do registro inválida." }, { status: 400 });
+      }
+      if (dataRegistro > new Date().toISOString().slice(0, 10)) {
+        return NextResponse.json({ ok: false, error: "A data do registro não pode estar no futuro." }, { status: 400 });
+      }
+
+      const adminDb = createAdminDataClient();
+      const { data: ownedAnimal, error: ownerError } = await adminDb
+        .from("animais")
+        .select("id")
+        .eq("id", animalId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (ownerError) {
+        console.error("[REBANHO][SANIDADE][OWNER]", ownerError.code);
+        return NextResponse.json({ ok: false, error: "Não foi possível validar o animal." }, { status: 500 });
+      }
+      if (!ownedAnimal) {
+        return NextResponse.json({ ok: false, error: "Animal não encontrado nesta fazenda." }, { status: 404 });
+      }
+
+      if (isSanitaryEvent) {
+        const { data, error } = await adminDb
+          .from("eventos_sanitarios")
+          .insert({
+            animal_id: ownedAnimal.id,
+            tipo,
+            descricao,
+            data_evento: dataRegistro,
+          })
+          .select("id,animal_id,tipo,descricao,data_evento")
+          .single();
+
+        if (error) {
+          console.error("[REBANHO][SANIDADE][EVENT]", error.code);
+          return NextResponse.json({ ok: false, error: "Não foi possível registrar a ocorrência sanitária." }, { status: 500 });
+        }
+        return NextResponse.json({ ok: true, message: "Ocorrência sanitária registrada.", data }, { status: 201 });
+      }
+
+      const { data, error } = await adminDb
+        .from("animal_tratamentos")
+        .insert({
+          animal_id: ownedAnimal.id,
+          tipo,
+          descricao,
+          data_aplicacao: dataRegistro,
+        })
+        .select("id,animal_id,tipo,descricao,data_aplicacao")
+        .single();
+
+      if (error) {
+        console.error("[REBANHO][SANIDADE][TREATMENT]", error.code);
+        return NextResponse.json({ ok: false, error: "Não foi possível registrar o tratamento." }, { status: 500 });
+      }
+      return NextResponse.json({ ok: true, message: "Tratamento registrado no histórico individual.", data }, { status: 201 });
+    }
+
     const brinco =
       body.brinco ??
       body.brinco_id ??
