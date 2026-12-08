@@ -133,7 +133,12 @@ class TypeInferenceMotor:
 
             if tem_nome_pastagem and tem_area and tem_forragem:
                 return "pastagem"
+            nome_generico = "nome" in colunas
+            numero_piquete = bool({"numero", "numeropiquete", "numpiquete"} & colunas)
+            vinculo_explicito = bool({"pastagemid", "pastagemnome", "nomedapastagem", "nomedopasto"} & colunas)
             if tem_piquete and tem_area and (tem_link_pastagem or tem_meta_piquete):
+                return "pastagem"
+            if nome_generico and numero_piquete and tem_area and vinculo_explicito:
                 return "pastagem"
 
             tem_brinco = bool(rebanho_brinco & colunas)
