@@ -34,6 +34,7 @@ class FakeQuery:
 
     def select(self, _columns):
         self.operation = "select"
+        self.columns = _columns
         return self
 
     def eq(self, column, value):
@@ -54,12 +55,21 @@ class FakeQuery:
         rows = self.client.rows.setdefault(self.table_name, [])
 
         if self.operation == "select":
-            selected = [
-                {"id": str(row["id"])}
-                for row in rows
-                if row.get("user_id") == self.filters.get("user_id")
-                and str(row.get("id")) in self.ids
+            selected = []
+            columns = [
+                column.strip()
+                for column in str(getattr(self, "columns", "id")).split(",")
+                if column.strip()
             ]
+            for row in rows:
+                if any(row.get(column) != value for column, value in self.filters.items()):
+                    continue
+                if self.ids and str(row.get("id")) not in self.ids:
+                    continue
+                selected.append({
+                    column: str(row.get(column)) if column == "id" and row.get(column) is not None else row.get(column)
+                    for column in columns
+                })
             return types.SimpleNamespace(data=selected)
 
         if self.operation != "upsert":
@@ -106,7 +116,7 @@ class FakeQuery:
 
 class FakeSupabase:
     def __init__(self):
-        self.rows = {"movimentacoes": [], "animais": []}
+        self.rows = {"movimentacoes": [], "animais": [], "engorda": [], "pastagem": [], "piquetes": []}
         self.upsert_calls = {}
         self.fail_before_commit_once = False
         self.fail_after_commit_once = False
@@ -183,6 +193,42 @@ class PersistenceMotorTests(unittest.TestCase):
         self.assertEqual(fake.rows["animais"][0]["user_id"], "33333333-3333-4333-8333-333333333333")
         self.assertEqual(fake.rows["animais"][1]["brinco"], "BRINCO-LIVRE")
         self.assertNotIn("33333333-3333-4333-8333-333333333333", str(center.read("persistence.errors")))
+
+    def test_engorda_reimportada_com_outro_arquivo_reutiliza_lote_existente(self):
+        fake = FakeSupabase()
+        fake.rows["engorda"].append({
+            "id": "44444444-4444-4444-8444-444444444444",
+            "user_id": self.USER_ID,
+            "lote": "Lote A",
+            "peso_inicial": 350,
+        })
+        center = self.center(
+            "engorda",
+            [{
+                "lote": "Lote A",
+                "peso_inicial": 350,
+                "peso_final": 410,
+                "gmd": 1.2,
+            }],
+            conteudo=b"outro-arquivo-com-o-mesmo-lote",
+            beneficios={
+                "financeiro": True,
+                "rebanho": True,
+                "pastagem": True,
+                "engorda_base": True,
+            },
+        )
+
+        with patch.object(persistence_module, "supabase", fake):
+            persistence_module.PersistenceMotor().execute(center)
+
+        self.assertEqual(center.read("persistence.status"), "done")
+        self.assertEqual(center.read("inseridos"), 1)
+        self.assertEqual(center.read("persistence.reutilizados"), 1)
+        self.assertEqual(center.read("persistence.novos_confirmados"), 0)
+        self.assertEqual(fake.upsert_calls.get("engorda", 0), 0)
+        self.assertEqual(len(fake.rows["engorda"]), 1)
+        self.assertEqual(fake.rows["engorda"][0]["peso_inicial"], 350)
 
     def test_beneficio_ausente_bloqueia_persistencia(self):
         fake = FakeSupabase()
