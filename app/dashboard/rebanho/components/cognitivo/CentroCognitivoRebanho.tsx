@@ -18,9 +18,10 @@ type PreventiveAlert = {
 type NuraPreventiva = {
   version?: string;
   records?: {
-    vaccinations?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null }>;
-    generic_vaccination_dates?: Array<{ animal_id: string; brinco: string | null; lote: string | null; data_vacina: string; imunogeno_identificado: false }>;
-    treatments?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null }>;
+    animals?: Array<{ animal_id: string; brinco: string | null; lote: string | null; sexo: string | null; data_nascimento: string | null }>;
+    vaccinations?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null; imunogeno: string | null; lote_imunogeno: string | null; responsavel_tecnico: string | null; proxima_dose: string | null }>;
+    generic_vaccination_dates?: Array<{ animal_id: string; brinco: string | null; lote: string | null; data_vacina: string; data_nascimento: string | null; imunogeno_identificado: boolean }>;
+    treatments?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null; imunogeno: string | null; lote_imunogeno: string | null; responsavel_tecnico: string | null; proxima_dose: string | null }>;
     sanitary_events?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_evento: string | null }>;
     management?: {
       animals_with_paddock_label?: Array<{ animal_id: string; brinco: string | null; lote: string | null; piquete_informado: string; nome_correspondente_no_cadastro: string | null; correspondencia_exata_por_nome: boolean; area_ha: number | string | null; capacidade_ua: number | string | null }>;
