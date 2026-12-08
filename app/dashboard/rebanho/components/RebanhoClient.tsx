@@ -30,6 +30,18 @@ type NuraPreventiva = {
   generated_at?: string | null;
   alerts?: PreventiveAlert[];
   data_gaps?: string[];
+  evidence?: {
+    animals?: number | null;
+    females?: number | null;
+    females_with_generic_vaccine_date?: number | null;
+    birth_date_available?: boolean | null;
+    vaccine_type_available?: boolean | null;
+    treatment_records?: number | null;
+    sanitary_event_records?: number | null;
+    temperature_sensor_records?: number | null;
+    pastures?: number | null;
+    paddocks?: number | null;
+  };
   disclaimer?: string;
 };
 
