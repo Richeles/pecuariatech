@@ -67,6 +67,9 @@ type RespostaPython = {
   recomendacao: string;
   modulos: {
     financeiro: boolean;
+    rebanho: boolean;
+    pastagem: boolean;
+    engorda: boolean;
     dashboard: boolean;
     views: boolean;
     motor_pi: boolean;
@@ -320,13 +323,16 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
           fonte_receita: result.fonte_receita || "—",
           recomendacao: result.recomendacao || "—",
           modulos: {
-            financeiro: result.modulos?.financeiro || false,
-            dashboard: result.modulos?.dashboard || false,
-            views: result.modulos?.views || false,
-            motor_pi: result.modulos?.motor_pi || false,
-            linha_tempo: result.modulos?.linha_tempo || false,
-            planilha_operacional: result.modulos?.planilha_operacional || false,
-            especialistas: result.modulos?.especialistas || false,
+            financeiro: result.modulos?.financeiro === true || result.modulo_importado === "financeiro",
+            rebanho: result.modulos?.rebanho === true || result.modulo_importado === "rebanho",
+            pastagem: result.modulos?.pastagem === true || result.modulo_importado === "pastagem",
+            engorda: result.modulos?.engorda === true || result.modulo_importado === "engorda",
+            dashboard: result.modulos?.dashboard === true,
+            views: result.modulos?.views === true,
+            motor_pi: result.modulos?.motor_pi === true,
+            linha_tempo: result.modulos?.linha_tempo === true,
+            planilha_operacional: result.modulos?.planilha_operacional === true,
+            especialistas: result.modulos?.especialistas === true,
           },
           especialistas: result.especialistas || [],
           proximas_acoes: result.proximas_acoes || [
