@@ -34,6 +34,302 @@ class PersistenceMotor:
 
         return confirmed
 
+    def _source_hash(self, center, user_id: str, tipo: str, conteudo) -> str:
+        raw = bytes(conteudo or b"")
+        scope = str(center.read("persistence.scope", "") or "").strip()
+        if scope:
+            raw += b"\\x00" + scope.encode("utf-8")
+        return hashlib.sha256(raw).hexdigest()
+
+    @staticmethod
+    def _stable_id(user_id: str, tipo: str, file_hash: str, index: int, entity: str = "") -> str:
+        return str(uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"pecuariatech:motor-pi:v1:{user_id}:{tipo}:{file_hash}:{entity}:{index}",
+        ))
+
+    @staticmethod
+    def _publish_domain_result(center, confirmed: int, total: int, errors: list[str], unknown: bool = False):
+        failed = max(0, total - confirmed)
+        center.publish("inseridos", confirmed, confidence=1.0, source="persistence")
+        center.publish("erros", failed, confidence=1.0, source="persistence")
+        center.publish("persistence.novos_confirmados", confirmed, confidence=1.0, source="persistence")
+        center.publish("persistence.reutilizados", 0, confidence=1.0, source="persistence")
+        center.publish("persistence.errors", errors, confidence=1.0, source="persistence")
+        status = "unknown" if unknown else "done" if confirmed == total and not errors else "partial" if confirmed > 0 else "failed"
+        center.publish("persistence.status", status, confidence=1.0, source="persistence")
+
+    def _persist_engorda(self, center, canonical: list[dict], user_id: str, conteudo) -> None:
+        allowed_fields = {
+            "lote", "peso_inicial", "peso_final", "gmd", "duracao_dias",
+            "consumo_diario", "eficiencia_conversao", "custo_alimentar_dia",
+            "tipo_racao", "suplemento", "silagem", "nutriente_principal",
+            "observacoes_nutricao", "data_inicio", "data_fim",
+        }
+        file_hash = self._source_hash(center, user_id, "engorda", conteudo)
+        confirmed_ids: set[str] = set()
+        errors: list[str] = []
+        uncertain = False
+
+        for index, row in enumerate(canonical, start=1):
+            lote = str(row.get("lote") or "").strip()
+            peso_inicial = row.get("peso_inicial")
+            if not lote or not isinstance(peso_inicial, (int, float)) or peso_inicial <= 0:
+                errors.append(f"Linha {index}: lote e peso inicial positivo são obrigatórios.")
+                continue
+
+            payload = {
+                "id": self._stable_id(user_id, "engorda", file_hash, index),
+                "user_id": user_id,
+                **{key: value for key, value in row.items() if key in allowed_fields},
+            }
+
+            try:
+                supabase.table("engorda").upsert(
+                    payload,
+                    on_conflict="id",
+                    ignore_duplicates=True,
+                ).execute()
+            except Exception as error:
+                logger.exception("[Persistence][Engorda] Falha no lote %s: %s", lote, error)
+                try:
+                    confirmed = self._confirm_ids("engorda", user_id, [payload["id"]])
+                except Exception:
+                    uncertain = True
+                    errors.append(f"Lote {lote}: confirmação inconclusiva; não reenvie automaticamente.")
+                    break
+
+                if payload["id"] in confirmed:
+                    confirmed_ids.add(payload["id"])
+                    continue
+
+                error_text = str(error).lower()
+                if "23505" in error_text or "duplicate key" in error_text or "unique" in error_text:
+                    errors.append(f"Lote {lote}: já existe um cadastro com essa identificação.")
+                    continue
+
+                uncertain = True
+                errors.append(f"Lote {lote}: persistência não confirmada.")
+                break
+
+            try:
+                confirmed = self._confirm_ids("engorda", user_id, [payload["id"]])
+            except Exception as error:
+                logger.exception("[Persistence][Engorda] Falha ao confirmar %s: %s", lote, error)
+                uncertain = True
+                errors.append(f"Lote {lote}: confirmação inconclusiva.")
+                break
+
+            if payload["id"] in confirmed:
+                confirmed_ids.add(payload["id"])
+            else:
+                uncertain = True
+                errors.append(f"Lote {lote}: o Supabase não confirmou o cadastro.")
+                break
+
+        self._publish_domain_result(
+            center,
+            len(confirmed_ids),
+            len(canonical),
+            errors,
+            unknown=uncertain,
+        )
+
+    def _persist_pastagem(self, center, canonical: list[dict], user_id: str, conteudo) -> None:
+        file_hash = self._source_hash(center, user_id, "pastagem", conteudo)
+        confirmed = 0
+        errors: list[str] = []
+        uncertain = False
+        pasture_ids_by_name: dict[str, str] = {}
+
+        # Primeiro cria/resolve os registros-pai. Só depois grava piquetes-filhos.
+        parent_rows = [
+            (index, row) for index, row in enumerate(canonical, start=1)
+            if row.get("tipo_registro") == "pastagem"
+        ]
+        paddock_rows = [
+            (index, row) for index, row in enumerate(canonical, start=1)
+            if row.get("tipo_registro") == "piquete"
+        ]
+
+        for index, row in parent_rows:
+            name = str(row.get("nome") or "").strip()
+            area = row.get("area")
+            if not name or not isinstance(area, (int, float)) or area <= 0:
+                errors.append(f"Pastagem na linha {index}: nome e área positiva são obrigatórios.")
+                continue
+
+            payload = {
+                "id": self._stable_id(user_id, "pastagem", file_hash, index, "pastagem"),
+                "user_id": user_id,
+                "nome": name[:160],
+                "area": float(area),
+                "tipo_forragem": row.get("tipo_forragem"),
+                "data_plantio": row.get("data_plantio"),
+                "observacoes": row.get("observacoes"),
+                "nutriente_indicado": row.get("nutriente_indicado"),
+                "tipo_manejo": row.get("tipo_manejo"),
+                "irrigacao": row.get("irrigacao"),
+                "qualidade_solo": row.get("qualidade_solo"),
+                "observacoes_nutricao": row.get("observacoes_nutricao"),
+                "produtividade_estimada": row.get("produtividade_estimada"),
+                "especie_animal": row.get("especie_animal"),
+                "capacidade_suporte": row.get("capacidade_suporte"),
+            }
+
+            try:
+                supabase.table("pastagem").upsert(
+                    payload,
+                    on_conflict="id",
+                    ignore_duplicates=True,
+                ).execute()
+                ids = self._confirm_ids("pastagem", user_id, [payload["id"]])
+            except Exception as error:
+                logger.exception("[Persistence][Pastagem] Falha na pastagem %s: %s", name, error)
+                try:
+                    ids = self._confirm_ids("pastagem", user_id, [payload["id"]])
+                except Exception:
+                    uncertain = True
+                    errors.append(f"Pastagem {name}: confirmação inconclusiva.")
+                    break
+
+            if payload["id"] in ids:
+                confirmed += 1
+                pasture_ids_by_name[name.casefold()] = payload["id"]
+            else:
+                uncertain = True
+                errors.append(f"Pastagem {name}: o Supabase não confirmou o cadastro.")
+                break
+
+        if not uncertain:
+            for index, row in paddock_rows:
+                paddock_name = str(row.get("nome") or "").strip()
+                parent_id = str(row.get("pastagem_id") or "").strip()
+                parent_name = str(row.get("pastagem_nome") or "").strip()
+                if not parent_id and parent_name:
+                    parent_id = pasture_ids_by_name.get(parent_name.casefold(), "")
+
+                # Resolve somente dentro da conta autenticada. Nunca cria piquete órfão.
+                if not parent_id and parent_name:
+                    try:
+                        parent_result = (
+                            supabase.table("pastagem")
+                            .select("id,nome")
+                            .eq("user_id", user_id)
+                            .eq("nome", parent_name)
+                            .execute()
+                        )
+                        parent_matches = parent_result.data or []
+                    except Exception as error:
+                        logger.exception("[Persistence][Piquete] Falha ao resolver pastagem: %s", error)
+                        uncertain = True
+                        errors.append(f"Piquete {paddock_name}: não foi possível consultar a pastagem vinculada.")
+                        break
+
+                    if len(parent_matches) == 1:
+                        parent_id = str(parent_matches[0].get("id") or "")
+
+                if not parent_id:
+                    errors.append(
+                        f"Piquete {paddock_name or index}: informe uma pastagem existente ou inclua a aba de pastagens com o mesmo nome."
+                    )
+                    continue
+
+                try:
+                    parent_result = (
+                        supabase.table("pastagem")
+                        .select("id")
+                        .eq("id", parent_id)
+                        .eq("user_id", user_id)
+                        .execute()
+                    )
+                    if len(parent_result.data or []) != 1:
+                        errors.append(f"Piquete {paddock_name}: a pastagem vinculada não pertence à conta autenticada.")
+                        continue
+                except Exception as error:
+                    logger.exception("[Persistence][Piquete] Falha ao validar vínculo: %s", error)
+                    uncertain = True
+                    errors.append(f"Piquete {paddock_name}: validação de vínculo inconclusiva.")
+                    break
+
+                numero = row.get("numero")
+                area = row.get("area_ha")
+                if (
+                    not paddock_name
+                    or not isinstance(numero, int)
+                    or numero <= 0
+                    or not isinstance(area, (int, float))
+                    or area <= 0
+                ):
+                    errors.append(f"Piquete na linha {index}: nome, número e área positiva são obrigatórios.")
+                    continue
+
+                payload = {
+                    "id": self._stable_id(user_id, "pastagem", file_hash, index, "piquete"),
+                    "user_id": user_id,
+                    "pastagem_id": parent_id,
+                    "numero": numero,
+                    "nome": paddock_name[:120],
+                    "area_ha": float(area),
+                    "tipo_pasto": row.get("tipo_pasto"),
+                    "capacidade_ua": row.get("capacidade_ua"),
+                    "status": row.get("status") or "disponivel",
+                }
+
+                try:
+                    existing = (
+                        supabase.table("piquetes")
+                        .select("id,nome")
+                        .eq("user_id", user_id)
+                        .eq("pastagem_id", parent_id)
+                        .eq("numero", numero)
+                        .execute()
+                    )
+                    existing_rows = existing.data or []
+                except Exception as error:
+                    logger.exception("[Persistence][Piquete] Falha ao verificar número: %s", error)
+                    uncertain = True
+                    errors.append(f"Piquete {paddock_name}: não foi possível verificar duplicidade.")
+                    break
+
+                if existing_rows:
+                    if str(existing_rows[0].get("nome") or "").strip().casefold() == paddock_name.casefold():
+                        # Registro já existe; não sobrescreve dados operacionais existentes.
+                        continue
+                    errors.append(f"Piquete {paddock_name}: o número {numero} já está ocupado nesta pastagem.")
+                    continue
+
+                try:
+                    supabase.table("piquetes").upsert(
+                        payload,
+                        on_conflict="id",
+                        ignore_duplicates=True,
+                    ).execute()
+                    ids = self._confirm_ids("piquetes", user_id, [payload["id"]])
+                except Exception as error:
+                    logger.exception("[Persistence][Piquete] Falha ao gravar %s: %s", paddock_name, error)
+                    try:
+                        ids = self._confirm_ids("piquetes", user_id, [payload["id"]])
+                    except Exception:
+                        uncertain = True
+                        errors.append(f"Piquete {paddock_name}: confirmação inconclusiva.")
+                        break
+
+                if payload["id"] in ids:
+                    confirmed += 1
+                else:
+                    uncertain = True
+                    errors.append(f"Piquete {paddock_name}: o Supabase não confirmou o cadastro.")
+                    break
+
+        self._publish_domain_result(
+            center,
+            confirmed,
+            len(canonical),
+            errors,
+            unknown=uncertain,
+        )
+
     def execute(self, center):
         canonical = center.read("canonical_model")
         tipo = center.read("tipo", "financeiro")
@@ -70,6 +366,14 @@ class PersistenceMotor:
                 center.publish("erros", len(canonical), confidence=1.0, source="persistence")
                 center.publish("persistence.status", "blocked", confidence=1.0, source="persistence")
                 return
+
+        if tipo == "engorda":
+            self._persist_engorda(center, canonical, user_id, conteudo)
+            return
+
+        if tipo == "pastagem":
+            self._persist_pastagem(center, canonical, user_id, conteudo)
+            return
 
         # Só gravamos em destinos que já correspondem às APIs operacionais.
         # Pastagem e Engorda precisam de adaptadores que respeitem seus vínculos.
