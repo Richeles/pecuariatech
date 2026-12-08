@@ -1,0 +1,66 @@
+name: Motor Pi Regression
+
+on:
+  pull_request:
+    branches:
+      - main
+      - ui/nura-preventiva-premium-20261207
+      - fix/importador-multissetorial-nura-gmd-20261207
+      - ui/nura-icons-contrast-20261207
+  push:
+    branches:
+      - fix/importador-multissetorial-nura-gmd-20261207
+      - ui/nura-icons-contrast-20261207
+      - feat/nura-acompanhamento-individual-20261208
+
+permissions:
+  contents: read
+
+concurrency:
+  group: motor-pi-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-regression:
+    name: Parsers, normalizers, persistence and Rebanho engine
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python-runtime
+    env:
+      PYTHONPATH: ${{ github.workspace }}/python-runtime
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: python-runtime/requirements.txt
+
+      - name: Install runtime dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Compile runtime and tests
+        run: |
+          python -m py_compile \
+            main.py engine_rebanho.py \
+            core/omega/kernel.py \
+            core/omega/motors/analytics.py \
+            core/omega/motors/normalizer.py \
+            core/omega/motors/persistence.py \
+            core/omega/motors/type_inference.py \
+            core/omega/motors/validator.py \
+            tests/test_analytics.py \
+            tests/test_engine_rebanho.py \
+            tests/test_file_readers.py \
+            tests/test_normalizers.py \
+            tests/test_persistence.py
+
+      - name: Run isolated regression suite
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Validate installed dependencies
+        run: python -m pip check
