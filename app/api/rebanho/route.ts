@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 async function getAuthenticatedClient() {
   const cookieStore = await cookies();
@@ -68,7 +69,7 @@ function asTrimmedText(value: unknown, maxLength: number): string | null {
 // GET /api/rebanho
 // Lista os animais do usuário autenticado
 // =====================================================
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const authorization = await requireNonRtvOperationalAccess();
 
@@ -81,6 +82,18 @@ export async function GET() {
         }
       );
     }
+
+    const planGate = await requireBenefitSSR("rebanho", req);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
     const { supabase, user } = await getAuthenticatedClient();
 
     if (!user) {
@@ -185,6 +198,18 @@ export async function POST(req: NextRequest) {
         }
       );
     }
+
+    const planGate = await requireBenefitSSR("rebanho", req);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
     const { supabase, user } = await getAuthenticatedClient();
 
     if (!user) {
