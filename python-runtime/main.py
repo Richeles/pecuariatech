@@ -358,6 +358,48 @@ class UniversalImporter:
         else:
             return []
 
+    @staticmethod
+    def ler_planilhas(conteudo: bytes) -> list[dict]:
+        """
+        Lê todas as abas XLSX sem misturar cabeçalhos entre domínios.
+        O leitor legado ler() continua retornando apenas a primeira aba
+        para preservar os consumidores existentes.
+        """
+        workbook = pd.ExcelFile(io.BytesIO(conteudo), engine="openpyxl")
+        planilhas = []
+
+        for nome_aba in workbook.sheet_names:
+            dataframe = pd.read_excel(
+                workbook,
+                sheet_name=nome_aba,
+                dtype=object,
+            )
+            dataframe = dataframe.dropna(how="all")
+            dataframe.columns = [
+                str(coluna).strip()
+                for coluna in dataframe.columns
+            ]
+            registros = dataframe.where(pd.notna(dataframe), None).to_dict(
+                orient="records"
+            )
+            registros = [
+                {
+                    str(chave).strip(): valor
+                    for chave, valor in registro.items()
+                    if chave is not None and str(chave).strip()
+                }
+                for registro in registros
+                if any(valor is not None and str(valor).strip() not in {"", "nan"} for valor in registro.values())
+            ]
+
+            if registros:
+                planilhas.append({
+                    "nome": str(nome_aba).strip() or f"Aba {len(planilhas) + 1}",
+                    "linhas": registros,
+                })
+
+        return planilhas
+
     # ============================================================
     # NORMALIZADORES E PERSISTÊNCIAS POR TIPO
     # ============================================================
