@@ -1202,7 +1202,7 @@ class UniversalImporter:
 
             nome_pastagem = pick("nomepastagem", "nomedapastagem", "nomedopasto", "nome", "pastagem", "pasto")
             area_pastagem = UniversalImporter._numero_operacional(
-                pick("areaha", "area", "areahectares", "tamanho")
+                pick("areaha", "area", "areahectares", "hectares", "tamanho")
             )
             if not nome_pastagem or area_pastagem is None or area_pastagem <= 0:
                 avisos.append(
