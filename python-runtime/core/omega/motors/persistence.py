@@ -114,7 +114,11 @@ class PersistenceMotor:
 
         # A chave usa usuário + módulo + hash do arquivo + posição da linha.
         # Assim, repetir o mesmo arquivo não cria novos IDs nem duplica registros.
-        file_hash = hashlib.sha256(bytes(conteudo)).hexdigest()
+        hash_input = bytes(conteudo)
+        persistence_scope = str(center.read("persistence.scope", "") or "").strip()
+        if persistence_scope:
+            hash_input += b"\\x00" + persistence_scope.encode("utf-8")
+        file_hash = hashlib.sha256(hash_input).hexdigest()
         payloads = []
         for index, registro in enumerate(canonical, start=1):
             stable_id = str(uuid.uuid5(
