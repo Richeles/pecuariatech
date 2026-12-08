@@ -559,6 +559,7 @@ export async function GET() {
           animais: animals.length,
           com_peso_atual: currentWeights.length,
           peso_medio_atual_kg: payload.peso,
+          gmd_records_without_validated_unit: gmdRecords,
         },
         contexto_evidencias: diagnostic.contexto_evidencias ?? null,
       },
