@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@dataClient/dataClient-js";
+import { createClient } from "@supabase/supabase-js";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
-import { createSSRClient } from "@/app/lib/dataClient/server";
+import { createSSRClient } from "@/app/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
