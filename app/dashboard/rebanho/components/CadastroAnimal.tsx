@@ -8,6 +8,7 @@ type AnimalForm = {
   nome: string;
   raca: string;
   sexo: "M" | "F";
+  data_nascimento: string;
   peso_inicial: number;
   data_entrada: string;
   lote: string;
@@ -24,6 +25,7 @@ export default function CadastroAnimal() {
     nome: "",
     raca: "",
     sexo: "M",
+    data_nascimento: "",
     peso_inicial: 0,
     data_entrada: new Date().toISOString().split("T")[0],
     lote: "",
@@ -49,6 +51,7 @@ export default function CadastroAnimal() {
           nome: "",
           raca: "",
           sexo: "M",
+          data_nascimento: "",
           peso_inicial: 0,
           data_entrada: new Date().toISOString().split("T")[0],
           lote: "",
@@ -110,6 +113,14 @@ export default function CadastroAnimal() {
               <option value="M">Macho</option>
               <option value="F">Fêmea</option>
             </select>
+            <input
+              type="date"
+              aria-label="Data de nascimento"
+              title="Data de nascimento (opcional)"
+              className="bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl p-3 text-white focus:ring-2 focus:ring-[#34D399]/60 focus:outline-none"
+              value={form.data_nascimento}
+              onChange={(e) => setForm({ ...form, data_nascimento: e.target.value })}
+            />
             <input
               type="number"
               placeholder="Peso Inicial (kg)"
