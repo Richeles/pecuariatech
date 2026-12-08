@@ -103,6 +103,14 @@ class OmegaKernel:
             source="kernel",
         )
 
+        persistence_scope = kwargs.get("persistence_scope")
+        if isinstance(persistence_scope, str) and persistence_scope.strip():
+            self.center.publish(
+                "persistence.scope",
+                persistence_scope.strip(),
+                source="kernel",
+            )
+
         beneficios = kwargs.get("beneficios")
         if isinstance(beneficios, dict):
             self.center.publish(
