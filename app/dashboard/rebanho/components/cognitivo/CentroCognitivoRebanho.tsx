@@ -29,7 +29,17 @@ type NuraPreventiva = {
       paddocks?: Array<{ id: string; nome: string; area_ha: number | string | null; capacidade_ua: number | string | null; status: string | null }>;
       relationship_note?: string;
     };
-    climate?: { provider_configured?: boolean; data_available?: boolean; source_name?: string | null; source_url?: string | null; locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }> };
+    climate?: {
+      provider_configured?: boolean;
+      data_available?: boolean;
+      source_name?: string | null;
+      source_url?: string | null;
+      reason?: string | null;
+      location_name?: string | null;
+      current_weather?: { time: string | null; temperature_2m: number | null; relative_humidity_2m: number | null; apparent_temperature: number | null; precipitation: number | null; wind_speed_10m: number | null } | null;
+      daily_forecast?: Array<{ date: string; temperature_max: number | null; temperature_min: number | null; precipitation_mm: number | null }>;
+      locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }>;
+    };
   };
   status?: "READY" | "PARTIAL" | "UNAVAILABLE";
   generated_at?: string | null;
