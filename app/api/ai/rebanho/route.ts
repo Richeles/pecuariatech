@@ -645,7 +645,7 @@ export async function GET(request: NextRequest) {
       (/https?:\\/\\/\\S+/i.test(weatherUserAgent!) ||
         /[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}/.test(weatherUserAgent!));
     const weatherLocation = pasturesWithCoordinates[0] ?? null;
-    if (weatherLocation && weatherUserAgentHasContact) {
+    if (weatherLocation && weatherUserAgent && weatherUserAgentHasContact) {
       const latitude = Number(Number(weatherLocation.latitude).toFixed(4));
       const longitude = Number(Number(weatherLocation.longitude).toFixed(4));
       const validCoordinates =
