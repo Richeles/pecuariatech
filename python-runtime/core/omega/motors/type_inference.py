@@ -76,7 +76,7 @@ class TypeInferenceMotor:
     def _inferir(cls, dados_brutos, formato: str) -> str:
         cabecalhos = cls._cabecalhos(dados_brutos, formato)
 
-        pastagem_parent_name = {"nome", "nomepastagem", "pastagem", "pasto"}
+        pastagem_parent_name = {"nome", "nomepastagem", "nomedapastagem", "nomedopasto", "pastagem", "pasto"}
         pastagem_area = {"area", "areaha", "areahectares"}
         pastagem_forage = {
             "tipoforragem", "forragem", "especieforrageira",
@@ -84,7 +84,7 @@ class TypeInferenceMotor:
             "tipomanejo", "irrigacao",
         }
         pastagem_paddock = {"piquete", "nomepiquete", "identificacaopiquete"}
-        pastagem_link = {"pastagemid", "pastagemnome", "nomepastagem", "pastagem", "pasto"}
+        pastagem_link = {"pastagemid", "pastagemnome", "nomepastagem", "nomedapastagem", "pastagem", "pasto"}
         pastagem_paddock_meta = {
             "numero", "numeropiquete", "lotacaoua", "lotacao",
             "capacidadeua", "capacidadesuporte", "tipopasto",
