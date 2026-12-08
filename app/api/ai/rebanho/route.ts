@@ -317,7 +317,7 @@ export async function GET() {
     const paddocksByName = new Map(
       paddocks
         .filter((paddock) => Boolean(paddock.nome?.trim()))
-        .map((paddock) => [paddock.nome.trim().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase(), paddock])
+        .map((paddock) => [paddock.nome.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), paddock])
     );
     const animalReference = (animalId: string | null) => {
       const animal = animalId ? animalsById.get(animalId) : undefined;
@@ -358,7 +358,7 @@ export async function GET() {
       .slice(0, 30)
       .map((animal) => {
         const label = animal.piquete_atual?.trim() ?? "";
-        const normalized = label.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase();
+        const normalized = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
         const matchingPaddock = paddocksByName.get(normalized);
         return {
           animal_id: animal.id,
