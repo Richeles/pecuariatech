@@ -418,6 +418,7 @@ export default function RebanhoClient() {
           gmdRecordsWithoutValidatedUnit={runtimeAI?.resumo_operacional?.gmd_records_without_validated_unit ?? null}
           engordaRows={engordaRows}
           engordaStatus={engordaStatus}
+          onRefresh={() => setLocalRefreshKey((current) => current + 1)}
         />
 
         {/* CADASTRO ANIMAL */}
