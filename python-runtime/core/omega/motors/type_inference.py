@@ -77,11 +77,11 @@ class TypeInferenceMotor:
         cabecalhos = cls._cabecalhos(dados_brutos, formato)
 
         pastagem_parent_name = {"nome", "nomepastagem", "nomedapastagem", "nomedopasto", "pastagem", "pasto"}
-        pastagem_area = {"area", "areaha", "areahectares"}
+        pastagem_area = {"area", "areaha", "areahectares", "hectares"}
         pastagem_forage = {
             "tipoforragem", "forragem", "especieforrageira",
             "capacidadeua", "capacidadesuporte", "nutrienteindicado",
-            "tipomanejo", "irrigacao",
+            "tipomanejo", "irrigacao", "tipopasto", "tipopastagem",
         }
         pastagem_paddock = {"piquete", "nomepiquete", "identificacaopiquete"}
         pastagem_link = {"pastagemid", "pastagemnome", "nomepastagem", "nomedapastagem", "pastagem", "pasto"}
