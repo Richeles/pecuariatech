@@ -586,14 +586,18 @@ export default function CentroCognitivoRebanho({
 
             {activeTopic === "management" && (
               <div className="space-y-3 p-4 md:p-5">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                   <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
-                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Animais com piquete informado</div>
-                    <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_paddock_label?.length ?? 0}</div>
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Com piquete informado</div>
+                    <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_paddock_label_total ?? records?.management?.animals_with_paddock_label?.length ?? 0}</div>
                   </div>
                   <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
-                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Correspondência exata por nome</div>
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Nome localizado</div>
                     <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_exact_paddock_name_match ?? 0}</div>
+                  </div>
+                  <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#D7CBA7]">Sem piquete informado</div>
+                    <div className="mt-2 text-2xl font-black text-[#F0C978]">{records?.management?.animals_without_paddock_label_total ?? records?.management?.animals_without_paddock_label?.length ?? 0}</div>
                   </div>
                 </div>
                 {records?.management?.animals_with_paddock_label?.length ? (
@@ -615,6 +619,31 @@ export default function CentroCognitivoRebanho({
                 ) : (
                   <EmptyTopic text="Não há animais com piquete atual informado na consulta. Confira os vínculos no Rebanho e em Pastagem." />
                 )}
+                {records?.management?.animals_without_paddock_label?.length ? (
+                  <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-3">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Animais sem piquete atual informado</div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {records.management.animals_without_paddock_label.slice(0, 12).map((animal) => (
+                        <span key={animal.animal_id} className="rounded-lg bg-[#514527] px-2 py-1 text-[10px] text-[#F2E4BD]">
+                          {animal.brinco || "Sem brinco"}{animal.lote ? \` · \${animal.lote}\` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {records?.management?.paddocks?.length ? (
+                  <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Piquetes cadastrados</div>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {records.management.paddocks.slice(0, 8).map((paddock) => (
+                        <div key={paddock.id} className="rounded-lg bg-[#153A2A] p-2">
+                          <div className="text-xs font-bold text-[#F0F7F2]">{paddock.nome}</div>
+                          <div className="mt-1 text-[10px] text-[#A9C5B5]">Área {paddock.area_ha ?? "—"} ha · Capacidade {paddock.capacidade_ua ?? "—"} UA · {paddock.status || "Status não informado"}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 {records?.management?.relationship_note && <p className="text-[10px] leading-relaxed text-[#91AD9C]">{records.management.relationship_note}</p>}
                 <div className="flex flex-wrap gap-2">
                   <Link href="/pt/dashboard/rebanho#cadastro-animal" className="rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF]">Conferir animais →</Link>
