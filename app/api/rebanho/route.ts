@@ -330,7 +330,7 @@ export async function POST(req: NextRequest) {
 
     // Somente colunas existentes na entidade canônica "animais".
     // user_id vem exclusivamente da sessão autenticada.
-    const dataNascimento = body.data_nascimento === null || body.data_nascimento === ""
+    const dataNascimento = body.data_nascimento === undefined || body.data_nascimento === null || body.data_nascimento === ""
       ? null
       : body.data_nascimento;
     if (dataNascimento !== null && !isValidDateOnly(dataNascimento)) {
