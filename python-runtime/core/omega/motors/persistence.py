@@ -38,7 +38,7 @@ class PersistenceMotor:
         raw = bytes(conteudo or b"")
         scope = str(center.read("persistence.scope", "") or "").strip()
         if scope:
-            raw += b"\\x00" + scope.encode("utf-8")
+            raw += b"\x00" + scope.encode("utf-8")
         return hashlib.sha256(raw).hexdigest()
 
     @staticmethod
@@ -540,7 +540,7 @@ class PersistenceMotor:
         hash_input = bytes(conteudo)
         persistence_scope = str(center.read("persistence.scope", "") or "").strip()
         if persistence_scope:
-            hash_input += b"\\x00" + persistence_scope.encode("utf-8")
+            hash_input += b"\x00" + persistence_scope.encode("utf-8")
         file_hash = hashlib.sha256(hash_input).hexdigest()
         payloads = []
         for index, registro in enumerate(canonical, start=1):
