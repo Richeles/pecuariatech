@@ -104,6 +104,16 @@ export async function POST(req: NextRequest) {
         }
       );
     }
+    const planGate = await requireBenefitSSR("cfo", req);
+    if (!planGate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: planGate.reason },
+        {
+          status: planGate.httpStatus,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
     const body = await req.json();
     const requestedUserId =
       typeof body?.user_id === "string" ? body.user_id : null;
