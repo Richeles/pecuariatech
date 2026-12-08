@@ -86,6 +86,7 @@ class PersistenceMotor:
         file_hash = self._source_hash(center, user_id, "engorda", conteudo)
         confirmed_ids: set[str] = set()
         reused_ids: set[str] = set()
+        seen_lotes: set[str] = set()
         errors: list[str] = []
         uncertain = False
 
@@ -95,6 +96,37 @@ class PersistenceMotor:
             if not lote or not isinstance(peso_inicial, (int, float)) or peso_inicial <= 0:
                 errors.append(f"Linha {index}: lote e peso inicial positivo são obrigatórios.")
                 continue
+
+            normalized_lote = lote.casefold()
+            if normalized_lote in seen_lotes:
+                errors.append(f"Linha {index}: lote {lote} repetido na própria aba.")
+                continue
+            seen_lotes.add(normalized_lote)
+
+            try:
+                natural_result = (
+                    supabase.table("engorda")
+                    .select("id,lote")
+                    .eq("user_id", user_id)
+                    .eq("lote", lote)
+                    .execute()
+                )
+                natural_matches = natural_result.data or []
+            except Exception as error:
+                logger.exception("[Persistence][Engorda] Falha ao verificar lote existente %s: %s", lote, error)
+                uncertain = True
+                errors.append(f"Lote {lote}: não foi possível consultar cadastros anteriores.")
+                break
+
+            if len(natural_matches) > 1:
+                errors.append(f"Lote {lote}: existem cadastros homônimos nesta conta; nenhum foi alterado.")
+                continue
+            if len(natural_matches) == 1:
+                existing_id = str(natural_matches[0].get("id") or "")
+                if existing_id:
+                    confirmed_ids.add(existing_id)
+                    reused_ids.add(existing_id)
+                    continue
 
             payload = {
                 "id": self._stable_id(user_id, "engorda", file_hash, index),
