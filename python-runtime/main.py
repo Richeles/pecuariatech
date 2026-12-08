@@ -1195,7 +1195,7 @@ class UniversalImporter:
                 })
                 continue
 
-            nome_pastagem = pick("nomepastagem", "nome", "pastagem", "pasto")
+            nome_pastagem = pick("nomepastagem", "nomedapastagem", "nomedopasto", "nome", "pastagem", "pasto")
             area_pastagem = UniversalImporter._numero_operacional(
                 pick("areaha", "area", "areahectares", "tamanho")
             )
