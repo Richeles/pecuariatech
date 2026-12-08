@@ -212,7 +212,7 @@ def gerar_nura_preventiva(contexto):
     femeas_evidencia = herd.get("female_animals_records") or []
     registros_brucelose = herd.get("brucellosis_vaccine_records") or []
     candidatos_brucelose = _acompanhar_janela_brucelose(
-        fêmeas_evidencia,
+        femeas_evidencia,
         registros_brucelose,
         hoje,
     )
