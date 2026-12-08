@@ -470,6 +470,111 @@ export default function CentroCognitivoRebanho({
               </button>
             </div>
 
+            {activeTopic === "vaccination" && (
+              <div className="space-y-3 p-4 md:p-5">
+                <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Histórico individual disponível</div>
+                  <p className="mt-2 text-xs leading-relaxed text-[#C4D8CB]">
+                    A NURA apresenta os registros encontrados por animal. Datas genéricas não identificam, sozinhas, qual imunógeno foi aplicado nem comprovam a elegibilidade para uma campanha.
+                  </p>
+                </div>
+                {records?.vaccinations?.length ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Aplicações registradas em tratamentos</div>
+                    {records.vaccinations.map((record, index) => (
+                      <IndividualRecord key={\`vaccine-\${record.animal_id ?? "na"}-\${record.data_aplicacao ?? index}-\${index}\`} title={record.tipo || record.descricao || "Vacinação registrada"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyTopic text="Nenhuma aplicação identificada nos registros de tratamentos consultados. Isso não comprova ausência de vacinação." />
+                )}
+                {records?.generic_vaccination_dates?.length ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Datas genéricas cadastradas</div>
+                    {records.generic_vaccination_dates.map((record, index) => (
+                      <IndividualRecord key={\`generic-vaccine-\${record.animal_id}-\${index}\`} title="Data de vacina sem imunógeno identificado" identifier={record.brinco} lot={record.lote} date={record.data_vacina} description="O cadastro possui uma data, mas ainda não identifica a vacina ou o protocolo aplicado." />
+                    ))}
+                  </div>
+                ) : null}
+                <Link href="/pt/dashboard/rebanho#cadastro-animal" className="inline-flex rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF] hover:bg-[#24563D]">
+                  Atualizar cadastro do rebanho →
+                </Link>
+              </div>
+            )}
+
+            {activeTopic === "climate" && (
+              <div className="space-y-3 p-4 md:p-5">
+                <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Origem meteorológica</div>
+                    <span className="rounded-full bg-[#3C3520] px-2 py-1 text-[9px] font-bold text-[#F0C978]">{records?.climate?.data_available ? "Dados recebidos" : "Pendente"}</span>
+                  </div>
+                  <div className="mt-2 text-sm font-bold text-[#F0F7F2]">{records?.climate?.source_name || "Provedor meteorológico não configurado"}</div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#C4D8CB]">
+                    {records?.climate?.data_available
+                      ? "A NURA recebeu dados da fonte indicada. A leitura e a recomendação devem apresentar horário e localização de referência."
+                      : "O painel não recebeu temperatura ou previsão local. O endpoint climático geral não substitui as condições meteorológicas da propriedade."}
+                  </p>
+                </div>
+                {records?.climate?.locations?.length ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Localizações cadastradas em Pastagem</div>
+                    {records.climate.locations.map((location, index) => (
+                      <div key={\`climate-location-\${index}\`} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                        <div className="text-xs font-bold text-[#F0F7F2]">{location.nome || "Pastagem"}</div>
+                        <div className="mt-1 text-[10px] text-[#A9C5B5]">{Number(location.latitude).toFixed(5)}, {Number(location.longitude).toFixed(5)}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyTopic text="Cadastre a localização da propriedade ou das pastagens para permitir uma consulta climática local." />
+                )}
+                {records?.climate?.source_url && <a href={records.climate.source_url} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-[#5BD7B2] underline">Ver fonte meteorológica →</a>}
+                <Link href="/pt/dashboard/pastagem" className="inline-flex rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF] hover:bg-[#24563D]">
+                  Configurar localização em Pastagem →
+                </Link>
+              </div>
+            )}
+
+            {activeTopic === "management" && (
+              <div className="space-y-3 p-4 md:p-5">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Animais com piquete informado</div>
+                    <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_paddock_label?.length ?? 0}</div>
+                  </div>
+                  <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Correspondência exata por nome</div>
+                    <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_exact_paddock_name_match ?? 0}</div>
+                  </div>
+                </div>
+                {records?.management?.animals_with_paddock_label?.length ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Conferência animal × piquete</div>
+                    {records.management.animals_with_paddock_label.map((animal) => (
+                      <div key={animal.animal_id} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-[#F0F7F2]">Brinco {animal.brinco || "não identificado"} {animal.lote ? \`· Lote \${animal.lote}\` : ""}</div>
+                          <span className={\`rounded-full px-2 py-1 text-[9px] font-bold \${animal.correspondencia_exata_por_nome ? "bg-[#DFF3E5] text-[#27824B]" : "bg-[#FFF0D5] text-[#A86A10]"}\`}>
+                            {animal.correspondencia_exata_por_nome ? "Nome localizado" : "Conferir vínculo"}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-[#BBD2C4]">Piquete informado: {animal.piquete_informado}</div>
+                        {animal.correspondencia_exata_por_nome && <div className="mt-1 text-[10px] text-[#8FAF9C]">Cadastro: {animal.nome_correspondente_no_cadastro} · Área: {animal.area_ha ?? "—"} ha · Capacidade: {animal.capacidade_ua ?? "—"} UA</div>}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyTopic text="Não há animais com piquete atual informado na consulta. Confira os vínculos no Rebanho e em Pastagem." />
+                )}
+                {records?.management?.relationship_note && <p className="text-[10px] leading-relaxed text-[#91AD9C]">{records.management.relationship_note}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <Link href="/pt/dashboard/rebanho#cadastro-animal" className="rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF]">Conferir animais →</Link>
+                  <Link href="/pt/dashboard/pastagem" className="rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF]">Abrir Pastagem →</Link>
+                </div>
+              </div>
+            )}
+
             {activeTopic === "health" ? (
               <div className="space-y-3 p-4 md:p-5">
                 <div className="grid grid-cols-2 gap-3">
@@ -517,6 +622,19 @@ export default function CentroCognitivoRebanho({
                     </div>
                   </div>
                 )}
+                {(records?.treatments?.length || records?.sanitary_events?.length) ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Histórico individual encontrado</div>
+                    {records?.treatments?.slice(0, 8).map((record, index) => (
+                      <IndividualRecord key={\`treatment-\${record.animal_id ?? "na"}-\${index}\`} title={record.tipo || "Tratamento"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
+                    ))}
+                    {records?.sanitary_events?.slice(0, 8).map((record, index) => (
+                      <IndividualRecord key={\`event-\${record.animal_id ?? "na"}-\${index}\`} title={record.tipo || "Evento sanitário"} identifier={record.brinco} lot={record.lote} date={record.data_evento} description={record.descricao} />
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyTopic text="A consulta não retornou registros individuais de tratamento ou eventos. Ausência de histórico não comprova ausência de ocorrência." />
+                )}
                 {selectedAlerts.length > 0 ? (
                   <div className="divide-y divide-[#31523F] rounded-xl border border-[#31523F] bg-[#153A2A]">
                     {selectedAlerts.map((alert) => {
@@ -551,6 +669,37 @@ export default function CentroCognitivoRebanho({
               </div>
             ) : activeTopic === "gmd" ? (
               <div className="space-y-3 p-4 md:p-5">
+                <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Ciclos consultados na Engorda</div>
+                    <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-bold text-[#27824B]">{validatedEngordaCount} GMD calculáveis</span>
+                  </div>
+                  {engordaStatus === "loading" ? (
+                    <p className="mt-2 text-xs text-[#BBD2C4]">Consultando a API de Engorda...</p>
+                  ) : engordaStatus === "not_included" ? (
+                    <p className="mt-2 text-xs text-[#BBD2C4]">O acesso aos registros da Engorda não foi liberado pelo benefício do plano. A NURA respeitou o Plan Gate.</p>
+                  ) : engordaStatus === "error" ? (
+                    <p className="mt-2 text-xs text-[#BBD2C4]">Não foi possível consultar a API da Engorda nesta atualização.</p>
+                  ) : validatedEngorda.length ? (
+                    <div className="mt-3 space-y-2">
+                      {validatedEngorda.slice(0, 8).map((row) => (
+                        <div key={row.id} className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-xs font-bold text-[#F0F7F2]">{row.lote || "Lote sem identificação"}</div>
+                            <span className={\`rounded-full px-2 py-1 text-[9px] font-bold \${row.calculated_gmd === null ? "bg-[#FFF0D5] text-[#A86A10]" : "bg-[#DFF3E5] text-[#27824B]"}\`}>
+                              {row.calculated_gmd === null ? "Dados incompletos" : \`\${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 }).format(row.calculated_gmd)} kg/dia\`}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[10px] text-[#A9C5B5]">Peso: {row.peso_inicial ?? "—"} → {row.peso_final ?? "—"} kg · Período: {civilDate(row.data_inicio) ?? "—"} até {civilDate(row.data_fim) ?? "—"}</div>
+                          {row.calculated_gmd === null && <p className="mt-1 text-[10px] text-[#D7CBA7]">Informe pesos positivos e datas válidas de início e fim para calcular o ganho diário.</p>}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-[#BBD2C4]">A API da Engorda respondeu, mas ainda não há ciclos cadastrados para analisar.</p>
+                  )}
+                  <Link href="/pt/dashboard/engorda" className="mt-3 inline-flex text-[11px] font-bold text-[#5BD7B2] underline">Abrir módulo Engorda →</Link>
+                </div>
                 <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
                   <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#F0C978]">
                     Validação do GMD
@@ -603,19 +752,18 @@ export default function CentroCognitivoRebanho({
               <div className="p-4 md:p-5">
                 {dataGaps.length > 0 ? (
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {dataGaps.map((gap, index) => (
-                      <div
-                        key={gap}
-                        className="flex items-start gap-3 rounded-xl border border-[#355C46] bg-[#1B402F] p-3"
-                      >
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FFF1D8] text-xs font-black text-[#F0C477]">
-                          {index + 1}
-                        </span>
-                        <span className="pt-1 text-xs leading-relaxed text-[#C8DDD0]">
-                          {gap}
-                        </span>
-                      </div>
-                    ))}
+                    {dataGaps.map((gap, index) => {
+                      const destination = gapDestination(gap);
+                      return (
+                        <div key={gap} className="flex items-start gap-3 rounded-xl border border-[#355C46] bg-[#1B402F] p-3">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FFF1D8] text-xs font-black text-[#A86A10]">{index + 1}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs leading-relaxed text-[#C8DDD0]">{gap}</div>
+                            <Link href={destination.href} className="mt-2 inline-flex text-[10px] font-bold text-[#5BD7B2] underline">{destination.label} →</Link>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : (
                   <EmptyTopic text="Não há dados pendentes informados pelo motor." />
