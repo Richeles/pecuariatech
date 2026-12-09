@@ -69,22 +69,29 @@ type SensorReadingKind = "chip_rfid" | "peso" | "temperatura" | "gps";
 
 type SensorReadingRow = {
   animal_id: string;
-  tipo: string;
+  tipo: string | null;
   valor_texto: string | null;
   valor_numero: number | string | null;
   unidade: string | null;
   sensor_id: string | null;
   leitura_em: string | null;
+  criado_em: string | null;
   qualidade_dado: number | string | null;
 };
 
 type SensorMetric = {
+  tipo: string;
   valor_texto: string | null;
   valor_numero: number | null;
   unidade: string | null;
   sensor_id: string | null;
   leitura_em: string | null;
+  registrado_em: string | null;
   qualidade_dado: number | null;
+};
+
+type AnimalTelemetry = Partial<Record<SensorReadingKind, SensorMetric>> & {
+  outras?: SensorMetric[];
 };
 
 // =====================================================
@@ -168,10 +175,7 @@ export async function GET(req: NextRequest) {
       .map((item) => item.id)
       .filter((id): id is string => typeof id === "string" && id.length > 0);
 
-    const latestTelemetryByAnimal = new Map<
-      string,
-      Partial<Record<SensorReadingKind, SensorMetric>>
-    >();
+    const latestTelemetryByAnimal = new Map<string, AnimalTelemetry>();
     let sensorSourceStatus: "available" | "no_data" | "unavailable" =
       ownedAnimalIds.length === 0 ? "no_data" : "available";
 
@@ -181,34 +185,32 @@ export async function GET(req: NextRequest) {
         const { data: sensorRows, error: sensorError } = await adminDb
           .from("animal_dados")
           .select(
-            "animal_id,tipo,valor_texto,valor_numero,unidade,sensor_id,leitura_em,qualidade_dado"
+            "animal_id,tipo,valor_texto,valor_numero,unidade,sensor_id,leitura_em,criado_em,qualidade_dado"
           )
           .in("animal_id", ownedAnimalIds)
-          .in("tipo", ["chip_rfid", "peso", "temperatura", "gps"])
-          .not("leitura_em", "is", null)
-          .order("leitura_em", { ascending: false, nullsFirst: false })
+          .not("tipo", "is", null)
+          .order("criado_em", { ascending: false, nullsFirst: false })
           .limit(2000);
 
         if (sensorError) {
           sensorSourceStatus = "unavailable";
           console.error("[REBANHO][TELEMETRIA]", sensorError.code);
         } else {
-          for (const record of (sensorRows ?? []) as SensorReadingRow[]) {
-            if (
-              record.tipo !== "chip_rfid" &&
-              record.tipo !== "peso" &&
-              record.tipo !== "temperatura" &&
-              record.tipo !== "gps"
-            ) {
-              continue;
-            }
+          const orderedSensorRows = [...(sensorRows ?? []) as SensorReadingRow[]]
+            .sort((left, right) => {
+              const leftAt = left.leitura_em ?? left.criado_em ?? "";
+              const rightAt = right.leitura_em ?? right.criado_em ?? "";
+              return new Date(rightAt).getTime() - new Date(leftAt).getTime();
+            });
 
-            const kind = record.tipo as SensorReadingKind;
+          for (const record of orderedSensorRows) {
+            const rawKind = record.tipo?.trim().toLowerCase() ?? "";
+            if (!/^[a-z][a-z0-9_]{0,59}$/.test(rawKind)) continue;
+
+            const knownKind = (
+              ["chip_rfid", "peso", "temperatura", "gps"] as const
+            ).find((kind) => kind === rawKind);
             const current = latestTelemetryByAnimal.get(record.animal_id) ?? {};
-
-            // Os registros já chegam ordenados do mais recente para o mais antigo.
-            // A primeira ocorrência de cada tipo representa a última leitura conhecida.
-            if (current[kind]) continue;
 
             const numericValue =
               record.valor_numero === null || record.valor_numero === ""
@@ -221,19 +223,27 @@ export async function GET(req: NextRequest) {
             const textValue = record.valor_texto?.trim() || null;
 
             if (
-              (kind === "chip_rfid" || kind === "gps") &&
+              (knownKind === "chip_rfid" || knownKind === "gps") &&
               !textValue
             ) {
               continue;
             }
             if (
-              (kind === "peso" || kind === "temperatura") &&
+              (knownKind === "peso" || knownKind === "temperatura") &&
+              (numericValue === null || !Number.isFinite(numericValue))
+            ) {
+              continue;
+            }
+            if (
+              !knownKind &&
+              textValue === null &&
               (numericValue === null || !Number.isFinite(numericValue))
             ) {
               continue;
             }
 
-            current[kind] = {
+            const metric: SensorMetric = {
+              tipo: rawKind,
               valor_texto: textValue,
               valor_numero:
                 numericValue !== null && Number.isFinite(numericValue)
@@ -242,11 +252,25 @@ export async function GET(req: NextRequest) {
               unidade: record.unidade?.trim() || null,
               sensor_id: record.sensor_id?.trim() || null,
               leitura_em: record.leitura_em,
+              registrado_em: record.criado_em,
               qualidade_dado:
                 qualityValue !== null && Number.isFinite(qualityValue)
                   ? qualityValue
                   : null,
             };
+
+            if (knownKind) {
+              // A primeira ocorrência de cada tipo é a leitura mais recente,
+              // usando leitura_em e, para legado, criado_em como fallback.
+              if (!current[knownKind]) current[knownKind] = metric;
+            } else {
+              const otherReadings = current.outras ?? [];
+              if (!otherReadings.some((item) => item.tipo === rawKind)) {
+                otherReadings.push(metric);
+                current.outras = otherReadings;
+              }
+            }
+
             latestTelemetryByAnimal.set(record.animal_id, current);
           }
 
