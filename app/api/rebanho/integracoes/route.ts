@@ -261,7 +261,10 @@ export async function PATCH(request: NextRequest) {
         return responseError("Cada pareamento exige animal_id e external_animal_id.", 400);
       }
 
-      const animalIds = [...new Set(mappings.map((item) => item!.animal_id))];
+      const validMappings = mappings.filter(
+        (item): item is NonNullable<typeof item> => item !== null
+      );
+      const animalIds = [...new Set(validMappings.map((item) => item.animal_id))];
       if (animalIds.length > 0) {
         const { data: ownedAnimals, error: animalError } = await admin
           .from("animais")
@@ -282,7 +285,7 @@ export async function PATCH(request: NextRequest) {
 
       const { error: mappingError } = await admin
         .from("rebanho_integracao_animais")
-        .upsert(mappings, { onConflict: "integration_id,external_animal_id" });
+        .upsert(validMappings, { onConflict: "integration_id,external_animal_id" });
 
       if (mappingError) {
         console.error("[REBANHO][INTEGRACOES][PATCH][MAPPINGS]", mappingError.code);
