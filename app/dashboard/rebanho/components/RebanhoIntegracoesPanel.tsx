@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 type AnimalOption = {
   animal_id: string;
@@ -136,7 +136,7 @@ export default function RebanhoIntegracoesPanel({
     setChipRfid("");
   }, [selectedId, selected?.id]);
 
-  async function createIntegration(event: React.FormEvent<HTMLFormElement>) {
+  async function createIntegration(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
     setError("");
