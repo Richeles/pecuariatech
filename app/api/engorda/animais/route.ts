@@ -1,0 +1,448 @@
+import { createClient } from "@supabase/supabase-js";
+import { NextRequest, NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { createSupabaseServer } from "@/app/lib/supabase-server";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type AssociationRow = {
+  id: string;
+  user_id: string;
+  engorda_id: string;
+  animal_id: string;
+  data_entrada: string;
+  data_saida: string | null;
+  peso_entrada_kg: number | string | null;
+  peso_saida_kg: number | string | null;
+  observacoes: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+function responseError(message: string, status: number) {
+  return NextResponse.json(
+    { ok: false, error: message, message },
+    {
+      status,
+      headers: { "Cache-Control": "private, no-store" },
+    }
+  );
+}
+
+async function getContext(request: NextRequest) {
+  const operational = await requireNonRtvOperationalAccess();
+  if (!operational.allowed) {
+    return {
+      ok: false as const,
+      response: responseError(operational.reason, operational.status),
+    };
+  }
+
+  const authClient = await createSupabaseServer();
+  const { data, error } = await authClient.auth.getUser();
+
+  if (error || !data.user || data.user.id !== operational.userId) {
+    return {
+      ok: false as const,
+      response: responseError("authentication_required", 401),
+    };
+  }
+
+  for (const benefit of ["engorda_base", "rebanho"] as const) {
+    const gate = await requireBenefitSSR(benefit, request);
+    if (!gate.allowed) {
+      return {
+        ok: false as const,
+        response: responseError(gate.reason, gate.httpStatus),
+      };
+    }
+  }
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  if (!url || !serviceRoleKey) {
+    throw new Error("Supabase server credentials are unavailable.");
+  }
+
+  const db = createClient(url, serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+      detectSessionInUrl: false,
+    },
+  });
+
+  return {
+    ok: true as const,
+    user: data.user,
+    db,
+  };
+}
+
+function isDateOnly(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value;
+}
+
+function parsePositiveWeight(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function cleanNote(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === "") return null;
+  if (typeof value !== "string") return undefined;
+  const note = value.trim();
+  return note ? note.slice(0, 1000) : null;
+}
+
+function overlaps(
+  startA: string,
+  endA: string | null,
+  startB: string,
+  endB: string | null
+): boolean {
+  // data_saida é o limite exclusivo do período [data_entrada, data_saida).
+  return (
+    (endA === null || startB < endA) &&
+    (endB === null || startA < endB)
+  );
+}
+
+async function enrichAssociations(
+  db: ReturnType<typeof createClient>,
+  userId: string,
+  rows: AssociationRow[]
+) {
+  const animalIds = [...new Set(rows.map((row) => row.animal_id))];
+  const engordaIds = [...new Set(rows.map((row) => row.engorda_id))];
+
+  const [animalsResult, lotsResult] = await Promise.all([
+    animalIds.length
+      ? db
+          .from("animais")
+          .select("id,brinco,raca,sexo")
+          .eq("user_id", userId)
+          .in("id", animalIds)
+      : Promise.resolve({ data: [], error: null }),
+    engordaIds.length
+      ? db
+          .from("engorda")
+          .select("id,lote,data_inicio,data_fim,peso_inicial,peso_final,gmd")
+          .eq("user_id", userId)
+          .in("id", engordaIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  if (animalsResult.error || lotsResult.error) {
+    throw new Error("association_enrichment_failed");
+  }
+
+  const animals = new Map(
+    (animalsResult.data ?? []).map((animal) => [animal.id, animal])
+  );
+  const lots = new Map(
+    (lotsResult.data ?? []).map((lot) => [lot.id, lot])
+  );
+
+  return rows.map((row) => ({
+    ...row,
+    animal: animals.get(row.animal_id) ?? null,
+    engorda: lots.get(row.engorda_id) ?? null,
+    ativo: row.data_saida === null,
+  }));
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const context = await getContext(request);
+    if (!context.ok) return context.response;
+
+    const { data, error } = await context.db
+      .from("engorda_animais")
+      .select(
+        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at"
+      )
+      .eq("user_id", context.user.id)
+      .order("data_entrada", { ascending: false });
+
+    if (error) {
+      console.error("[ENGORDA][ANIMAIS][GET]", error.code);
+      return responseError("Não foi possível consultar os vínculos animal–Engorda.", 500);
+    }
+
+    const associations = await enrichAssociations(
+      context.db,
+      context.user.id,
+      (data ?? []) as AssociationRow[]
+    );
+
+    return NextResponse.json(
+      { ok: true, associations },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (error) {
+    console.error("[ENGORDA][ANIMAIS][GET][INTERNAL]", error);
+    return responseError("Erro interno ao consultar vínculos da Engorda.", 500);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const context = await getContext(request);
+    if (!context.ok) return context.response;
+
+    const body: unknown = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return responseError("Corpo da requisição inválido.", 400);
+    }
+
+    const payload = body as Record<string, unknown>;
+    const engordaId = payload.engorda_id;
+    const animalId = payload.animal_id;
+    const entryDate = payload.data_entrada;
+    const entryWeight = parsePositiveWeight(payload.peso_entrada_kg);
+    const note = cleanNote(payload.observacoes);
+
+    if (
+      typeof engordaId !== "string" ||
+      !UUID_PATTERN.test(engordaId) ||
+      typeof animalId !== "string" ||
+      !UUID_PATTERN.test(animalId)
+    ) {
+      return responseError("Selecione um lote de Engorda e um animal válidos.", 400);
+    }
+
+    if (!isDateOnly(entryDate)) {
+      return responseError("Informe uma data de entrada válida.", 400);
+    }
+
+    if (entryWeight === undefined) {
+      return responseError("O peso de entrada deve ser um número positivo em kg.", 400);
+    }
+
+    if (note === undefined) {
+      return responseError("Observações inválidas.", 400);
+    }
+
+    const [lotResult, animalResult, existingResult] = await Promise.all([
+      context.db
+        .from("engorda")
+        .select("id,data_inicio,data_fim")
+        .eq("id", engordaId)
+        .eq("user_id", context.user.id)
+        .maybeSingle(),
+      context.db
+        .from("animais")
+        .select("id")
+        .eq("id", animalId)
+        .eq("user_id", context.user.id)
+        .maybeSingle(),
+      context.db
+        .from("engorda_animais")
+        .select("id,data_entrada,data_saida")
+        .eq("animal_id", animalId)
+        .eq("user_id", context.user.id),
+    ]);
+
+    if (lotResult.error || animalResult.error || existingResult.error) {
+      console.error(
+        "[ENGORDA][ANIMAIS][POST][LOOKUP]",
+        lotResult.error?.code,
+        animalResult.error?.code,
+        existingResult.error?.code
+      );
+      return responseError("Não foi possível validar o animal e o lote.", 500);
+    }
+
+    if (!lotResult.data) {
+      return responseError("O lote não pertence à fazenda autenticada.", 404);
+    }
+
+    if (!animalResult.data) {
+      return responseError("O animal não pertence à fazenda autenticada.", 404);
+    }
+
+    if (lotResult.data.data_inicio && entryDate < lotResult.data.data_inicio) {
+      return responseError("A entrada do animal não pode anteceder o início cadastrado da Engorda.", 400);
+    }
+
+    if (lotResult.data.data_fim && entryDate >= lotResult.data.data_fim) {
+      return responseError("A entrada deve ocorrer antes da data de encerramento do registro de Engorda.", 400);
+    }
+
+    const hasOverlap = (existingResult.data ?? []).some((row) =>
+      overlaps(
+        row.data_entrada,
+        row.data_saida,
+        entryDate,
+        null
+      )
+    );
+
+    if (hasOverlap) {
+      return responseError(
+        "Este animal já possui vínculo com outro período de Engorda que coincide com a data informada.",
+        409
+      );
+    }
+
+    const { data, error } = await context.db
+      .from("engorda_animais")
+      .insert({
+        user_id: context.user.id,
+        engorda_id: engordaId,
+        animal_id: animalId,
+        data_entrada: entryDate,
+        peso_entrada_kg: entryWeight,
+        observacoes: note,
+      })
+      .select(
+        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at"
+      )
+      .single();
+
+    if (error || !data) {
+      console.error("[ENGORDA][ANIMAIS][POST][INSERT]", error?.code);
+
+      if (error?.code === "23505" || error?.code === "23P01") {
+        return responseError("Já existe uma associação ativa ou sobreposta para este animal.", 409);
+      }
+
+      if (error?.code === "23503") {
+        return responseError("Não foi possível validar a titularidade do animal e do lote.", 409);
+      }
+
+      return responseError("Não foi possível associar o animal ao lote.", 500);
+    }
+
+    const [animalInfo, lotInfo] = await Promise.all([
+      context.db
+        .from("animais")
+        .select("id,brinco,raca,sexo")
+        .eq("id", animalId)
+        .eq("user_id", context.user.id)
+        .maybeSingle(),
+      context.db
+        .from("engorda")
+        .select("id,lote,data_inicio,data_fim,peso_inicial,peso_final,gmd")
+        .eq("id", engordaId)
+        .eq("user_id", context.user.id)
+        .maybeSingle(),
+    ]);
+
+    return NextResponse.json(
+      {
+        ok: true,
+        association: {
+          ...data,
+          animal: animalInfo.data ?? null,
+          engorda: lotInfo.data ?? null,
+          ativo: true,
+        },
+      },
+      { status: 201, headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (error) {
+    console.error("[ENGORDA][ANIMAIS][POST][INTERNAL]", error);
+    return responseError("Erro interno ao associar o animal ao lote.", 500);
+  }
+}
+
+export async function PATCH(request: NextRequest) {
+  try {
+    const context = await getContext(request);
+    if (!context.ok) return context.response;
+
+    const body: unknown = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return responseError("Corpo da requisição inválido.", 400);
+    }
+
+    const payload = body as Record<string, unknown>;
+    const associationId = payload.association_id;
+    const exitDate = payload.data_saida;
+    const exitWeight = parsePositiveWeight(payload.peso_saida_kg);
+
+    if (typeof associationId !== "string" || !UUID_PATTERN.test(associationId)) {
+      return responseError("Identificador de associação inválido.", 400);
+    }
+
+    if (!isDateOnly(exitDate)) {
+      return responseError("Informe uma data de saída válida.", 400);
+    }
+
+    if (exitWeight === undefined) {
+      return responseError("O peso de saída deve ser um número positivo em kg.", 400);
+    }
+
+    const { data: current, error: lookupError } = await context.db
+      .from("engorda_animais")
+      .select("id,data_entrada,data_saida")
+      .eq("id", associationId)
+      .eq("user_id", context.user.id)
+      .maybeSingle();
+
+    if (lookupError) {
+      console.error("[ENGORDA][ANIMAIS][PATCH][LOOKUP]", lookupError.code);
+      return responseError("Não foi possível consultar a associação.", 500);
+    }
+
+    if (!current) return responseError("Associação não encontrada.", 404);
+    if (current.data_saida) {
+      return responseError("Esta associação já foi encerrada e não pode ser reaberta.", 409);
+    }
+
+    if (exitDate <= current.data_entrada) {
+      return responseError("A data de saída deve ser posterior à data de entrada.", 400);
+    }
+
+    const { data, error } = await context.db
+      .from("engorda_animais")
+      .update({
+        data_saida: exitDate,
+        peso_saida_kg: exitWeight,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", associationId)
+      .eq("user_id", context.user.id)
+      .is("data_saida", null)
+      .select(
+        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at"
+      )
+      .maybeSingle();
+
+    if (error) {
+      console.error("[ENGORDA][ANIMAIS][PATCH][UPDATE]", error.code);
+      if (error.code === "23P01") {
+        return responseError("O período de saída conflita com outra movimentação registrada.", 409);
+      }
+      return responseError("Não foi possível encerrar a associação.", 500);
+    }
+
+    if (!data) {
+      return responseError("A associação já foi encerrada ou não pertence à fazenda.", 409);
+    }
+
+    return NextResponse.json(
+      { ok: true, association: { ...data, ativo: false } },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
+  } catch (error) {
+    console.error("[ENGORDA][ANIMAIS][PATCH][INTERNAL]", error);
+    return responseError("Erro interno ao encerrar a associação.", 500);
+  }
+}
