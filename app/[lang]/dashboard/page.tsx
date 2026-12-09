@@ -16,7 +16,7 @@ export default async function DashboardPage({
   const adminAuthorization = await requireAdminMaster();
 
   if (adminAuthorization.authorized === true) {
-    return <DashboardClient />;
+    return <DashboardClient lang={safeLang} />;
   }
 
   if (adminAuthorization.status === 401) {
@@ -44,5 +44,5 @@ export default async function DashboardPage({
     throw new Error("Falha ao validar autorização do perfil RTV.");
   }
 
-  return <DashboardClient />;
+  return <DashboardClient lang={safeLang} />;
 }
