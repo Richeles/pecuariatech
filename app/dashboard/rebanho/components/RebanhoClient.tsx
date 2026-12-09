@@ -212,6 +212,7 @@ export default function RebanhoClient() {
 
     async function load() {
       setLoading(true);
+      setSensorSourceStatus("loading");
       try {
         const res = await fetch("/api/rebanho", {
           cache: "no-store",
