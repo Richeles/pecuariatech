@@ -126,7 +126,7 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
     data.score_pi === null ? [] : [{ mes: "Atual", valor: data.score_pi }];
 
   const temDadosICBC = radarData.some(
-    (item) => typeof item.valor === "number" && item.valor > 0
+    (item) => typeof item.valor === "number"
   );
 
   const alertas: string[] = [];
@@ -259,13 +259,19 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
               <span className="text-xs text-[#A7F3D0]/40">Sem série histórica consolidada</span>
             </div>
             <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={historicoScore}>
-                  <Line type="monotone" dataKey="valor" stroke="#34D399" strokeWidth={3} dot={{ fill: "#34D399", strokeWidth: 2 }} activeDot={{ r: 6 }} />
-                  <Tooltip contentStyle={{ backgroundColor: "#1A3F2A", borderColor: "#34D399/30", borderRadius: "12px", color: "#fff" }} formatter={(value: number) => value.toFixed(1) + " pts"} />
-                  <Legend />
-                </LineChart>
-              </ResponsiveContainer>
+              {historicoScore.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={historicoScore}>
+                    <Line type="monotone" dataKey="valor" stroke="#34D399" strokeWidth={3} dot={{ fill: "#34D399", strokeWidth: 2 }} activeDot={{ r: 6 }} />
+                    <Tooltip contentStyle={{ backgroundColor: "#1A3F2A", borderColor: "#34D399/30", borderRadius: "12px", color: "#fff" }} formatter={(value: number) => value.toFixed(1) + " pts"} />
+                    <Legend />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-[#A7F3D0]/50">
+                  Ainda não existe uma leitura consolidada do Score π. O histórico será exibido quando houver dados válidos para os eixos obrigatórios.
+                </div>
+              )}
             </div>
             <p className="text-xs text-[#A7F3D0]/40 text-center mt-2">Tendência baseada nos dados do DTO</p>
           </div>
