@@ -44,6 +44,12 @@ function localDateToday() {
     .slice(0, 10);
 }
 
+function nextDateOnly(value: string) {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
 function formatDate(value: string | null) {
   if (!value) return "—";
   const [year, month, day] = value.slice(0, 10).split("-");
@@ -406,7 +412,7 @@ export default function EngordaAnimalAssociationPanel() {
                               <input
                                 type="date"
                                 value={exitDate}
-                                min={association.data_entrada}
+                                min={nextDateOnly(association.data_entrada)}
                                 onChange={(event) => setExitDate(event.target.value)}
                                 required
                                 className="mt-1 w-full rounded-lg border border-[#34D399]/20 bg-[#0B2417] px-2 py-2 text-xs text-white"
@@ -445,7 +451,9 @@ export default function EngordaAnimalAssociationPanel() {
                           <button
                             type="button"
                             onClick={() => {
-                              setExitDate(localDateToday());
+                              const today = localDateToday();
+                              const earliestExit = nextDateOnly(association.data_entrada);
+                              setExitDate(today > earliestExit ? today : earliestExit);
                               setExitWeight("");
                               setClosingId(association.id);
                             }}
