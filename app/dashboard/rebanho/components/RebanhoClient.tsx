@@ -108,6 +108,9 @@ type RuntimeAI = {
     sanidade?: number | null;
     peso?: number | null;
     ganho?: number | null;
+    diagnostico_completo?: boolean;
+    metricas_pendentes?: string[];
+    metricas_disponiveis?: string[];
   } | null;
   resumo_operacional?: {
     animais?: number;
@@ -118,17 +121,21 @@ type RuntimeAI = {
 };
 
 type SensorMetricApi = {
+  tipo: string;
   valor_texto: string | null;
   valor_numero: number | null;
   unidade: string | null;
   sensor_id: string | null;
   leitura_em: string | null;
+  registrado_em: string | null;
   qualidade_dado: number | null;
 };
 
 type AnimalTelemetryApi = Partial<
   Record<"chip_rfid" | "peso" | "temperatura" | "gps", SensorMetricApi>
->;
+> & {
+  outras?: SensorMetricApi[];
+};
 
 type ApiRow = {
   animal_id: string;
@@ -332,9 +339,25 @@ export default function RebanhoClient() {
   const animaisComChipRfid = animals.filter(
     (animal) => Boolean(animal.telemetria.chip_rfid?.valor_texto)
   ).length;
-  const animaisComLeituras = animals.filter((animal) =>
-    Object.values(animal.telemetria).some((metric) => Boolean(metric?.leitura_em))
-  ).length;
+  const animaisComLeituras = animals.filter((animal) => {
+    const knownReadings = [
+      animal.telemetria.chip_rfid,
+      animal.telemetria.peso,
+      animal.telemetria.temperatura,
+      animal.telemetria.gps,
+    ];
+    return (
+      knownReadings.some((metric) =>
+        Boolean(
+          metric &&
+          (metric.leitura_em ||
+            metric.registrado_em ||
+            metric.valor_texto ||
+            metric.valor_numero !== null)
+        )
+      ) || Boolean(animal.telemetria.outras?.length)
+    );
+  }).length;
 
   const filtered = useMemo(() => {
     if (!q.trim()) return animals;
@@ -390,10 +413,25 @@ export default function RebanhoClient() {
     runtimeAI.diagnostico.risco.trim()
       ? runtimeAI.diagnostico.risco.toUpperCase()
       : "N/D";
+  const riscoIndeterminado =
+    risco === "INDETERMINADO" ||
+    risco === "N/D" ||
+    runtimeAI?.diagnostico?.diagnostico_completo === false;
+  const metricasPendentes =
+    runtimeAI?.diagnostico?.metricas_pendentes ?? [];
+  const nomesMetricas: Record<string, string> = {
+    ganho: "GMD validado",
+    pressao: "pressão animal",
+    temperatura: "temperatura ambiental",
+    sanidade: "sanidade",
+  };
+  const pendenciasDiagnostico = metricasPendentes
+    .map((item) => nomesMetricas[item] ?? item)
+    .join(" · ");
   const compliance =
     typeof runtimeAI?.diagnostico?.compliance === "number"
       ? runtimeAI.diagnostico.compliance
-      : "—";
+      : null;
   const gmd = data?.gmd ?? null;
   const quantidade = (data as any)?.quantidade ?? resumo.total;
   const runtimeStatusLabel =
@@ -448,13 +486,33 @@ export default function RebanhoClient() {
                 <div className="text-xs text-[#A7F3D0]/50">SCORE BIOLÓGICO</div>
                 <div className="text-3xl font-bold text-white">{scoreBiologico}</div>
               </div>
-              <div className="rounded-2xl border border-[#34D399]/20 bg-[#0F2A1A]/60 p-4 text-center">
-                <div className="text-xs text-[#A7F3D0]/50">RISCO OPERACIONAL</div>
-                <div className="text-2xl font-bold text-emerald-300">{risco}</div>
+              <div className="min-w-0 rounded-2xl border border-[#34D399]/20 bg-[#0F2A1A]/60 p-4 text-center">
+                <div className="text-xs text-[#A7F3D0]/50">RISCO BIOLÓGICO</div>
+                <div
+                  className={`mt-1 break-words text-sm font-bold leading-tight tracking-tight sm:text-base lg:text-lg ${
+                    riscoIndeterminado ? "text-amber-200" : "text-emerald-300"
+                  }`}
+                  title={
+                    riscoIndeterminado
+                      ? `Diagnóstico parcial. Métricas pendentes: ${pendenciasDiagnostico || "dados biológicos validados"}.`
+                      : `Classificação biológica calculada pelo Motor Rebanho: ${risco}.`
+                  }
+                >
+                  {risco}
+                </div>
+                {riscoIndeterminado ? (
+                  <div className="mt-1 text-[10px] leading-tight text-amber-100/65">
+                    {pendenciasDiagnostico
+                      ? `${metricasPendentes.length} dados pendentes`
+                      : "Diagnóstico parcial"}
+                  </div>
+                ) : null}
               </div>
               <div className="rounded-2xl border border-[#34D399]/20 bg-[#0F2A1A]/60 p-4 text-center">
                 <div className="text-xs text-[#A7F3D0]/50">COMPLIANCE</div>
-                <div className="text-3xl font-bold text-white">{compliance}%</div>
+                <div className="text-3xl font-bold text-white">
+                  {compliance === null ? "—" : `${compliance}%`}
+                </div>
               </div>
               <div className="rounded-2xl border border-[#34D399]/20 bg-[#0F2A1A]/60 p-4 text-center">
                 <div className="text-xs text-[#A7F3D0]/50">STATUS</div>
@@ -551,8 +609,9 @@ export default function RebanhoClient() {
                 Brincos RFID e Sensores
               </h2>
               <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#A7F3D0]/65">
-                Últimas leituras registradas no Supabase por animal. A ausência de
-                leitura não significa que o dispositivo esteja offline.
+                Últimas leituras registradas no Supabase por animal. O RFID identifica
+                o animal; peso, GPS, temperatura e métricas adicionais dependem dos
+                sensores e do gateway utilizados.
               </p>
             </div>
             <span
@@ -603,9 +662,9 @@ export default function RebanhoClient() {
             </p>
           ) : sensorSourceStatus === "no_data" ? (
             <p className="mt-5 rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-[#A7F3D0]/75">
-              Nenhuma leitura de chip RFID, peso, temperatura ou GPS foi registrada
-              para os animais desta fazenda. A integração de aquisição do leitor
-              ainda precisa ser validada.
+              Nenhuma leitura de RFID, peso, temperatura, GPS ou outra métrica foi
+              registrada para os animais desta fazenda. Os três animais continuam
+              cadastrados; a aquisição eletrônica ainda não enviou eventos para esta fazenda.
             </p>
           ) : (
             <div className="mt-5 overflow-x-auto rounded-2xl border border-[#34D399]/10">
@@ -617,25 +676,68 @@ export default function RebanhoClient() {
                     <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Peso sensor</th>
                     <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Temperatura</th>
                     <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">GPS</th>
-                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Última leitura</th>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Outras métricas</th>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Leitor / sensor</th>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Última leitura / registro</th>
                   </tr>
                 </thead>
                 <tbody>
                   {animals.map((animal) => {
                     const telemetry = animal.telemetria;
-                    const latestRead = Object.values(telemetry)
-                      .map((metric) => metric?.leitura_em)
+                    const readings = [
+                      telemetry.chip_rfid,
+                      telemetry.peso,
+                      telemetry.temperatura,
+                      telemetry.gps,
+                      ...(telemetry.outras ?? []),
+                    ].filter((metric): metric is SensorMetricApi => Boolean(metric));
+                    const latestRead = readings
+                      .map((metric) => metric.leitura_em ?? metric.registrado_em)
                       .filter((value): value is string => Boolean(value))
                       .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
+                    const sensorIds = Array.from(
+                      new Set(
+                        readings
+                          .map((metric) => metric.sensor_id)
+                          .filter((value): value is string => Boolean(value))
+                      )
+                    );
 
                     return (
                       <tr key={animal.animal_id} className="border-t border-[#34D399]/10">
                         <td className="p-3 font-bold text-white">{animal.brinco}</td>
-                        <td className="p-3 text-[#A7F3D0]/80">{telemetry.chip_rfid?.valor_texto ?? "—"}</td>
+                        <td className="p-3 text-[#A7F3D0]/80">
+                          <div>{telemetry.chip_rfid?.valor_texto ?? "—"}</div>
+                          {telemetry.chip_rfid?.sensor_id ? (
+                            <div className="mt-1 text-[10px] text-[#A7F3D0]/45">
+                              Leitor: {telemetry.chip_rfid.sensor_id}
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="p-3 text-[#A7F3D0]/80">{formatarLeituraNumerica(telemetry.peso)}</td>
                         <td className="p-3 text-[#A7F3D0]/80">{formatarLeituraNumerica(telemetry.temperatura)}</td>
                         <td className="p-3 text-[#A7F3D0]/80">{telemetry.gps?.valor_texto ?? "—"}</td>
-                        <td className="p-3 text-xs text-[#A7F3D0]/60">{formatarDataHoraLeitura(latestRead)}</td>
+                        <td className="p-3 text-xs text-[#A7F3D0]/75">
+                          {telemetry.outras?.length ? (
+                            <div className="space-y-1">
+                              {telemetry.outras.map((metric) => (
+                                <div key={metric.tipo}>
+                                  <span className="font-semibold text-white">{metric.tipo}:</span>{" "}
+                                  {metric.valor_numero !== null
+                                    ? metric.valor_numero.toLocaleString("pt-BR", { maximumFractionDigits: 2 })
+                                    : metric.valor_texto ?? "—"}
+                                  {metric.unidade ? ` ${metric.unidade}` : ""}
+                                </div>
+                              ))}
+                            </div>
+                          ) : "—"}
+                        </td>
+                        <td className="p-3 text-xs text-[#A7F3D0]/60">
+                          {sensorIds.length ? sensorIds.join(", ") : "—"}
+                        </td>
+                        <td className="p-3 text-xs text-[#A7F3D0]/60">
+                          {formatarDataHoraLeitura(latestRead)}
+                        </td>
                       </tr>
                     );
                   })}
