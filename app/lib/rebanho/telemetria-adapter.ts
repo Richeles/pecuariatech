@@ -1,9 +1,4 @@
-export type TelemetryKind =
-  | "chip_rfid"
-  | "peso"
-  | "temperatura"
-  | "gps"
-  | "heartbeat";
+export type TelemetryKind = string;
 
 export type TelemetryFieldMap = {
   records_path?: string;
@@ -18,7 +13,7 @@ export type TelemetryFieldMap = {
   quality_path?: string;
   sensor_id_path?: string;
   event_id_path?: string;
-  type_aliases?: Record<string, TelemetryKind>;
+  type_aliases?: Record<string, string>;
 };
 
 export type CanonicalTelemetryEvent = {
@@ -40,7 +35,7 @@ export type TelemetryNormalizationResult = {
   rejected: Array<{ index: number; reason: string }>;
 };
 
-const TYPE_ALIASES: Record<string, TelemetryKind> = {
+const TYPE_ALIASES: Record<string, string> = {
   chip_rfid: "chip_rfid",
   rfid: "chip_rfid",
   chip: "chip_rfid",
@@ -132,19 +127,20 @@ function normalizeKind(
 ): TelemetryKind | null {
   const raw = textValue(value, 60)?.toLowerCase();
   if (!raw) return null;
+
   const configured = Object.entries(fieldMap.type_aliases ?? {}).find(
     ([alias]) => alias.toLowerCase() === raw
   )?.[1];
-  if (
-    configured === "chip_rfid" ||
-    configured === "peso" ||
-    configured === "temperatura" ||
-    configured === "gps" ||
-    configured === "heartbeat"
-  ) {
+  if (configured && /^[a-z][a-z0-9_]{0,59}$/.test(configured)) {
     return configured;
   }
-  return TYPE_ALIASES[raw] ?? null;
+
+  const known = TYPE_ALIASES[raw];
+  if (known) return known;
+
+  // Tipos proprietários são preservados como métricas customizadas seguras.
+  // O nome é armazenado em animal_dados.tipo, sem gerar coluna ou tabela por fabricante.
+  return /^[a-z][a-z0-9_]{0,59}$/.test(raw) ? raw : null;
 }
 
 function findRecords(
@@ -264,6 +260,19 @@ export function normalizeTelemetryPayload(
       return;
     }
 
+    if (
+      kind !== "chip_rfid" &&
+      kind !== "gps" &&
+      kind !== "peso" &&
+      kind !== "temperatura" &&
+      kind !== "heartbeat" &&
+      valueText === null &&
+      valueNumber === null
+    ) {
+      rejected.push({ index, reason: "custom_metric_value_required" });
+      return;
+    }
+
     const externalAnimalId = textValue(
       firstValue(record, fieldMap.external_animal_id_path, [
         "external_animal_id",
@@ -376,9 +385,7 @@ export function isTelemetryFieldMap(
         ([alias, target]) =>
           alias.length > 0 &&
           alias.length <= 60 &&
-          ["chip_rfid", "peso", "temperatura", "gps", "heartbeat"].includes(
-            String(target)
-          )
+          /^[a-z][a-z0-9_]{0,59}$/.test(String(target))
       );
     }
     return (
