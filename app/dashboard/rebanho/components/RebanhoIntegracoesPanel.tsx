@@ -257,10 +257,7 @@ export default function RebanhoIntegracoesPanel({
     }
   }
 
-  const endpoint =
-    typeof window === "undefined"
-      ? "/api/rebanho/telemetria"
-      : `${window.location.origin}/api/rebanho/telemetria`;
+  const endpoint = "/api/rebanho/telemetria";
 
   return (
     <section
@@ -289,7 +286,7 @@ export default function RebanhoIntegracoesPanel({
       {error ? (
         <p role="alert" className="mt-5 rounded-xl border border-amber-400/20 bg-amber-500/5 p-4 text-sm text-amber-100">
           {error}
-          {schemaUnavailable ? " A estrutura de conectores ainda precisa ser aplicada no Supabase antes de ativar esta área." : ""}
+          {schemaUnavailable ? " Confirme se a migration de conectores já foi aplicada no Supabase e se a API está disponível." : ""}
         </p>
       ) : null}
 
@@ -345,7 +342,7 @@ export default function RebanhoIntegracoesPanel({
               </label>
               <button
                 type="submit"
-                disabled={saving || loading}
+                disabled={saving || loading || schemaUnavailable}
                 className="rounded-lg bg-[#34D399] px-4 py-2 text-sm font-bold text-[#0F2A1A] disabled:opacity-50"
               >
                 {saving ? "Salvando..." : "Criar conector"}
