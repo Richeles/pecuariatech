@@ -261,7 +261,7 @@ export async function POST(request: NextRequest) {
         .maybeSingle(),
       context.db
         .from("engorda_animais")
-        .select("id,data_entrada,data_saida")
+        .select("id,engorda_id,data_entrada,data_saida")
         .eq("animal_id", animalId)
         .eq("user_id", context.user.id),
     ]);
@@ -393,6 +393,14 @@ export async function PATCH(request: NextRequest) {
       return responseError("Informe uma data de saída válida.", 400);
     }
 
+    const today = new Date();
+    const todayDate = new Date(today.getTime() - today.getTimezoneOffset() * 60_000)
+      .toISOString()
+      .slice(0, 10);
+    if (exitDate > todayDate) {
+      return responseError("A data de saída não pode estar no futuro para encerrar uma etapa.", 400);
+    }
+
     if (exitWeight === undefined) {
       return responseError("O peso de saída deve ser um número positivo em kg.", 400);
     }
@@ -416,6 +424,22 @@ export async function PATCH(request: NextRequest) {
 
     if (exitDate <= current.data_entrada) {
       return responseError("A data de saída deve ser posterior à data de entrada.", 400);
+    }
+
+    const { data: lot, error: lotError } = await context.db
+      .from("engorda")
+      .select("data_fim")
+      .eq("id", current.engorda_id)
+      .eq("user_id", context.user.id)
+      .maybeSingle();
+
+    if (lotError) {
+      console.error("[ENGORDA][ANIMAIS][PATCH][LOT]", lotError.code);
+      return responseError("Não foi possível validar o encerramento do lote.", 500);
+    }
+    if (!lot) return responseError("O lote da associação não pertence à fazenda.", 404);
+    if (lot.data_fim && exitDate > lot.data_fim) {
+      return responseError("A saída não pode ultrapassar a data final cadastrada para o lote.", 400);
     }
 
     const { data, error } = await context.db
