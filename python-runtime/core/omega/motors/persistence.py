@@ -394,51 +394,73 @@ class PersistenceMotor:
                     errors.append(f"Piquete {paddock_name}: o número {numero} já está ocupado nesta pastagem.")
                     continue
 
+                insert_error = None
                 try:
-                    # A API operacional não exige ID no POST; preservar o default
-                    # do schema e confirmar pelo vínculo natural (user/pastagem/número).
-                    inserted = (
+                    # PostgREST 0.13 (supabase==2.0.3) não oferece
+                    # .select() após .insert(). Executar o INSERT e confirmar
+                    # em uma consulta separada pelo vínculo natural.
+                    supabase.table("piquetes").insert(payload).execute()
+                except Exception as error:
+                    insert_error = error
+                    logger.exception(
+                        "[Persistence][Piquete] Falha ao gravar %s: %s",
+                        paddock_name,
+                        error,
+                    )
+
+                # Sempre confirmar o estado final, inclusive em timeout após commit.
+                try:
+                    verified = (
                         supabase.table("piquetes")
-                        .insert(payload)
-                        .select("id")
-                        .single()
+                        .select("id,nome")
+                        .eq("user_id", user_id)
+                        .eq("pastagem_id", parent_id)
+                        .eq("numero", numero)
                         .execute()
                     )
-                    if not inserted.data or inserted.data.get("id") is None:
-                        raise RuntimeError("Supabase não retornou o ID do piquete.")
-                    confirmed += 1
-                except Exception as error:
-                    logger.exception("[Persistence][Piquete] Falha ao gravar %s: %s", paddock_name, error)
-                    try:
-                        verified = (
-                            supabase.table("piquetes")
-                            .select("id,nome")
-                            .eq("user_id", user_id)
-                            .eq("pastagem_id", parent_id)
-                            .eq("numero", numero)
-                            .execute()
-                        )
-                        verified_rows = verified.data or []
-                    except Exception:
-                        uncertain = True
-                        errors.append(f"Piquete {paddock_name}: confirmação inconclusiva.")
-                        break
+                    verified_rows = verified.data or []
+                except Exception:
+                    uncertain = True
+                    errors.append(f"Piquete {paddock_name}: confirmação inconclusiva.")
+                    break
 
-                    if len(verified_rows) == 1 and str(verified_rows[0].get("nome") or "").strip().casefold() == paddock_name.casefold():
+                if len(verified_rows) == 1:
+                    verified_name = str(verified_rows[0].get("nome") or "").strip()
+                    if verified_name.casefold() == paddock_name.casefold():
                         confirmed += 1
-                        reused += 1
-                    elif len(verified_rows) > 1:
-                        uncertain = True
-                        errors.append(f"Piquete {paddock_name}: consulta retornou mais de um cadastro para o mesmo número.")
-                        break
-                    else:
-                        error_text = str(error).lower()
-                        if "23505" in error_text or "duplicate key" in error_text:
-                            errors.append(f"Piquete {paddock_name}: o número {numero} já foi ocupado por outro cadastro.")
-                            continue
-                        uncertain = True
-                        errors.append(f"Piquete {paddock_name}: não foi possível confirmar o registro.")
-                        break
+                        if insert_error is not None:
+                            reused += 1
+                        continue
+
+                    errors.append(
+                        f"Piquete {paddock_name}: o número {numero} foi ocupado por outro cadastro."
+                    )
+                    continue
+
+                if len(verified_rows) > 1:
+                    uncertain = True
+                    errors.append(
+                        f"Piquete {paddock_name}: consulta retornou mais de um cadastro para o mesmo número."
+                    )
+                    break
+
+                if insert_error is not None:
+                    error_text = str(insert_error).lower()
+                    if "23505" in error_text or "duplicate key" in error_text:
+                        errors.append(
+                            f"Piquete {paddock_name}: o número {numero} já foi ocupado por outro cadastro."
+                        )
+                        continue
+
+                    uncertain = True
+                    errors.append(f"Piquete {paddock_name}: não foi possível confirmar o registro.")
+                    break
+
+                uncertain = True
+                errors.append(
+                    f"Piquete {paddock_name}: o Supabase não confirmou o cadastro após o INSERT."
+                )
+                break
 
         self._publish_domain_result(
             center,
