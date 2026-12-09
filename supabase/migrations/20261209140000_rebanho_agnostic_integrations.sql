@@ -110,9 +110,10 @@ create policy rebanho_integracao_animais_owner_all
     )
   );
 
-grant select, insert, update on public.rebanho_integracoes to authenticated;
-grant select, insert, update, delete
-  on public.rebanho_integracao_animais to authenticated;
+-- Toda a administração passa pelo gateway autenticado da aplicação.
+-- Não expor token_hash nem permitir escrita direta por clientes Supabase.
+revoke all on public.rebanho_integracoes from anon, authenticated;
+revoke all on public.rebanho_integracao_animais from anon, authenticated;
 grant all on public.rebanho_integracoes to service_role;
 grant all on public.rebanho_integracao_animais to service_role;
 
