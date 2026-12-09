@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { createSupabaseServer } from "@/app/lib/supabase-server";
@@ -36,7 +36,7 @@ function responseError(message: string, status: number) {
 
 async function getContext(request: NextRequest) {
   const operational = await requireNonRtvOperationalAccess();
-  if (!operational.allowed) {
+  if (operational.allowed === false) {
     return {
       ok: false as const,
       response: responseError(operational.reason, operational.status),
@@ -123,7 +123,7 @@ function overlaps(
 }
 
 async function enrichAssociations(
-  db: ReturnType<typeof createClient>,
+  db: SupabaseClient<any, "public", "public", any, any>,
   userId: string,
   rows: AssociationRow[]
 ) {
@@ -407,7 +407,7 @@ export async function PATCH(request: NextRequest) {
 
     const { data: current, error: lookupError } = await context.db
       .from("engorda_animais")
-      .select("id,data_entrada,data_saida")
+      .select("id,engorda_id,data_entrada,data_saida")
       .eq("id", associationId)
       .eq("user_id", context.user.id)
       .maybeSingle();
