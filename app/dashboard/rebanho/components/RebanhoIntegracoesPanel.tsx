@@ -361,7 +361,7 @@ export default function RebanhoIntegracoesPanel({
               <p className="mt-3 text-sm text-[#A7F3D0]/60">Consultando conectores...</p>
             ) : integrations.length === 0 ? (
               <p className="mt-3 text-sm text-[#A7F3D0]/60">
-                Nenhum conector cadastrado. A criação ficará disponível após a estrutura aditiva do Supabase ser aplicada.
+                Nenhum conector cadastrado nesta fazenda. Crie um conector para iniciar o pareamento com o leitor ou gateway.
               </p>
             ) : (
               <div className="mt-3 space-y-2">
