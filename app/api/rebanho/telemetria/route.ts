@@ -198,7 +198,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       {
-        ok: rejected.length === 0,
+        ok: rejected.length === 0 && unmapped === 0,
         received: normalized.events.length,
         inserted,
         duplicates,
