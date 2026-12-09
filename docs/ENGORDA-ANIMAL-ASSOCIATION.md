@@ -67,6 +67,21 @@ Nenhum vínculo foi inferido pelo nome textual do lote. Nenhum dos registros leg
    - concede somente SELECT/INSERT/UPDATE a `service_role`;
    - não concede DELETE nem TRUNCATE.
 
+## Base de integração e preservação visual
+
+A PR de associação `#49` está empilhada sobre `feat/rebanho-agnostic-integrations` (PR `#48`). O merge commit `1722fe118c083ee0af12d4411c2d30506e15b9e5` possui os dois heads como pais; a PR `#48` permanece independente, aberta e em rascunho.
+
+Assim, o Preview da associação herda da PR `#48`:
+- cabeçalho da NURA Preventiva com gradiente verde-grama `#2C6E3F → #377F45 → #609B43`;
+- painel de rastreabilidade eletrônica e integração RFID/telemetria;
+- status “Sanidade em acompanhamento” e distinção de risco biológico;
+- APIs e adaptador universal de telemetria.
+
+Os arquivos compartilhados `app/api/rebanho/route.ts` e `app/dashboard/rebanho/components/RebanhoClient.tsx` foram combinados para preservar a telemetria e acrescentar, sem substituição, a etapa ativa de Engorda.
+
+Preview da branch (após autenticação):  
+https://pecuariatech-git-feat-ee57cf-richeles-alves-dos-santos-projects.vercel.app
+
 ## Homologação e limite
 
 - Vercel Preview: READY no commit `3537c785961552e63517706c0d34c9066aabff6a`.
