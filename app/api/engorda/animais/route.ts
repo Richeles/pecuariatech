@@ -230,6 +230,14 @@ export async function POST(request: NextRequest) {
       return responseError("Informe uma data de entrada válida.", 400);
     }
 
+    const today = new Date();
+    const todayDate = new Date(today.getTime() - today.getTimezoneOffset() * 60_000)
+      .toISOString()
+      .slice(0, 10);
+    if (entryDate > todayDate) {
+      return responseError("A data de entrada não pode estar no futuro para uma etapa ativa.", 400);
+    }
+
     if (entryWeight === undefined) {
       return responseError("O peso de entrada deve ser um número positivo em kg.", 400);
     }
