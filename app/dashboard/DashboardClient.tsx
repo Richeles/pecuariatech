@@ -1,6 +1,8 @@
 "use client";
 
-import { DashboardProvider, useDashboard } from "./DashboardContext";
+import { useEffect, useState } from "react";
+import { useDashboard } from "./DashboardContext";
+import { getModulesForPlan } from "@/app/lib/planos";
 import {
   LineChart,
   Line,
@@ -28,18 +30,54 @@ import {
 import Link from "next/link";
 import ExportPDF from "./components/ExportPDF";
 
-export default function DashboardClient() {
-
-
-  return (
-    <DashboardProvider>
-      <DashboardContent />
-    </DashboardProvider>
-  );
+export default function DashboardClient({ lang }: { lang: "pt" | "es" }) {
+  return <DashboardContent lang={lang} />;
 }
 
-function DashboardContent() {
+function DashboardContent({ lang }: { lang: "pt" | "es" }) {
   const { data, loading, error } = useDashboard();
+  const [plano, setPlano] = useState("basico");
+  const [planLoading, setPlanLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadPlan() {
+      try {
+        const response = await fetch("/api/assinaturas/status", {
+          method: "GET",
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+        });
+        const payload = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          throw new Error(`Plan status unavailable: HTTP ${response.status}`);
+        }
+
+        const planoRecebido =
+          typeof payload?.plano === "string"
+            ? payload.plano.trim().toLowerCase()
+            : "";
+
+        if (active) setPlano(planoRecebido || "basico");
+      } catch (error) {
+        if (active) setPlano("basico");
+        console.error("[DASHBOARD][PLAN_STATUS]", error);
+      } finally {
+        if (active) setPlanLoading(false);
+      }
+    }
+
+    void loadPlan();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allowedModules = planLoading ? [] : getModulesForPlan(plano);
 
   if (loading) {
     return (
@@ -101,6 +139,34 @@ function DashboardContent() {
   if (data.score_pi < 50) alertas.push("⚠️ Score π abaixo de 50 – atenção à performance geral.");
   if (data.capital_score < 60) alertas.push("⚠️ Capital Score baixo – fortalecer pilares do ICBC.");
   if (alertas.length === 0) alertas.push("✅ Todas as métricas dentro do esperado. Operação estável.");
+
+  const moduleLinks = [
+    {
+      path: "/financeiro",
+      label: lang === "es" ? "Finanzas" : "Financeiro",
+      icon: <DollarSign className="w-4 h-4" />,
+    },
+    {
+      path: "/rebanho",
+      label: lang === "es" ? "Ganado" : "Rebanho",
+      icon: <Activity className="w-4 h-4" />,
+    },
+    {
+      path: "/pastagem",
+      label: lang === "es" ? "Pastura" : "Pastagem",
+      icon: <Gauge className="w-4 h-4" />,
+    },
+    {
+      path: "/engorda",
+      label: lang === "es" ? "Engorde" : "Engorda",
+      icon: <TrendingUp className="w-4 h-4" />,
+    },
+    {
+      path: "/cfo",
+      label: "CFO Inteligente",
+      icon: <BarChart3 className="w-4 h-4" />,
+    },
+  ].filter((item) => allowedModules.includes(item.path));
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0F2A1A] via-[#1A3F2A] to-[#0F2A1A] p-4 md:p-8">
@@ -188,22 +254,27 @@ function DashboardContent() {
           </div>
         </section>
 
-        <section className="flex flex-wrap gap-3 justify-center md:justify-start">
-          <Link href="/dashboard/financeiro" className="inline-flex items-center gap-2 px-5 py-3 bg-[#34D399]/10 border border-[#34D399]/30 text-[#34D399] rounded-xl hover:bg-[#34D399]/20 transition text-sm font-medium">
-            <DollarSign className="w-4 h-4" /> Financeiro
-          </Link>
-          <Link href="/dashboard/rebanho" className="inline-flex items-center gap-2 px-5 py-3 bg-[#34D399]/10 border border-[#34D399]/30 text-[#34D399] rounded-xl hover:bg-[#34D399]/20 transition text-sm font-medium">
-            <Activity className="w-4 h-4" /> Rebanho
-          </Link>
-          <Link href="/dashboard/pastagem" className="inline-flex items-center gap-2 px-5 py-3 bg-[#34D399]/10 border border-[#34D399]/30 text-[#34D399] rounded-xl hover:bg-[#34D399]/20 transition text-sm font-medium">
-            <Gauge className="w-4 h-4" /> Pastagem
-          </Link>
-          <Link href="/dashboard/engorda" className="inline-flex items-center gap-2 px-5 py-3 bg-[#34D399]/10 border border-[#34D399]/30 text-[#34D399] rounded-xl hover:bg-[#34D399]/20 transition text-sm font-medium">
-            <TrendingUp className="w-4 h-4" /> Engorda
-          </Link>
-          <Link href="/dashboard/cfo" className="inline-flex items-center gap-2 px-5 py-3 bg-[#34D399]/10 border border-[#34D399]/30 text-[#34D399] rounded-xl hover:bg-[#34D399]/20 transition text-sm font-medium">
-            <BarChart3 className="w-4 h-4" /> CFO
-          </Link>
+        <section
+          className="flex flex-wrap gap-3 justify-center md:justify-start"
+          aria-label={lang === "es" ? "Módulos disponibles" : "Módulos disponíveis"}
+          aria-busy={planLoading}
+        >
+          {planLoading ? (
+            <span className="text-xs text-[#A7F3D0]/50" role="status">
+              {lang === "es" ? "Cargando módulos..." : "Carregando módulos..."}
+            </span>
+          ) : (
+            moduleLinks.map((item) => (
+              <Link
+                key={item.path}
+                href={`/${lang}/dashboard${item.path}`}
+                prefetch={false}
+                className="inline-flex items-center gap-2 px-5 py-3 bg-[#34D399]/10 border border-[#34D399]/30 text-[#34D399] rounded-xl hover:bg-[#34D399]/20 transition text-sm font-medium"
+              >
+                {item.icon} {item.label}
+              </Link>
+            ))
+          )}
         </section>
 
         <section className="rounded-3xl border border-[#34D399]/10 bg-[#1A3F2A]/60 backdrop-blur-sm p-6 shadow-xl">

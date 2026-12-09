@@ -892,7 +892,7 @@ class UniversalImporter:
             return [], [f"Formato {formato} não possui adaptador de leitura para Rebanho."]
 
         aliases = {
-            "brinco": ("brinco", "tag", "identificacao", "identificador"),
+            "brinco": ("brinco", "tag", "identificacao", "identificador", "id"),
             "lote": ("lote", "loteanimal", "identificacaolote"),
             "sexo": ("sexo", "sex"),
             "raca": ("raca", "racabovina", "breed"),
