@@ -18,6 +18,7 @@ export type TelemetryFieldMap = {
   quality_path?: string;
   sensor_id_path?: string;
   event_id_path?: string;
+  type_aliases?: Record<string, TelemetryKind>;
 };
 
 export type CanonicalTelemetryEvent = {
@@ -125,9 +126,22 @@ function normalizeTimestamp(value: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function normalizeKind(value: unknown): TelemetryKind | null {
+function normalizeKind(
+  value: unknown,
+  fieldMap: TelemetryFieldMap
+): TelemetryKind | null {
   const raw = textValue(value, 60)?.toLowerCase();
   if (!raw) return null;
+  const configured = fieldMap.type_aliases?.[raw];
+  if (
+    configured === "chip_rfid" ||
+    configured === "peso" ||
+    configured === "temperatura" ||
+    configured === "gps" ||
+    configured === "heartbeat"
+  ) {
+    return configured;
+  }
   return TYPE_ALIASES[raw] ?? null;
 }
 
@@ -176,7 +190,8 @@ export function normalizeTelemetryPayload(
         "sensor_type",
         "event_type",
         "tipo",
-      ])
+      ]),
+      fieldMap
     );
 
     if (!kind) {
@@ -206,8 +221,25 @@ export function normalizeTelemetryPayload(
       "numeric_value",
     ]);
 
+    const gpsObject = isRecord(rawValue) ? rawValue : null;
+    const gpsText =
+      kind === "gps" && gpsObject
+        ? (() => {
+            const latitude = numericValue(gpsObject.latitude ?? gpsObject.lat);
+            const longitude = numericValue(
+              gpsObject.longitude ?? gpsObject.lon ?? gpsObject.lng
+            );
+            return latitude !== null && longitude !== null
+              ? `${latitude},${longitude}`
+              : null;
+          })()
+        : null;
     const valueText = textValue(
-      rawText !== undefined ? rawText : typeof rawValue === "string" ? rawValue : null,
+      rawText !== undefined
+        ? rawText
+        : typeof rawValue === "string" || typeof rawValue === "number"
+          ? rawValue
+          : gpsText,
       500
     );
     const valueNumber = numericValue(
@@ -331,13 +363,26 @@ export function isTelemetryFieldMap(
     "quality_path",
     "sensor_id_path",
     "event_id_path",
+    "type_aliases",
   ]);
 
-  return Object.entries(value).every(
-    ([key, path]) =>
-      allowed.has(key) &&
+  return Object.entries(value).every(([key, path]) => {
+    if (!allowed.has(key)) return false;
+    if (key === "type_aliases") {
+      if (!isRecord(path)) return false;
+      return Object.entries(path).every(
+        ([alias, target]) =>
+          alias.length > 0 &&
+          alias.length <= 60 &&
+          ["chip_rfid", "peso", "temperatura", "gps", "heartbeat"].includes(
+            String(target)
+          )
+      );
+    }
+    return (
       typeof path === "string" &&
       path.length > 0 &&
       path.length <= 160
-  );
+    );
+  });
 }
