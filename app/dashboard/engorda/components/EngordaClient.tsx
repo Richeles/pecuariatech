@@ -4,6 +4,7 @@ import { useDashboard } from "../../DashboardContext";
 import CentroCognitivoEngorda from "./cognitivo/CentroCognitivoEngorda";
 import EngordaExecutivePanel from "./cognitivo/EngordaExecutivePanel";
 import EngordaLotesTable from "./EngordaLotesTable";
+import EngordaAnimalAssociationPanel from "./EngordaAnimalAssociationPanel";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 
@@ -193,6 +194,9 @@ export default function EngordaClient() {
         {/* COMPONENTES OPERACIONAIS */}
         <CentroCognitivoEngorda />
         <EngordaExecutivePanel />
+
+        {/* RASTREABILIDADE INDIVIDUAL — REBANHO ↔ ENGORDA */}
+        <EngordaAnimalAssociationPanel />
 
         {/* 🌾 TABELA DE LOTES COM NUTRIÇÃO */}
         <EngordaLotesTable lotes={lotes} />
