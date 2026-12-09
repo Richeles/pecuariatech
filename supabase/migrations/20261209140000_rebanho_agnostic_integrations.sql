@@ -23,16 +23,25 @@ create table if not exists public.rebanho_integracoes (
 create index if not exists idx_rebanho_integracoes_user_status
   on public.rebanho_integracoes (user_id, status);
 
+-- Chave composta permite que o banco impeça pareamento entre titulares,
+-- inclusive em operações que não passem pela API da aplicação.
+create unique index if not exists idx_animais_id_user_id
+  on public.animais (id, user_id);
+
 create table if not exists public.rebanho_integracao_animais (
   id uuid primary key default gen_random_uuid(),
   integration_id uuid not null
     references public.rebanho_integracoes(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
-  animal_id uuid not null references public.animais(id) on delete cascade,
+  animal_id uuid not null,
   external_animal_id text not null,
   chip_rfid text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
+  constraint rebanho_integracao_animais_animal_owner_fk
+    foreign key (animal_id, user_id)
+    references public.animais (id, user_id)
+    on delete cascade,
   constraint rebanho_integracao_animais_external_unique
     unique (integration_id, external_animal_id),
   constraint rebanho_integracao_animais_chip_unique
@@ -72,6 +81,12 @@ create policy rebanho_integracao_animais_owner_all
       where integration.id = integration_id
         and integration.user_id = auth.uid()
     )
+    and exists (
+      select 1
+      from public.animais animal
+      where animal.id = animal_id
+        and animal.user_id = auth.uid()
+    )
   )
   with check (
     user_id = auth.uid()
@@ -80,6 +95,12 @@ create policy rebanho_integracao_animais_owner_all
       from public.rebanho_integracoes integration
       where integration.id = integration_id
         and integration.user_id = auth.uid()
+    )
+    and exists (
+      select 1
+      from public.animais animal
+      where animal.id = animal_id
+        and animal.user_id = auth.uid()
     )
   );
 
