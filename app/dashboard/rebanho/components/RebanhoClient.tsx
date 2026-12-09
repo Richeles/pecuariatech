@@ -150,6 +150,14 @@ type ApiRow = {
   movimentacao_data_entrada: string | null;
   movimentacao_data_saida: string | null;
   telemetria?: AnimalTelemetryApi;
+  engorda_association_status?: "available" | "not_included" | "error";
+  engorda_atual?: {
+    association_id: string;
+    engorda_id: string;
+    lote: string | null;
+    data_entrada: string;
+    peso_entrada_kg: number | string | null;
+  } | null;
 };
 
 type EngordaApiRow = {
@@ -171,6 +179,14 @@ type AnimalUI = {
   status_biologico: string;
   ultima_localizacao: string;
   telemetria: AnimalTelemetryApi;
+  engorda_association_status?: "available" | "not_included" | "error";
+  engorda_atual?: {
+    association_id: string;
+    engorda_id: string;
+    lote: string | null;
+    data_entrada: string;
+    peso_entrada_kg: number | string | null;
+  } | null;
 };
 
 function formatarDataHoraLeitura(value?: string | null): string {
@@ -327,6 +343,8 @@ export default function RebanhoClient() {
           status_biologico: r.status_biologico ?? "—",
           ultima_localizacao: r.movimentacao_local ?? "—",
           telemetria: r.telemetria ?? {},
+          engorda_association_status: r.engorda_association_status,
+          engorda_atual: r.engorda_atual ?? null,
         });
       }
     }
@@ -363,8 +381,14 @@ export default function RebanhoClient() {
     if (!q.trim()) return animals;
     const term = q.toLowerCase();
     return animals.filter((a) =>
-      [a.brinco, a.raca, a.sexo, a.status_biologico, a.ultima_localizacao]
-        .join(" ")
+      [
+        a.brinco,
+        a.raca,
+        a.sexo,
+        a.status_biologico,
+        a.ultima_localizacao,
+        a.engorda_atual?.lote ?? "",
+      ].join(" ")
         .toLowerCase()
         .includes(term)
     );
@@ -794,6 +818,7 @@ export default function RebanhoClient() {
                   <th className="p-4 text-right text-xs font-black uppercase tracking-wider text-[#A7F3D0]/50">Peso</th>
                   <th className="p-4 text-left text-xs font-black uppercase tracking-wider text-[#A7F3D0]/50">Status</th>
                   <th className="p-4 text-left text-xs font-black uppercase tracking-wider text-[#A7F3D0]/50">Localização</th>
+                  <th className="p-4 text-left text-xs font-black uppercase tracking-wider text-[#A7F3D0]/50">Engorda atual</th>
                 </tr>
               </thead>
               <tbody>
@@ -809,6 +834,21 @@ export default function RebanhoClient() {
                       </span>
                     </td>
                     <td className="p-4 text-[#A7F3D0]/60">{a.ultima_localizacao}</td>
+                    <td className="p-4">
+                      {a.engorda_association_status === "available" ? (
+                        a.engorda_atual ? (
+                          <span className="inline-flex rounded-full border border-[#83C783]/25 bg-[#83C783]/10 px-3 py-1 text-xs font-semibold text-[#B9E3B6]">
+                            {a.engorda_atual.lote || "Etapa ativa"}
+                          </span>
+                        ) : (
+                          <span className="text-xs text-[#A7F3D0]/45">Sem etapa ativa</span>
+                        )
+                      ) : a.engorda_association_status === "not_included" ? (
+                        <span className="text-xs text-[#A7F3D0]/35">Fora do plano</span>
+                      ) : (
+                        <span className="text-xs text-[#A7F3D0]/35">Indisponível</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
