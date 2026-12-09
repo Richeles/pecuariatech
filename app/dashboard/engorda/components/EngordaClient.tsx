@@ -55,6 +55,18 @@ export default function EngordaClient() {
   const risco = data?.risco_estrutural?.trim()
     ? data.risco_estrutural.toUpperCase()
     : "INDISPONÍVEL";
+  const corRisco =
+    risco === "BAIXO"
+      ? "text-green-400"
+      : risco === "MODERADO"
+        ? "text-yellow-400"
+        : "text-[#A7F3D0]/60";
+  const descricaoRisco =
+    risco === "BAIXO"
+      ? "Risco estrutural controlado"
+      : risco === "MODERADO"
+        ? "Risco estrutural moderado"
+        : "Fonte de risco estrutural indisponível";
 
   const conversoesValidas = lotes
     .map((lote) => Number(lote?.eficiencia_conversao))
@@ -146,26 +158,26 @@ export default function EngordaClient() {
             <div className="text-xs text-[#A7F3D0]/40 mt-1">{impactoGMD}</div>
           </div>
           <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-5">
-            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Score π</div>
+            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Score π da fazenda</div>
             <div className="text-3xl font-bold text-white mt-1">{scorePi === null ? "—" : scorePi.toFixed(1)}</div>
             <div className="text-xs text-[#A7F3D0]/40 mt-1">
               {scorePi === null ? "AGUARDANDO FONTE" : scorePi > 80 ? "EXCELENTE" : scorePi > 60 ? "BOM" : "ATENÇÃO"}
             </div>
           </div>
           <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-5">
-            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Capital Score</div>
+            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Capital Score da fazenda</div>
             <div className="text-3xl font-bold text-[#34D399] mt-1">{capitalScore === null ? "—" : capitalScore.toFixed(1)}</div>
             <div className="text-xs text-[#A7F3D0]/40 mt-1">
               {capitalScore === null ? "AGUARDANDO FONTE" : capitalScore > 80 ? "MATURIDADE ELEVADA" : capitalScore > 60 ? "MATURIDADE INTERMEDIÁRIA" : "ATENÇÃO"}
             </div>
           </div>
           <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-5">
-            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Risco</div>
-            <div className={`text-3xl font-bold mt-1 ${risco === "BAIXO" ? "text-green-400" : risco === "MODERADO" ? "text-yellow-400" : "text-red-400"}`}>
+            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Risco estrutural da fazenda</div>
+            <div className={`text-3xl font-bold mt-1 ${corRisco}`}>
               {risco}
             </div>
             <div className="text-xs text-[#A7F3D0]/40 mt-1">
-              {risco === "BAIXO" ? "RISCO CONTROLADO" : "ATENÇÃO"}
+              {descricaoRisco}
             </div>
           </div>
         </div>
