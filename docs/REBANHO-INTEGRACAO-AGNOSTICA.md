@@ -128,12 +128,20 @@ Content-Type: application/json
 }
 ```
 
-Tipos canônicos aceitos:
+Tipos principais:
 - `chip_rfid`
 - `peso`
 - `temperatura`
 - `gps`
 - `heartbeat`
+
+Além desses tipos, métricas proprietárias são aceitas automaticamente quando usam
+identificador seguro em `snake_case` (por exemplo `ruminacao`, `atividade`,
+`bateria`, `frequencia_cardiaca` ou `pressao`). O nome é preservado em
+`animal_dados.tipo`, com valor numérico ou textual, sem criar uma coluna ou tabela
+por fabricante. Assim, a aquisição pode receber medições que ainda não tenham um
+cartão específico no painel; sua interpretação pela NURA será habilitada por etapa
+própria e somente quando houver contrato e unidade validados.
 
 Aliases comuns são normalizados automaticamente: `rfid`, `epc`, `weight`, `weighing`, `temperature`, `location`, `ping` e outros.
 
