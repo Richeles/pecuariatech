@@ -64,12 +64,16 @@ export default function RebanhoSanidadePainel({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-[#34D399]/20 bg-[#34D399]/10 px-4 py-1.5 text-xs font-bold text-[#34D399]">
-            Cadastro operacional básico: {completudeCadastral}%
+        <div className="flex flex-wrap items-center gap-2 md:justify-end">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#78B878]/25 bg-[#78B878]/10 px-3 py-1.5 text-[11px] font-bold text-[#A9D7A8]">
+            <span className="h-2 w-2 rounded-full bg-[#83C783]" />
+            Sanidade em acompanhamento
+          </span>
+          <span className="rounded-full border border-[#34D399]/20 bg-[#34D399]/10 px-3 py-1.5 text-xs font-bold text-[#A7F3D0]">
+            Cadastro básico: {completudeCadastral}%
           </span>
           <p className="max-w-xs text-[10px] leading-relaxed text-[#A7F3D0]/50">
-            Indicador restrito a localização e peso; não representa a completude do histórico sanitário ou vacinal.
+            Percentual calculado somente por localização e peso. Não é selo oficial, laudo sanitário ou certificação para exportação.
           </p>
         </div>
       </div>
