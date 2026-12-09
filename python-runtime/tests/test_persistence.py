@@ -33,8 +33,11 @@ class FakeQuery:
         self.payload = None
 
     def select(self, _columns):
-        # No Supabase, .insert(...).select(...) escolhe as colunas retornadas
-        # sem transformar a operação de INSERT em SELECT.
+        # PostgREST 0.13 não permite .select() depois de iniciar um INSERT.
+        if self.operation == "insert":
+            raise AttributeError(
+                "'SyncQueryRequestBuilder' object has no attribute 'select'"
+            )
         if self.operation is None:
             self.operation = "select"
         self.columns = _columns
