@@ -139,6 +139,69 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    type ActiveEngordaLink = {
+      association_id: string;
+      engorda_id: string;
+      lote: string | null;
+      data_entrada: string;
+      peso_entrada_kg: number | string | null;
+    };
+
+    const activeEngordaByAnimal = new Map<string, ActiveEngordaLink>();
+    let engordaAssociationStatus: "available" | "not_included" | "error" =
+      "not_included";
+
+    const engordaGate = await requireBenefitSSR("engorda_base", req);
+    if (!engordaGate.allowed) {
+      engordaAssociationStatus =
+        engordaGate.httpStatus === 503 ? "error" : "not_included";
+    } else if ((data ?? []).length > 0) {
+      const adminDb = createAdminDataClient();
+      const animalIds = (data ?? []).map((animal) => animal.id);
+
+      const { data: associations, error: associationError } = await adminDb
+        .from("engorda_animais")
+        .select("id,animal_id,engorda_id,data_entrada,peso_entrada_kg")
+        .eq("user_id", user.id)
+        .is("data_saida", null)
+        .in("animal_id", animalIds);
+
+      if (associationError) {
+        console.error("[REBANHO][ENGORDA_ASSOCIATION]", associationError.code);
+        engordaAssociationStatus = "error";
+      } else {
+        const lotIds = [...new Set((associations ?? []).map((row) => row.engorda_id))];
+        const { data: lots, error: lotsError } = lotIds.length
+          ? await adminDb
+              .from("engorda")
+              .select("id,lote")
+              .eq("user_id", user.id)
+              .in("id", lotIds)
+          : { data: [], error: null };
+
+        if (lotsError) {
+          console.error("[REBANHO][ENGORDA_ASSOCIATION][LOTS]", lotsError.code);
+          engordaAssociationStatus = "error";
+        } else {
+          const lotById = new Map((lots ?? []).map((lot) => [lot.id, lot]));
+          for (const association of associations ?? []) {
+            const lot = lotById.get(association.engorda_id);
+            if (!lot) continue;
+            activeEngordaByAnimal.set(association.animal_id, {
+              association_id: association.id,
+              engorda_id: association.engorda_id,
+              lote: lot.lote,
+              data_entrada: association.data_entrada,
+              peso_entrada_kg: association.peso_entrada_kg,
+            });
+          }
+          engordaAssociationStatus = "available";
+        }
+      }
+    } else {
+      engordaAssociationStatus = "available";
+    }
+
     const rows = (data || []).map((item) => {
       let sexoNormalizado = item.sexo || "—";
 
@@ -158,6 +221,8 @@ export async function GET(req: NextRequest) {
         status_biologico: "Ativo",
         movimentacao_local:
           item.piquete_atual || item.lote || "—",
+        engorda_association_status: engordaAssociationStatus,
+        engorda_atual: activeEngordaByAnimal.get(item.id) ?? null,
       };
     });
 
