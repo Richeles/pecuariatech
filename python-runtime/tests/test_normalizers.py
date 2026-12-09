@@ -78,6 +78,41 @@ class MotorPiNormalizerTests(unittest.TestCase):
         self.assertIsNone(animals[0]["gmd"])
         self.assertEqual(TypeInferenceMotor._inferir([row], "excel"), "rebanho")
 
+    def test_external_animal_id_is_recognized_and_normalized_as_rebanho(self):
+        row = {
+            "ID": "PT00001",
+            "Lote": "L001",
+            "Sexo": "M",
+            "Raca": "Senepol",
+            "Peso_Entrada": 332,
+            "Peso_Atual": 415.2,
+            "GMD": 1.26,
+            "Dias_Cocho": 66,
+        }
+
+        self.assertEqual(TypeInferenceMotor._inferir([row], "excel"), "rebanho")
+
+        animals, warnings = UniversalImporter.normalizar_rebanho([row], "excel")
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(animals), 1)
+        self.assertEqual(animals[0]["brinco"], "PT00001")
+        self.assertEqual(animals[0]["lote"], "L001")
+        self.assertEqual(animals[0]["peso_entrada"], 332)
+        self.assertEqual(animals[0]["peso_atual"], 415.2)
+        self.assertEqual(animals[0]["gmd"], 1.26)
+
+    def test_aggregated_lot_summary_is_not_misclassified_as_herd_or_engorda(self):
+        row = {
+            "Lote": "L001",
+            "Cabecas": 100,
+            "GMD": 1.34,
+            "Conversao": 7.6,
+            "Mortalidade": 0,
+            "ICBC": 1.03,
+        }
+
+        self.assertEqual(TypeInferenceMotor._inferir([row], "excel"), "unknown")
+
     def test_birth_date_header_can_identify_rebanho_without_other_attributes(self):
         row = {
             "Brinco": "TESTE-IMPORT-002",
