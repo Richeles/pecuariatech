@@ -116,6 +116,19 @@ type RuntimeAI = {
   };
 };
 
+type SensorMetricApi = {
+  valor_texto: string | null;
+  valor_numero: number | null;
+  unidade: string | null;
+  sensor_id: string | null;
+  leitura_em: string | null;
+  qualidade_dado: number | null;
+};
+
+type AnimalTelemetryApi = Partial<
+  Record<"chip_rfid" | "peso" | "temperatura" | "gps", SensorMetricApi>
+>;
+
 type ApiRow = {
   animal_id: string;
   animal_brinco: string | null;
@@ -128,6 +141,7 @@ type ApiRow = {
   movimentacao_local: string | null;
   movimentacao_data_entrada: string | null;
   movimentacao_data_saida: string | null;
+  telemetria?: AnimalTelemetryApi;
 };
 
 type EngordaApiRow = {
@@ -148,7 +162,26 @@ type AnimalUI = {
   peso: number | null;
   status_biologico: string;
   ultima_localizacao: string;
+  telemetria: AnimalTelemetryApi;
 };
+
+function formatarDataHoraLeitura(value?: string | null): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("pt-BR");
+}
+
+function formatarLeituraNumerica(
+  metric?: SensorMetricApi
+): string {
+  if (metric?.valor_numero === null || metric?.valor_numero === undefined) {
+    return "—";
+  }
+  const value = metric.valor_numero.toLocaleString("pt-BR", {
+    maximumFractionDigits: 2,
+  });
+  return metric.unidade ? `${value} ${metric.unidade}` : value;
+}
 
 /* =========================================================
    COMPONENT
@@ -162,6 +195,9 @@ export default function RebanhoClient() {
   const [q, setQ] = useState("");
   const [erro, setErro] = useState<string | null>(null);
   const [runtimeAI, setRuntimeAI] = useState<RuntimeAI | null>(null);
+  const [sensorSourceStatus, setSensorSourceStatus] = useState<
+    "loading" | "available" | "no_data" | "unavailable"
+  >("loading");
   const [engordaRows, setEngordaRows] = useState<EngordaApiRow[]>([]);
   const [engordaStatus, setEngordaStatus] = useState<"loading" | "available" | "not_included" | "error">("loading");
   const [localRefreshKey, setLocalRefreshKey] = useState(0);
@@ -176,6 +212,7 @@ export default function RebanhoClient() {
 
     async function load() {
       setLoading(true);
+      setSensorSourceStatus("loading");
       try {
         const res = await fetch("/api/rebanho", {
           cache: "no-store",
@@ -192,8 +229,16 @@ export default function RebanhoClient() {
 
         if (json?.ok && Array.isArray(json?.rows)) {
           setRows(json.rows);
+          setSensorSourceStatus(
+            json.sensor_source_status === "available"
+              ? "available"
+              : json.sensor_source_status === "unavailable"
+                ? "unavailable"
+                : "no_data"
+          );
         } else {
           setRows([]);
+          setSensorSourceStatus("unavailable");
         }
 
         try {
@@ -273,6 +318,7 @@ export default function RebanhoClient() {
           peso: r.peso ?? null,
           status_biologico: r.status_biologico ?? "—",
           ultima_localizacao: r.movimentacao_local ?? "—",
+          telemetria: r.telemetria ?? {},
         });
       }
     }
@@ -281,6 +327,13 @@ export default function RebanhoClient() {
       a.brinco.localeCompare(b.brinco)
     );
   }, [rows]);
+
+  const animaisComChipRfid = animals.filter(
+    (animal) => Boolean(animal.telemetria.chip_rfid?.valor_texto)
+  ).length;
+  const animaisComLeituras = animals.filter((animal) =>
+    Object.values(animal.telemetria).some((metric) => Boolean(metric?.leitura_em))
+  ).length;
 
   const filtered = useMemo(() => {
     if (!q.trim()) return animals;
@@ -479,6 +532,117 @@ export default function RebanhoClient() {
             </div>
           </div>
         </div>
+
+        {/* BRINCOS RFID E SENSORES — leitura somente de animal_dados */}
+        <section
+          aria-labelledby="rebanho-sensores-title"
+          className="rounded-3xl border border-[#34D399]/15 bg-[#0F2A1A]/70 p-6 md:p-8"
+        >
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div>
+              <div className="text-xs font-black tracking-[0.25em] text-[#34D399]">
+                RASTREABILIDADE ELETRÔNICA
+              </div>
+              <h2
+                id="rebanho-sensores-title"
+                className="mt-2 text-2xl font-black text-white"
+              >
+                Brincos RFID e Sensores
+              </h2>
+              <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#A7F3D0]/65">
+                Últimas leituras registradas no Supabase por animal. A ausência de
+                leitura não significa que o dispositivo esteja offline.
+              </p>
+            </div>
+            <span
+              className={`inline-flex w-fit rounded-full border px-3 py-1 text-xs font-bold ${
+                sensorSourceStatus === "available"
+                  ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
+                  : sensorSourceStatus === "unavailable"
+                    ? "border-amber-400/30 bg-amber-500/10 text-amber-200"
+                    : "border-white/10 bg-white/5 text-[#A7F3D0]/70"
+              }`}
+              role="status"
+            >
+              {sensorSourceStatus === "available"
+                ? "Leituras encontradas"
+                : sensorSourceStatus === "unavailable"
+                  ? "Fonte de leituras indisponível"
+                  : sensorSourceStatus === "loading"
+                    ? "Consultando sensores"
+                    : "Aguardando primeira leitura"}
+            </span>
+          </div>
+
+          <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-[#34D399]/10 bg-[#1A3F2A]/50 p-4">
+              <div className="text-xs uppercase tracking-wider text-[#A7F3D0]/50">
+                Animais cadastrados
+              </div>
+              <div className="mt-2 text-3xl font-black text-white">{animals.length}</div>
+            </div>
+            <div className="rounded-2xl border border-[#34D399]/10 bg-[#1A3F2A]/50 p-4">
+              <div className="text-xs uppercase tracking-wider text-[#A7F3D0]/50">
+                Chips RFID identificados
+              </div>
+              <div className="mt-2 text-3xl font-black text-white">{animaisComChipRfid}</div>
+            </div>
+            <div className="rounded-2xl border border-[#34D399]/10 bg-[#1A3F2A]/50 p-4">
+              <div className="text-xs uppercase tracking-wider text-[#A7F3D0]/50">
+                Animais com telemetria
+              </div>
+              <div className="mt-2 text-3xl font-black text-white">{animaisComLeituras}</div>
+            </div>
+          </div>
+
+          {sensorSourceStatus === "unavailable" ? (
+            <p className="mt-5 rounded-xl border border-amber-400/20 bg-amber-500/5 p-4 text-sm text-amber-100">
+              Não foi possível consultar as leituras eletrônicas. O cadastro e a
+              consulta dos animais continuam disponíveis.
+            </p>
+          ) : sensorSourceStatus === "no_data" ? (
+            <p className="mt-5 rounded-xl border border-white/10 bg-white/5 p-4 text-sm text-[#A7F3D0]/75">
+              Nenhuma leitura de chip RFID, peso, temperatura ou GPS foi registrada
+              para os animais desta fazenda. A integração de aquisição do leitor
+              ainda precisa ser validada.
+            </p>
+          ) : (
+            <div className="mt-5 overflow-x-auto rounded-2xl border border-[#34D399]/10">
+              <table className="w-full min-w-[820px] text-sm">
+                <thead className="bg-[#1A3F2A]/70">
+                  <tr>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Brinco</th>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Chip RFID</th>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Peso sensor</th>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Temperatura</th>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">GPS</th>
+                    <th className="p-3 text-left text-xs uppercase tracking-wider text-[#A7F3D0]/55">Última leitura</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {animals.map((animal) => {
+                    const telemetry = animal.telemetria;
+                    const latestRead = Object.values(telemetry)
+                      .map((metric) => metric?.leitura_em)
+                      .filter((value): value is string => Boolean(value))
+                      .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
+
+                    return (
+                      <tr key={animal.animal_id} className="border-t border-[#34D399]/10">
+                        <td className="p-3 font-bold text-white">{animal.brinco}</td>
+                        <td className="p-3 text-[#A7F3D0]/80">{telemetry.chip_rfid?.valor_texto ?? "—"}</td>
+                        <td className="p-3 text-[#A7F3D0]/80">{formatarLeituraNumerica(telemetry.peso)}</td>
+                        <td className="p-3 text-[#A7F3D0]/80">{formatarLeituraNumerica(telemetry.temperatura)}</td>
+                        <td className="p-3 text-[#A7F3D0]/80">{telemetry.gps?.valor_texto ?? "—"}</td>
+                        <td className="p-3 text-xs text-[#A7F3D0]/60">{formatarDataHoraLeitura(latestRead)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         {/* TABELA EXECUTIVA */}
         <div className="rounded-3xl border border-[#34D399]/10 bg-[#1A3F2A]/60 backdrop-blur-sm overflow-hidden">

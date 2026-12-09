@@ -65,6 +65,28 @@ function asTrimmedText(value: unknown, maxLength: number): string | null {
   return trimmed ? trimmed.slice(0, maxLength) : null;
 }
 
+type SensorReadingKind = "chip_rfid" | "peso" | "temperatura" | "gps";
+
+type SensorReadingRow = {
+  animal_id: string;
+  tipo: string;
+  valor_texto: string | null;
+  valor_numero: number | string | null;
+  unidade: string | null;
+  sensor_id: string | null;
+  leitura_em: string | null;
+  qualidade_dado: number | string | null;
+};
+
+type SensorMetric = {
+  valor_texto: string | null;
+  valor_numero: number | null;
+  unidade: string | null;
+  sensor_id: string | null;
+  leitura_em: string | null;
+  qualidade_dado: number | null;
+};
+
 // =====================================================
 // GET /api/rebanho
 // Lista os animais do usuário autenticado
@@ -139,6 +161,108 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // Telemetria é consultada somente depois de validar a sessão e obter
+    // os IDs dos animais pertencentes ao titular autenticado.
+    // A Service Role permanece no servidor e a consulta é limitada a esses IDs.
+    const ownedAnimalIds = (data ?? [])
+      .map((item) => item.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+
+    const latestTelemetryByAnimal = new Map<
+      string,
+      Partial<Record<SensorReadingKind, SensorMetric>>
+    >();
+    let sensorSourceStatus: "available" | "no_data" | "unavailable" =
+      ownedAnimalIds.length === 0 ? "no_data" : "available";
+
+    if (ownedAnimalIds.length > 0) {
+      try {
+        const adminDb = createAdminDataClient();
+        const { data: sensorRows, error: sensorError } = await adminDb
+          .from("animal_dados")
+          .select(
+            "animal_id,tipo,valor_texto,valor_numero,unidade,sensor_id,leitura_em,qualidade_dado"
+          )
+          .in("animal_id", ownedAnimalIds)
+          .in("tipo", ["chip_rfid", "peso", "temperatura", "gps"])
+          .not("leitura_em", "is", null)
+          .order("leitura_em", { ascending: false, nullsFirst: false })
+          .limit(2000);
+
+        if (sensorError) {
+          sensorSourceStatus = "unavailable";
+          console.error("[REBANHO][TELEMETRIA]", sensorError.code);
+        } else {
+          for (const record of (sensorRows ?? []) as SensorReadingRow[]) {
+            if (
+              record.tipo !== "chip_rfid" &&
+              record.tipo !== "peso" &&
+              record.tipo !== "temperatura" &&
+              record.tipo !== "gps"
+            ) {
+              continue;
+            }
+
+            const kind = record.tipo as SensorReadingKind;
+            const current = latestTelemetryByAnimal.get(record.animal_id) ?? {};
+
+            // Os registros já chegam ordenados do mais recente para o mais antigo.
+            // A primeira ocorrência de cada tipo representa a última leitura conhecida.
+            if (current[kind]) continue;
+
+            const numericValue =
+              record.valor_numero === null || record.valor_numero === ""
+                ? null
+                : Number(record.valor_numero);
+            const qualityValue =
+              record.qualidade_dado === null || record.qualidade_dado === ""
+                ? null
+                : Number(record.qualidade_dado);
+            const textValue = record.valor_texto?.trim() || null;
+
+            if (
+              (kind === "chip_rfid" || kind === "gps") &&
+              !textValue
+            ) {
+              continue;
+            }
+            if (
+              (kind === "peso" || kind === "temperatura") &&
+              (numericValue === null || !Number.isFinite(numericValue))
+            ) {
+              continue;
+            }
+
+            current[kind] = {
+              valor_texto: textValue,
+              valor_numero:
+                numericValue !== null && Number.isFinite(numericValue)
+                  ? numericValue
+                  : null,
+              unidade: record.unidade?.trim() || null,
+              sensor_id: record.sensor_id?.trim() || null,
+              leitura_em: record.leitura_em,
+              qualidade_dado:
+                qualityValue !== null && Number.isFinite(qualityValue)
+                  ? qualityValue
+                  : null,
+            };
+            latestTelemetryByAnimal.set(record.animal_id, current);
+          }
+
+          if (latestTelemetryByAnimal.size === 0) {
+            sensorSourceStatus = "no_data";
+          }
+        }
+      } catch (sensorError) {
+        sensorSourceStatus = "unavailable";
+        console.error(
+          "[REBANHO][TELEMETRIA][INTERNAL]",
+          sensorError instanceof Error ? sensorError.message : "unknown_error"
+        );
+      }
+    }
+
     const rows = (data || []).map((item) => {
       let sexoNormalizado = item.sexo || "—";
 
@@ -158,6 +282,7 @@ export async function GET(req: NextRequest) {
         status_biologico: "Ativo",
         movimentacao_local:
           item.piquete_atual || item.lote || "—",
+        telemetria: latestTelemetryByAnimal.get(item.id) ?? {},
       };
     });
 
@@ -166,6 +291,7 @@ export async function GET(req: NextRequest) {
       message: "Operação concluída",
       data: rows,
       rows,
+      sensor_source_status: sensorSourceStatus,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
