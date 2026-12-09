@@ -91,7 +91,9 @@ class TypeInferenceMotor:
             "forragem", "tipoforragem",
         }
 
-        rebanho_brinco = {"brinco", "tag", "identificacao", "identificador"}
+        # "ID" is accepted only together with herd-specific fields below;
+        # generic row IDs alone must not convert a lot into an animal.
+        rebanho_brinco = {"brinco", "tag", "identificacao", "identificador", "id"}
         rebanho_peso_entrada = {"pesoentrada", "pesoentradakg", "pesoinicial", "pesoinicialkg"}
         rebanho_atributos = {"lote", "sexo", "raca", "racabovina", "datanascimento"}
 
