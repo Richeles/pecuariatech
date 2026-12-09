@@ -385,9 +385,12 @@ export function isTelemetryFieldMap(
       typeof path === "string" &&
       path.length > 0 &&
       path.length <= 160 &&
-      !path.split(/[.[\\]]+/).some((part) =>
-        ["__proto__", "prototype", "constructor"].includes(part)
-      )
+      !path
+        .replace(/\\[(\\d+)\\]/g, ".$1")
+        .split(".")
+        .some((part) =>
+          ["__proto__", "prototype", "constructor"].includes(part)
+        )
     );
   });
 }
