@@ -132,6 +132,24 @@ export default function EngordaClient() {
     conversao: mean(lotes.map((lote) => lote.eficiencia_conversao)),
   }), [lotes]);
 
+  // Normaliza os tipos retornados pelo Supabase para o contrato tipado da tabela.
+  const lotesTabela = useMemo(() => lotes.map((lote) => ({
+    id: lote.id,
+    lote: lote.lote ?? undefined,
+    peso_inicial: finiteNumber(lote.peso_inicial) ?? undefined,
+    peso_atual: finiteNumber(lote.peso_atual) ?? undefined,
+    peso_final: finiteNumber(lote.peso_final) ?? undefined,
+    gmd: finiteNumber(lote.gmd) ?? undefined,
+    duracao_dias: lote.duracao_dias ?? undefined,
+    data_inicio: lote.data_inicio ?? undefined,
+    data_fim: lote.data_fim ?? undefined,
+    tipo_racao: lote.tipo_racao ?? undefined,
+    suplemento: lote.suplemento ?? undefined,
+    silagem: lote.silagem ?? undefined,
+    consumo_diario: finiteNumber(lote.consumo_diario) ?? undefined,
+    status: lote.status ?? undefined,
+  })), [lotes]);
+
   if (loading || loadingLotes) {
     return (
       <div className="flex items-center justify-center min-h-[60vh] bg-[#0F2A1A]">
@@ -326,7 +344,7 @@ export default function EngordaClient() {
           esg={esg}
         />
 
-        <EngordaLotesTable lotes={lotes} />
+        <EngordaLotesTable lotes={lotesTabela} />
       </div>
     </div>
   );
