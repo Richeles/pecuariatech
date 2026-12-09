@@ -428,6 +428,15 @@ export default function RebanhoClient() {
   const pendenciasDiagnostico = metricasPendentes
     .map((item) => nomesMetricas[item] ?? item)
     .join(" · ");
+  const nomesMetricasCompactos: Record<string, string> = {
+    ganho: "GMD",
+    pressao: "pressão",
+    temperatura: "clima",
+    sanidade: "sanidade",
+  };
+  const pendenciasCompactas = metricasPendentes
+    .map((item) => nomesMetricasCompactos[item] ?? item)
+    .join(" · ");
   const compliance =
     typeof runtimeAI?.diagnostico?.compliance === "number"
       ? runtimeAI.diagnostico.compliance
@@ -501,10 +510,13 @@ export default function RebanhoClient() {
                   {risco}
                 </div>
                 {riscoIndeterminado ? (
-                  <div className="mt-1 text-[10px] leading-tight text-amber-100/65">
-                    {pendenciasDiagnostico
-                      ? `${metricasPendentes.length} dados pendentes`
-                      : "Diagnóstico parcial"}
+                  <div
+                    className="mt-1 break-words text-[9px] leading-tight text-amber-100/70"
+                    title={pendenciasDiagnostico || "Fontes biológicas incompletas"}
+                  >
+                    {pendenciasCompactas
+                      ? `Faltam: ${pendenciasCompactas}`
+                      : "Fontes biológicas incompletas"}
                   </div>
                 ) : null}
               </div>
