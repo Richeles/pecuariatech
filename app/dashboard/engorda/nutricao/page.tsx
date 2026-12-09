@@ -353,8 +353,8 @@ export default function NutricaoDashboard() {
       // pelas APIs atuais de Nutrição.
       const contexto = {
         catalogo_total: itens.length,
-        catalogo_consultado: itens.length,
-        itens: itens.slice(0, 60).map((item) => ({
+        catalogo_consultado: Math.min(itens.length, 10),
+        itens: itens.slice(0, 10).map((item) => ({
           nome: item.nome,
           tipo: item.tipo,
           marca: item.marca ?? null,
@@ -366,8 +366,8 @@ export default function NutricaoDashboard() {
         })),
 
         aplicacoes_total: aplicacoes.length,
-        aplicacoes_consultadas: Math.min(aplicacoes.length, 60),
-        aplicacoes: aplicacoes.slice(0, 60).map((aplicacao) => ({
+        aplicacoes_consultadas: Math.min(aplicacoes.length, 10),
+        aplicacoes: aplicacoes.slice(0, 10).map((aplicacao) => ({
           item: aplicacao.item_nome ?? "Não identificado",
           alvo: aplicacao.animal_id
             ? "Animal"
@@ -390,23 +390,26 @@ export default function NutricaoDashboard() {
 
         engorda: {
           total_lotes: lotesEngorda.length,
-          lotes_consultados: Math.min(lotesEngorda.length, 60),
-          lotes: lotesEngorda.slice(0, 60).map((lote) => ({
-            lote: lote.lote ?? null,
+          lotes_consultados: Math.min(lotesEngorda.length, 10),
+          lotes: lotesEngorda.slice(0, 10).map((lote) => ({
+            lote: lote.lote?.slice(0, 120) ?? null,
             peso_inicial_kg: lote.peso_inicial ?? null,
             peso_final_kg: lote.peso_final ?? null,
             gmd_kg_dia: lote.gmd ?? null,
             duracao_dias: lote.duracao_dias ?? null,
             data_inicio: lote.data_inicio ?? null,
             data_fim: lote.data_fim ?? null,
-            tipo_racao: lote.tipo_racao ?? null,
-            suplemento: lote.suplemento ?? null,
-            silagem: lote.silagem ?? null,
-            nutriente_principal: lote.nutriente_principal ?? null,
+            tipo_racao: lote.tipo_racao?.slice(0, 120) ?? null,
+            suplemento: lote.suplemento?.slice(0, 120) ?? null,
+            silagem: lote.silagem?.slice(0, 120) ?? null,
+            nutriente_principal: lote.nutriente_principal?.slice(0, 120) ?? null,
             consumo_diario: lote.consumo_diario ?? null,
             eficiencia_conversao: lote.eficiencia_conversao ?? null,
             custo_alimentar_dia: lote.custo_alimentar_dia ?? null,
-            observacoes_nutricao: lote.observacoes_nutricao ?? null,
+            observacoes_nutricao:
+              typeof lote.observacoes_nutricao === "string"
+                ? lote.observacoes_nutricao.slice(0, 300)
+                : null,
           })),
         },
       };
