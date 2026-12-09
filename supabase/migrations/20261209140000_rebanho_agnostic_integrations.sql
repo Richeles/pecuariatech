@@ -70,8 +70,8 @@ create policy rebanho_integracoes_owner_all
   on public.rebanho_integracoes
   for all
   to authenticated
-  using (user_id = auth.uid())
-  with check (user_id = auth.uid());
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
 
 drop policy if exists rebanho_integracao_animais_owner_all
   on public.rebanho_integracao_animais;
@@ -80,40 +80,40 @@ create policy rebanho_integracao_animais_owner_all
   for all
   to authenticated
   using (
-    user_id = auth.uid()
+    user_id = (select auth.uid())
     and exists (
       select 1
       from public.rebanho_integracoes integration
       where integration.id = integration_id
-        and integration.user_id = auth.uid()
+        and integration.user_id = (select auth.uid())
     )
     and exists (
       select 1
       from public.animais animal
       where animal.id = animal_id
-        and animal.user_id = auth.uid()
+        and animal.user_id = (select auth.uid())
     )
   )
   with check (
-    user_id = auth.uid()
+    user_id = (select auth.uid())
     and exists (
       select 1
       from public.rebanho_integracoes integration
       where integration.id = integration_id
-        and integration.user_id = auth.uid()
+        and integration.user_id = (select auth.uid())
     )
     and exists (
       select 1
       from public.animais animal
       where animal.id = animal_id
-        and animal.user_id = auth.uid()
+        and animal.user_id = (select auth.uid())
     )
   );
 
 -- Toda a administração passa pelo gateway autenticado da aplicação.
 -- Não expor token_hash nem permitir escrita direta por clientes Supabase.
-revoke all on public.rebanho_integracoes from anon, authenticated;
-revoke all on public.rebanho_integracao_animais from anon, authenticated;
+revoke all on public.rebanho_integracoes from public, anon, authenticated;
+revoke all on public.rebanho_integracao_animais from public, anon, authenticated;
 grant all on public.rebanho_integracoes to service_role;
 grant all on public.rebanho_integracao_animais to service_role;
 
