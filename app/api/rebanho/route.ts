@@ -218,9 +218,23 @@ export async function GET(req: NextRequest) {
               record.qualidade_dado === null || record.qualidade_dado === ""
                 ? null
                 : Number(record.qualidade_dado);
+            const textValue = record.valor_texto?.trim() || null;
+
+            if (
+              (kind === "chip_rfid" || kind === "gps") &&
+              !textValue
+            ) {
+              continue;
+            }
+            if (
+              (kind === "peso" || kind === "temperatura") &&
+              (numericValue === null || !Number.isFinite(numericValue))
+            ) {
+              continue;
+            }
 
             current[kind] = {
-              valor_texto: record.valor_texto?.trim() || null,
+              valor_texto: textValue,
               valor_numero:
                 numericValue !== null && Number.isFinite(numericValue)
                   ? numericValue
