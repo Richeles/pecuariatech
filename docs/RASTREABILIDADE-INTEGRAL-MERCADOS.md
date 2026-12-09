@@ -28,6 +28,19 @@ Entretanto, isso ainda não forma uma cadeia individual comprovável do nascimen
 7. A NURA recebe contexto útil do animal e lê a Engorda em separado, mas não recebe hoje um passaporte de ciclo de vida com transferências, estabelecimentos de origem/destino, abate, carcaça e venda.
 8. A classificação ICBC possui os eixos governança (25%), ESG (20%), rastreabilidade (20%), maturidade digital (15%), compliance (10%) e capital intelectual (10%). A função de cálculo recebe essas notas como entradas; ela não comprova, por si, documentos, origem ou certificação.
 
+## 1.1. Fotografia da conta QA consultada em 09/12/2026
+
+A conta QA possui exatamente três animais:
+- `QA-20261209-AN-001`: 0 movimentações, 0 tratamentos, 0 eventos sanitários, 1 leitura sintética RFID;
+- `QA-20261209-AN-002`: 0 movimentações, 0 tratamentos, 0 eventos sanitários, 0 leituras;
+- `QA-20261209-AN-003`: 0 movimentações, 0 tratamentos, 0 eventos sanitários, 0 leituras.
+
+Na Engorda, a rota atual consulta a tabela `engorda`, que possui dois registros de lote QA:
+- `QA-20261209-ENG-001`: 325 kg → 402 kg, GMD cadastrado 1,10, início 30/09/2026, 70 dias;
+- `QA-20261209-ENG-002`: 340 kg → 418 kg, GMD cadastrado 1,11, início 30/09/2026, 70 dias.
+
+Esses dois registros não possuem `animal_id`; por isso, não é possível afirmar qual animal dos três QA originou cada pesagem ou GMD. A tabela separada `lotes_engorda` possui zero registros nessa conta. Os pesos do lote não devem ser distribuídos automaticamente entre os três animais.
+
 ## 2. Papel correto de cada componente
 
 **Rebanho — identidade e histórico mestre.**  
