@@ -1,60 +1,64 @@
-﻿"use client";
+"use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { DashboardDTO } from "../DashboardContext";
 
 const RETRY_MAX = 3;
 const RETRY_DELAY_BASE = 1000;
 
 export function useDashboardBootstrap() {
+  const pathname = usePathname();
   const [data, setData] = useState<DashboardDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const fetchWithRetry = async (attempt: number): Promise<DashboardDTO> => {
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    try {
-      // A identidade nao e enviada pelo frontend.
-      // A API /api/dashboard determina o user.id pela sessao autenticada.
-      const res = await fetch("/api/dashboard", {
-        signal: controller.signal,
-        cache: "no-store",
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}));
-        throw new Error(errorData.error || `HTTP ${res.status}`);
-      }
-
-      const json = await res.json();
-
-      if (!json || typeof json !== "object") {
-        throw new Error("Resposta inválida");
-      }
-
-      return json;
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
-        throw err;
-      }
-
-      if (attempt < RETRY_MAX) {
-        const delay = RETRY_DELAY_BASE * (attempt + 1);
-
-        await new Promise((resolve) => setTimeout(resolve, delay));
-
-        return fetchWithRetry(attempt + 1);
-      }
-
-      throw err;
-    }
-  };
+  const refetch = useCallback(() => {
+    setRefreshKey((current) => current + 1);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
+    const controller = new AbortController();
+
+    const fetchWithRetry = async (attempt: number): Promise<DashboardDTO> => {
+      try {
+        // A identidade vem exclusivamente da sessão validada por /api/dashboard.
+        const response = await fetch("/api/dashboard", {
+          signal: controller.signal,
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+        });
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error || ("HTTP " + response.status));
+        }
+
+        const payload = await response.json();
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          throw new Error("Resposta inválida do Dashboard.");
+        }
+
+        return payload as DashboardDTO;
+      } catch (cause) {
+        if (controller.signal.aborted || attempt >= RETRY_MAX) {
+          throw cause;
+        }
+
+        await new Promise((resolve) =>
+          setTimeout(resolve, RETRY_DELAY_BASE * attempt)
+        );
+
+        if (controller.signal.aborted) {
+          throw cause;
+        }
+
+        return fetchWithRetry(attempt + 1);
+      }
+    };
 
     const load = async () => {
       setLoading(true);
@@ -62,33 +66,29 @@ export function useDashboardBootstrap() {
 
       try {
         const result = await fetchWithRetry(1);
-
         if (isMounted) {
           setData(result);
           setLoading(false);
         }
-      } catch (err) {
-        if (isMounted) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Erro ao carregar dados"
-          );
-          setLoading(false);
-        }
+      } catch (cause) {
+        if (!isMounted || controller.signal.aborted) return;
+
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Erro ao carregar dados do Dashboard."
+        );
+        setLoading(false);
       }
     };
 
-    load();
+    void load();
 
     return () => {
       isMounted = false;
-
-      if (abortControllerRef.current) {
-        abortControllerRef.current.abort();
-      }
+      controller.abort();
     };
-  }, []);
+  }, [pathname, refreshKey]);
 
-  return { data, loading, error };
+  return { data, loading, error, refetch };
 }

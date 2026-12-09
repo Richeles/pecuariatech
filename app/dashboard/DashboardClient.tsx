@@ -113,32 +113,49 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
   }
 
   const radarData = [
-    { pilar: "Governança", valor: data.governanca || 0 },
-    { pilar: "ESG", valor: data.esg || 0 },
-    { pilar: "Rastreabilidade", valor: data.rastreabilidade || 0 },
-    { pilar: "Maturidade Digital", valor: data.maturidade_digital || 0 },
-    { pilar: "Compliance", valor: data.compliance || 0 },
-    { pilar: "Capital Intelectual", valor: data.capital_intelectual || 0 },
+    { pilar: "Governança", valor: data.governanca ?? null },
+    { pilar: "ESG", valor: data.esg ?? null },
+    { pilar: "Rastreabilidade", valor: data.rastreabilidade ?? null },
+    { pilar: "Maturidade Digital", valor: data.maturidade_digital ?? null },
+    { pilar: "Compliance", valor: data.compliance ?? null },
+    { pilar: "Capital Intelectual", valor: data.capital_intelectual ?? null },
   ];
 
-  const historicoScore = [
-    { mes: "Jan", valor: 30 },
-    { mes: "Fev", valor: 35 },
-    { mes: "Mar", valor: data.score_pi ? data.score_pi - 10 : 38 },
-    { mes: "Abr", valor: data.score_pi ? data.score_pi - 5 : 42 },
-    { mes: "Mai", valor: data.score_pi ? data.score_pi - 2 : 45 },
-    { mes: "Jun", valor: data.score_pi ?? 48 },
-  ];
+  // Não fabricar histórico: a série só aparece quando houver registros próprios.
+  const historicoScore =
+    data.score_pi === null ? [] : [{ mes: "Atual", valor: data.score_pi }];
 
-  const temDadosICBC = radarData.some((item) => item.valor > 0);
+  const temDadosICBC = radarData.some(
+    (item) => typeof item.valor === "number" && item.valor > 0
+  );
 
-  const alertas = [];
-  if (data.governanca < 40) alertas.push("⚠️ Governança abaixo de 40 – reforçar estrutura de gestão.");
-  if (data.lotacao < 0.5) alertas.push("⚠️ Lotação abaixo do potencial – aumentar ocupação.");
-  if (data.margem < 30) alertas.push("⚠️ Margem caiu – revisar estrutura de custos.");
-  if (data.score_pi < 50) alertas.push("⚠️ Score π abaixo de 50 – atenção à performance geral.");
-  if (data.capital_score < 60) alertas.push("⚠️ Capital Score baixo – fortalecer pilares do ICBC.");
-  if (alertas.length === 0) alertas.push("✅ Todas as métricas dentro do esperado. Operação estável.");
+  const alertas: string[] = [];
+  if (data.governanca !== null && data.governanca < 40) {
+    alertas.push("⚠️ Governança abaixo de 40 – revisar os controles de gestão.");
+  }
+  if (data.lotacao !== null && data.lotacao < 0.5) {
+    alertas.push("⚠️ Lotação abaixo do parâmetro operacional – revisar ocupação.");
+  }
+  if (data.margem !== null && data.margem < 30) {
+    alertas.push("⚠️ Margem abaixo de 30% – revisar estrutura de custos.");
+  }
+  if (data.score_pi !== null && data.score_pi < 50) {
+    alertas.push("⚠️ Score π abaixo de 50 – revisar os eixos avaliados.");
+  }
+  if (data.capital_score !== null && data.capital_score < 60) {
+    alertas.push("⚠️ Capital Score abaixo de 60 – revisar os pilares do ICBC.");
+  }
+  if (
+    data.score_pi === null ||
+    data.capital_score === null ||
+    data.margem === null ||
+    data.gmd === null
+  ) {
+    alertas.push("ℹ️ Há indicadores aguardando dados válidos das respectivas fontes. Não há base suficiente para classificar todos os eixos.");
+  }
+  if (alertas.length === 0) {
+    alertas.push("✅ Indicadores disponíveis dentro dos parâmetros configurados.");
+  }
 
   const moduleLinks = [
     {
@@ -187,22 +204,22 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
               <div className="flex items-center gap-6 bg-[#0F2A1A]/60 backdrop-blur-sm rounded-2xl border border-[#34D399]/10 px-6 py-4">
                 <div className="text-center">
                   <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-widest">Score π</div>
-                  <div className="text-3xl font-black text-white">{data.score_pi?.toFixed(1) ?? 0}</div>
+                  <div className="text-xl font-black text-white">{data.score_pi === null ? "Aguardando dados" : data.score_pi.toFixed(1)}</div>
                 </div>
                 <div className="w-px h-10 bg-[#34D399]/20" />
                 <div className="text-center">
                   <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-widest">Capital Score</div>
-                  <div className="text-3xl font-black text-[#34D399]">{data.capital_score?.toFixed(1) ?? 0}</div>
+                  <div className="text-xl font-black text-[#34D399]">{data.capital_score === null ? "Aguardando dados" : data.capital_score.toFixed(1)}</div>
                 </div>
                 <div className="w-px h-10 bg-[#34D399]/20" />
                 <div className="text-center">
-                  <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-widest">ROI</div>
-                  <div className="text-3xl font-black text-white">{data.roi?.toFixed(1) ?? 0}%</div>
+                  <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-widest">Resultado/receita</div>
+                  <div className="text-3xl font-black text-white">{data.roi === null ? "—" : data.roi.toFixed(1) + "%"}</div>
                 </div>
                 <div className="w-px h-10 bg-[#34D399]/20" />
                 <div className="text-center">
                   <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-widest">GMD</div>
-                  <div className="text-3xl font-black text-white">{data.gmd?.toFixed(3) ?? 0} kg/dia</div>
+                  <div className="text-3xl font-black text-white">{data.gmd === null ? "—" : data.gmd.toFixed(3) + " kg/dia"}</div>
                 </div>
               </div>
               <ExportPDF dados={data} titulo="Dashboard Executivo" />
@@ -239,13 +256,13 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
                 <TrendingUp className="w-5 h-5 text-[#34D399]" />
                 Evolução do Score π
               </h3>
-              <span className="text-xs text-[#A7F3D0]/40">Últimos 6 meses</span>
+              <span className="text-xs text-[#A7F3D0]/40">Sem série histórica consolidada</span>
             </div>
             <div className="h-72">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={historicoScore}>
                   <Line type="monotone" dataKey="valor" stroke="#34D399" strokeWidth={3} dot={{ fill: "#34D399", strokeWidth: 2 }} activeDot={{ r: 6 }} />
-                  <Tooltip contentStyle={{ backgroundColor: "#1A3F2A", borderColor: "#34D399/30", borderRadius: "12px", color: "#fff" }} formatter={(value: number) => `${value.toFixed(1)}%`} />
+                  <Tooltip contentStyle={{ backgroundColor: "#1A3F2A", borderColor: "#34D399/30", borderRadius: "12px", color: "#fff" }} formatter={(value: number) => value.toFixed(1) + " pts"} />
                   <Legend />
                 </LineChart>
               </ResponsiveContainer>
