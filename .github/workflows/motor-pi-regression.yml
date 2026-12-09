@@ -54,6 +54,7 @@ jobs:
             core/omega/motors/type_inference.py \
             core/omega/motors/validator.py \
             tests/test_analytics.py \
+            tests/test_dashboard_application.py \
             tests/test_engine_rebanho.py \
             tests/test_file_readers.py \
             tests/test_normalizers.py \

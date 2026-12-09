@@ -1,6 +1,6 @@
-﻿"use client";
+"use client";
 
-import { createContext, useContext, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, ReactNode } from "react";
 import { useDashboardBootstrap } from "./hooks/useDashboardBootstrap";
 
 export type DashboardDTO = {
@@ -9,19 +9,19 @@ export type DashboardDTO = {
   cache_hit: boolean;
   user_id: string;
   timestamp: string;
-  score_pi: number;
-  roi: number;
-  margem: number;
-  ebitda: number;
-  gmd: number;
-  lotacao: number;
-  capital_score: number;
-  governanca: number;
-  esg: number;
-  compliance: number;
-  rastreabilidade: number;
-  maturidade_digital: number;
-  capital_intelectual: number;
+  score_pi: number | null;
+  roi: number | null;
+  margem: number | null;
+  ebitda: number | null;
+  gmd: number | null;
+  lotacao: number | null;
+  capital_score: number | null;
+  governanca: number | null;
+  esg: number | null;
+  compliance: number | null;
+  rastreabilidade: number | null;
+  maturidade_digital: number | null;
+  capital_intelectual: number | null;
   risco_estrutural: string;
   quantidade?: number;
   peso_medio?: number;
@@ -37,39 +37,32 @@ type DashboardContextValue = {
   triggerDashboardRefresh: () => void;
 };
 
-const DashboardContext =
-  createContext<DashboardContextValue | null>(null);
+const DashboardContext = createContext<DashboardContextValue | null>(null);
 
 export function useDashboard() {
-  const ctx = useContext(DashboardContext);
+  const context = useContext(DashboardContext);
 
-  if (!ctx) {
-    throw new Error(
-      "useDashboard must be used within DashboardProvider"
-    );
+  if (!context) {
+    throw new Error("useDashboard must be used within DashboardProvider");
   }
 
-  return ctx;
+  return context;
 }
 
-export function DashboardProvider({
-  children,
-}: {
-  children: ReactNode;
-}) {
-  const { data, loading, error } = useDashboardBootstrap();
+export function DashboardProvider({ children }: { children: ReactNode }) {
+  const { data, loading, error, refetch } = useDashboardBootstrap();
+  const [dashboardRefreshKey, setDashboardRefreshKey] = useState(0);
 
-  const [dashboardRefreshKey, setDashboardRefreshKey] =
-    useState(0);
-
-  const triggerDashboardRefresh = () =>
-    setDashboardRefreshKey((prev) => prev + 1);
+  const triggerDashboardRefresh = useCallback(() => {
+    setDashboardRefreshKey((current) => current + 1);
+    refetch();
+  }, [refetch]);
 
   const contextValue: DashboardContextValue = {
     data,
     loading,
     error: error ? new Error(error) : null,
-    refetch: () => {},
+    refetch: triggerDashboardRefresh,
     dashboardRefreshKey,
     triggerDashboardRefresh,
   };

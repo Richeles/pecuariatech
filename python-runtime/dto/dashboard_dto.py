@@ -1,30 +1,31 @@
 from dataclasses import dataclass
 from datetime import datetime
-import time
+from typing import Optional
+
 from contracts.dashboard_dto_schema import DashboardDTOSchema
+
 
 @dataclass
 class DashboardDTO:
     user_id: str
-    roi: float
-    margem: float
-    ebitda: float
-    gmd: float
-    lotacao: float
-    score_pi: float
-    capital_score: float
-    governanca: float
-    esg: float
-    rastreabilidade: float
-    maturidade_digital: float
-    compliance: float
-    capital_intelectual: float
+    roi: Optional[float]
+    margem: Optional[float]
+    ebitda: Optional[float]
+    gmd: Optional[float]
+    lotacao: Optional[float]
+    score_pi: Optional[float]
+    capital_score: Optional[float]
+    governanca: Optional[float]
+    esg: Optional[float]
+    rastreabilidade: Optional[float]
+    maturidade_digital: Optional[float]
+    compliance: Optional[float]
+    capital_intelectual: Optional[float]
     risco_estrutural: str
-    # ✅ NOVOS CAMPOS PARA REBANHO E PASTAGEM
     quantidade: float = 0
     peso_medio: float = 0
     area_total_ha: float = 0
-    
+
     def to_schema(self, execution_ms: int, cache_hit: bool = False) -> DashboardDTOSchema:
         return DashboardDTOSchema(
             user_id=self.user_id,
@@ -50,8 +51,7 @@ class DashboardDTO:
             compliance=self.compliance,
             capital_intelectual=self.capital_intelectual,
             risco_estrutural=self.risco_estrutural,
-            # ✅ NOVOS CAMPOS NO SCHEMA
             quantidade=self.quantidade,
             peso_medio=self.peso_medio,
-            area_total_ha=self.area_total_ha
+            area_total_ha=self.area_total_ha,
         )

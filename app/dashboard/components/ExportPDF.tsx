@@ -24,14 +24,20 @@ export default function ExportPDF({ dados, titulo }: Props) {
       doc.setFontSize(12);
       doc.text(`Data: ${new Date().toLocaleDateString("pt-BR")}`, 14, 30);
 
-      // Tabela de indicadores
+      // Não transformar métricas ausentes em zero ou recomendações sem evidência.
+      const scorePi = dados?.score_pi == null ? "—" : Number(dados.score_pi).toFixed(1);
+      const resultadoReceita = dados?.roi == null ? "—" : Number(dados.roi).toFixed(1) + "%";
+      const margem = dados?.margem == null ? "—" : Number(dados.margem).toFixed(1) + "%";
+      const gmd = dados?.gmd == null ? "—" : Number(dados.gmd).toFixed(3) + " kg/dia";
+      const lotacao = dados?.lotacao == null ? "—" : Number(dados.lotacao).toFixed(2) + " UA/ha";
+
       const tableData = [
-        ["Indicador", "Valor", "Interpretação", "Recomendação"],
-        ["Score π", dados?.score_pi || 0, "Excelente", "Manter estratégia"],
-        ["ROI", `${dados?.roi || 0}%`, "Retorno excepcional", "Expandir investimento"],
-        ["Margem", `${dados?.margem || 0}%`, "Margem sólida", "Monitorar custos"],
-        ["GMD", `${dados?.gmd || 0} kg/dia`, "Acima da média", "Manter dieta"],
-        ["Lotação", `${dados?.lotacao || 0} UA/ha`, "Potencial de expansão", "Aumentar ocupação"],
+        ["Indicador", "Valor", "Interpretação", "Observação"],
+        ["Score π", scorePi, scorePi === "—" ? "Aguardando dados" : "Índice consolidado", "Exige cobertura dos eixos obrigatórios"],
+        ["Resultado/receita", resultadoReceita, "Resultado dividido pela receita", "Não equivale a ROI sobre capital investido"],
+        ["Margem", margem, "Margem sobre receita", "Calculada a partir da fonte financeira"],
+        ["GMD", gmd, "Média informada na view de Engorda", "Sem estimativa quando não há dados válidos"],
+        ["Lotação", lotacao, "Lotação efetiva validada", "Não inferida de cabeças por hectare"],
       ];
 
       autoTable(doc, {
