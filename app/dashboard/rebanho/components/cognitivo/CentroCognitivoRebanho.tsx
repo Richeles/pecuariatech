@@ -536,7 +536,7 @@ export default function CentroCognitivoRebanho({
   return (
     <section className="overflow-hidden rounded-[26px] border border-[#284B3A] bg-[#0D251B] shadow-[0_20px_65px_rgba(4,35,22,0.18)]">
       {/* Clean, reference-inspired header */}
-      <header className="relative overflow-hidden bg-[linear-gradient(112deg,#087C70_0%,#15966E_52%,#78AC32_100%)] px-5 py-5 text-white md:px-7 md:py-6">
+      <header className="relative overflow-hidden bg-[linear-gradient(112deg,#2C6E3F_0%,#377F45_54%,#609B43_100%)] px-5 py-5 text-white md:px-7 md:py-6">
         <div className="pointer-events-none absolute -right-12 -top-24 h-64 w-64 rounded-full bg-[#153A2A]/10 blur-3xl" />
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>

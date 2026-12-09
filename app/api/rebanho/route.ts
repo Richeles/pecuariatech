@@ -65,6 +65,35 @@ function asTrimmedText(value: unknown, maxLength: number): string | null {
   return trimmed ? trimmed.slice(0, maxLength) : null;
 }
 
+type SensorReadingKind = "chip_rfid" | "peso" | "temperatura" | "gps";
+
+type SensorReadingRow = {
+  animal_id: string;
+  tipo: string | null;
+  valor_texto: string | null;
+  valor_numero: number | string | null;
+  unidade: string | null;
+  sensor_id: string | null;
+  leitura_em: string | null;
+  criado_em: string | null;
+  qualidade_dado: number | string | null;
+};
+
+type SensorMetric = {
+  tipo: string;
+  valor_texto: string | null;
+  valor_numero: number | null;
+  unidade: string | null;
+  sensor_id: string | null;
+  leitura_em: string | null;
+  registrado_em: string | null;
+  qualidade_dado: number | null;
+};
+
+type AnimalTelemetry = Partial<Record<SensorReadingKind, SensorMetric>> & {
+  outras?: SensorMetric[];
+};
+
 // =====================================================
 // GET /api/rebanho
 // Lista os animais do usuário autenticado
@@ -139,6 +168,126 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    // Telemetria é consultada somente depois de validar a sessão e obter
+    // os IDs dos animais pertencentes ao titular autenticado.
+    // A Service Role permanece no servidor e a consulta é limitada a esses IDs.
+    const ownedAnimalIds = (data ?? [])
+      .map((item) => item.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+
+    const latestTelemetryByAnimal = new Map<string, AnimalTelemetry>();
+    let sensorSourceStatus: "available" | "no_data" | "unavailable" =
+      ownedAnimalIds.length === 0 ? "no_data" : "available";
+
+    if (ownedAnimalIds.length > 0) {
+      try {
+        const adminDb = createAdminDataClient();
+        const { data: sensorRows, error: sensorError } = await adminDb
+          .from("animal_dados")
+          .select(
+            "animal_id,tipo,valor_texto,valor_numero,unidade,sensor_id,leitura_em,criado_em,qualidade_dado"
+          )
+          .in("animal_id", ownedAnimalIds)
+          .not("tipo", "is", null)
+          .order("criado_em", { ascending: false, nullsFirst: false })
+          .limit(2000);
+
+        if (sensorError) {
+          sensorSourceStatus = "unavailable";
+          console.error("[REBANHO][TELEMETRIA]", sensorError.code);
+        } else {
+          const orderedSensorRows = [...(sensorRows ?? []) as SensorReadingRow[]]
+            .sort((left, right) => {
+              const leftAt = left.leitura_em ?? left.criado_em ?? "";
+              const rightAt = right.leitura_em ?? right.criado_em ?? "";
+              return new Date(rightAt).getTime() - new Date(leftAt).getTime();
+            });
+
+          for (const record of orderedSensorRows) {
+            const rawKind = record.tipo?.trim().toLowerCase() ?? "";
+            if (!/^[a-z][a-z0-9_]{0,59}$/.test(rawKind)) continue;
+
+            const knownKind = (
+              ["chip_rfid", "peso", "temperatura", "gps"] as const
+            ).find((kind) => kind === rawKind);
+            const current = latestTelemetryByAnimal.get(record.animal_id) ?? {};
+
+            const numericValue =
+              record.valor_numero === null || record.valor_numero === ""
+                ? null
+                : Number(record.valor_numero);
+            const qualityValue =
+              record.qualidade_dado === null || record.qualidade_dado === ""
+                ? null
+                : Number(record.qualidade_dado);
+            const textValue = record.valor_texto?.trim() || null;
+
+            if (
+              (knownKind === "chip_rfid" || knownKind === "gps") &&
+              !textValue
+            ) {
+              continue;
+            }
+            if (
+              (knownKind === "peso" || knownKind === "temperatura") &&
+              (numericValue === null || !Number.isFinite(numericValue))
+            ) {
+              continue;
+            }
+            if (
+              !knownKind &&
+              textValue === null &&
+              (numericValue === null || !Number.isFinite(numericValue))
+            ) {
+              continue;
+            }
+
+            const metric: SensorMetric = {
+              tipo: rawKind,
+              valor_texto: textValue,
+              valor_numero:
+                numericValue !== null && Number.isFinite(numericValue)
+                  ? numericValue
+                  : null,
+              unidade: record.unidade?.trim() || null,
+              sensor_id: record.sensor_id?.trim() || null,
+              leitura_em: record.leitura_em,
+              registrado_em: record.criado_em,
+              qualidade_dado:
+                qualityValue !== null && Number.isFinite(qualityValue)
+                  ? qualityValue
+                  : null,
+            };
+
+            if (knownKind) {
+              // A primeira ocorrência de cada tipo é a leitura mais recente,
+              // usando leitura_em e, para legado, criado_em como fallback.
+              if (!current[knownKind]) current[knownKind] = metric;
+            } else {
+              const otherReadings = current.outras ?? [];
+              if (!otherReadings.some((item) => item.tipo === rawKind)) {
+                otherReadings.push(metric);
+                current.outras = otherReadings;
+              }
+            }
+
+            latestTelemetryByAnimal.set(record.animal_id, current);
+          }
+
+          if (latestTelemetryByAnimal.size === 0) {
+            sensorSourceStatus = "no_data";
+          }
+        }
+      } catch (sensorError) {
+        sensorSourceStatus = "unavailable";
+        console.error(
+          "[REBANHO][TELEMETRIA][INTERNAL]",
+          sensorError instanceof Error ? sensorError.message : "unknown_error"
+        );
+      }
+    }
+
+
     type ActiveEngordaLink = {
       association_id: string;
       engorda_id: string;
@@ -156,47 +305,57 @@ export async function GET(req: NextRequest) {
       engordaAssociationStatus =
         engordaGate.httpStatus === 503 ? "error" : "not_included";
     } else if ((data ?? []).length > 0) {
-      const adminDb = createAdminDataClient();
-      const animalIds = (data ?? []).map((animal) => animal.id);
+      try {
+        const adminDb = createAdminDataClient();
+        const animalIds = (data ?? []).map((animal) => animal.id);
 
-      const { data: associations, error: associationError } = await adminDb
-        .from("engorda_animais")
-        .select("id,animal_id,engorda_id,data_entrada,peso_entrada_kg")
-        .eq("user_id", user.id)
-        .is("data_saida", null)
-        .in("animal_id", animalIds);
+        const { data: associations, error: associationError } = await adminDb
+          .from("engorda_animais")
+          .select("id,animal_id,engorda_id,data_entrada,peso_entrada_kg")
+          .eq("user_id", user.id)
+          .is("data_saida", null)
+          .in("animal_id", animalIds);
 
-      if (associationError) {
-        console.error("[REBANHO][ENGORDA_ASSOCIATION]", associationError.code);
-        engordaAssociationStatus = "error";
-      } else {
-        const lotIds = [...new Set((associations ?? []).map((row) => row.engorda_id))];
-        const { data: lots, error: lotsError } = lotIds.length
-          ? await adminDb
-              .from("engorda")
-              .select("id,lote")
-              .eq("user_id", user.id)
-              .in("id", lotIds)
-          : { data: [], error: null };
-
-        if (lotsError) {
-          console.error("[REBANHO][ENGORDA_ASSOCIATION][LOTS]", lotsError.code);
+        if (associationError) {
+          console.error("[REBANHO][ENGORDA_ASSOCIATION]", associationError.code);
           engordaAssociationStatus = "error";
         } else {
-          const lotById = new Map((lots ?? []).map((lot) => [lot.id, lot]));
-          for (const association of associations ?? []) {
-            const lot = lotById.get(association.engorda_id);
-            if (!lot) continue;
-            activeEngordaByAnimal.set(association.animal_id, {
-              association_id: association.id,
-              engorda_id: association.engorda_id,
-              lote: lot.lote,
-              data_entrada: association.data_entrada,
-              peso_entrada_kg: association.peso_entrada_kg,
-            });
+          const lotIds = [...new Set((associations ?? []).map((row) => row.engorda_id))];
+          const { data: lots, error: lotsError } = lotIds.length
+            ? await adminDb
+                .from("engorda")
+                .select("id,lote")
+                .eq("user_id", user.id)
+                .in("id", lotIds)
+            : { data: [], error: null };
+
+          if (lotsError) {
+            console.error("[REBANHO][ENGORDA_ASSOCIATION][LOTS]", lotsError.code);
+            engordaAssociationStatus = "error";
+          } else {
+            const lotById = new Map((lots ?? []).map((lot) => [lot.id, lot]));
+            for (const association of associations ?? []) {
+              const lot = lotById.get(association.engorda_id);
+              if (!lot) continue;
+              activeEngordaByAnimal.set(association.animal_id, {
+                association_id: association.id,
+                engorda_id: association.engorda_id,
+                lote: lot.lote,
+                data_entrada: association.data_entrada,
+                peso_entrada_kg: association.peso_entrada_kg,
+              });
+            }
+            engordaAssociationStatus = "available";
           }
-          engordaAssociationStatus = "available";
         }
+      } catch (associationFailure) {
+        console.error(
+          "[REBANHO][ENGORDA_ASSOCIATION][INTERNAL]",
+          associationFailure instanceof Error
+            ? associationFailure.message
+            : "unknown_error"
+        );
+        engordaAssociationStatus = "error";
       }
     } else {
       engordaAssociationStatus = "available";
@@ -221,6 +380,7 @@ export async function GET(req: NextRequest) {
         status_biologico: "Ativo",
         movimentacao_local:
           item.piquete_atual || item.lote || "—",
+        telemetria: latestTelemetryByAnimal.get(item.id) ?? {},
         engorda_association_status: engordaAssociationStatus,
         engorda_atual: activeEngordaByAnimal.get(item.id) ?? null,
       };
@@ -231,6 +391,7 @@ export async function GET(req: NextRequest) {
       message: "Operação concluída",
       data: rows,
       rows,
+      sensor_source_status: sensorSourceStatus,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
