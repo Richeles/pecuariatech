@@ -132,7 +132,9 @@ function normalizeKind(
 ): TelemetryKind | null {
   const raw = textValue(value, 60)?.toLowerCase();
   if (!raw) return null;
-  const configured = fieldMap.type_aliases?.[raw];
+  const configured = Object.entries(fieldMap.type_aliases ?? {}).find(
+    ([alias]) => alias.toLowerCase() === raw
+  )?.[1];
   if (
     configured === "chip_rfid" ||
     configured === "peso" ||
@@ -369,7 +371,7 @@ export function isTelemetryFieldMap(
   return Object.entries(value).every(([key, path]) => {
     if (!allowed.has(key)) return false;
     if (key === "type_aliases") {
-      if (!isRecord(path)) return false;
+      if (!isRecord(path) || Object.keys(path).length > 50) return false;
       return Object.entries(path).every(
         ([alias, target]) =>
           alias.length > 0 &&
@@ -382,7 +384,10 @@ export function isTelemetryFieldMap(
     return (
       typeof path === "string" &&
       path.length > 0 &&
-      path.length <= 160
+      path.length <= 160 &&
+      !path.split(/[.[\\]]+/).some((part) =>
+        ["__proto__", "prototype", "constructor"].includes(part)
+      )
     );
   });
 }
