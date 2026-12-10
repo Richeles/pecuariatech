@@ -291,12 +291,14 @@ async function sentryFeedProbe(): Promise<ProbeResult> {
     );
 
     return {
-      status: apiConfigured ? "available" : "partial",
+      status: "partial",
       records: null,
       summary: sdkConfigured && !apiConfigured
         ? "SDK Sentry configurado para ingestão; feed de ocorrências não consultável sem token e escopo de leitura."
-        : "Credenciais de leitura do Sentry configuradas; a consulta de ocorrências será exibida após a integração do feed.",
-      evidence: apiConfigured ? "Sentry API configuration present" : "SENTRY_AUTH_TOKEN / SENTRY_ORG / SENTRY_PROJECT missing",
+        : apiConfigured
+          ? "Credenciais de leitura presentes; ainda falta a consulta efetiva do feed de ocorrências à API Sentry."
+          : "Feed de ocorrências não consultável: faltam token e escopo de leitura do Sentry.",
+      evidence: apiConfigured ? "Sentry credentials present; issue feed not queried" : "SENTRY_AUTH_TOKEN / SENTRY_ORG / SENTRY_PROJECT missing",
     };
   });
 }
@@ -307,12 +309,12 @@ async function externalLogsFeedProbe(): Promise<ProbeResult> {
       (process.env.VERCEL_API_TOKEN || process.env.VERCEL_TOKEN)?.trim()
     );
     return {
-      status: apiConfigured ? "available" : "partial",
+      status: "partial",
       records: null,
       summary: apiConfigured
-        ? "Token de leitura presente; feed de logs exige consulta autenticada."
-        : "Logs de runtime da Vercel não são expostos ao aplicativo; nenhuma credencial de leitura foi configurada.",
-      evidence: apiConfigured ? "Vercel API token configured" : "read API token not configured",
+        ? "Token de leitura presente; a consulta efetiva dos logs de runtime ainda não foi implementada."
+        : "Logs de runtime da Vercel não são consultados pelo aplicativo; falta credencial de leitura.",
+      evidence: apiConfigured ? "Vercel API token present; log feed not queried" : "read API token not configured",
     };
   });
 }
@@ -321,12 +323,12 @@ async function renderMetricsFeedProbe(): Promise<ProbeResult> {
   return measureProbe("render_metrics_feed", "Render · métricas de infraestrutura", "observability", async () => {
     const configured = Boolean(process.env.RENDER_API_KEY?.trim());
     return {
-      status: configured ? "available" : "partial",
+      status: "partial",
       records: null,
       summary: configured
-        ? "Credencial de leitura presente; CPU, memória e latência dependem da consulta à API Render."
+        ? "Credencial de leitura presente; CPU, memória e latência ainda não são consultadas pela Diretoria."
         : "O health check do runtime NURA é consultado diretamente; a API de métricas Render não está conectada ao painel.",
-      evidence: configured ? "RENDER_API_KEY configured" : "RENDER_API_KEY not configured",
+      evidence: configured ? "RENDER_API_KEY present; metrics feed not queried" : "RENDER_API_KEY not configured",
     };
   });
 }
