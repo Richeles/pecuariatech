@@ -165,6 +165,8 @@ async function pythonHealthProbe(): Promise<ProbeResult> {
         modelo?: unknown;
         rag_carregado?: unknown;
         busca_web_disponivel?: unknown;
+        diretor_executivo_registrado?: unknown;
+        token_interno_configurado?: unknown;
       } | null;
 
       if (body?.status !== "ok") {
