@@ -46,10 +46,6 @@ type TenantFinanceMetric = {
   source: "public.vw_financeiro_resumo";
   status: SourceStatus;
   holders: number | null;
-  totalReceitas: number | null;
-  totalDespesas: number | null;
-  resultado: number | null;
-  volumeMovimentado: number | null;
   quantidadeReceitas: number | null;
   quantidadeDespesas: number | null;
   totalMovimentacoes: number | null;
@@ -398,7 +394,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.financeiro_lancamentos (titulares)",
       "Lançamentos financeiros exclusivamente das contas de produtores, excluída a conta Admin Master; não representam escrituração corporativa.",
       () => db.from("financeiro_lancamentos")
-        .select("id,user_id,data,tipo,valor,categoria,descricao,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .neq("user_id", adminUserId)
         .order("data", { ascending: false }).limit(30),
       30,
@@ -417,7 +413,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.financeiro_lancamentos (admin_master)",
       "Lançamentos da conta Admin Master, separados dos lançamentos dos produtores. Só constituem escrituração corporativa após validação semântica da origem e finalidade de cada lançamento.",
       () => db.from("financeiro_lancamentos")
-        .select("id,data,tipo,valor,categoria,descricao,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .eq("user_id", adminUserId)
         .order("data", { ascending: false }).limit(30),
       30,
@@ -436,7 +432,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.movimentacoes (titulares)",
       "Movimentações exclusivamente das contas dos produtores, excluída a conta Admin Master; não equivalem a conciliação bancária.",
       () => db.from("movimentacoes")
-        .select("id,user_id,descricao,tipo,valor,categoria,data_lancamento,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .neq("user_id", adminUserId)
         .order("data_lancamento", { ascending: false }).limit(100),
       100,
@@ -455,7 +451,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.movimentacoes (admin_master)",
       "Movimentações exclusivamente da conta Admin Master, separadas das propriedades clientes; natureza corporativa não é inferida apenas pela titularidade.",
       () => db.from("movimentacoes")
-        .select("id,descricao,tipo,valor,categoria,data_lancamento,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .eq("user_id", adminUserId)
         .order("data_lancamento", { ascending: false }).limit(100),
       100,
@@ -474,7 +470,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.assinaturas",
       "Registros de assinatura e valor_pago armazenado; não substituem histórico de pagamentos nem conciliação.",
       () => db.from("assinaturas")
-        .select("id,user_id,plano,status,valor_pago,data_inicio,data_fim,criado_em,atualizado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -493,7 +489,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.promocoes_concessoes",
       "Concessões e gratuidades individuais; não representam pagamentos nem receita. Identificadores são pseudonimizados.",
       () => db.from("promocoes_concessoes")
-        .select("id,user_id,tipo,plano,desconto,data_inicio,data_fim,ativo,concedido_por,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(50),
       50,
       row => ({
@@ -513,7 +509,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.assinaturas_trial",
       "Trials temporários; são distintos de assinaturas pagas e de concessões administrativas.",
       () => db.from("assinaturas_trial")
-        .select("id,user_id,status,started_at,expires_at,created_at", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("created_at", { ascending: false }).limit(50),
       50,
       row => ({
@@ -529,7 +525,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.financeiro_logs",
       "Eventos do gateway. O marcador validado não comprova sozinho liquidação, conciliação ou receita contábil.",
       () => db.from("financeiro_logs")
-        .select("id,user_id,plano,periodo,valor,moeda,origem,evento,criado_em,validado,motivo_invalidacao", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -550,7 +546,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.animais",
       "Registros de animais; referências de titular e animal são pseudonimizadas para manter o vínculo entre fontes sem expor UUIDs.",
       () => db.from("animais")
-        .select("id,user_id,brinco,lote,sexo,raca,peso_entrada,peso_atual,gmd,data_vacina,piquete_atual,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(5000),
       40,
       row => ({
@@ -572,7 +568,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.engorda",
       "Lotes de Engorda com indicadores apenas quando registrados nas fontes.",
       () => db.from("engorda")
-        .select("id,user_id,lote,peso_inicial,peso_final,gmd,duracao_dias,data_inicio,data_fim,tipo_racao,suplemento,silagem,nutriente_principal,consumo_diario,observacoes_nutricao,eficiencia_conversao,custo_alimentar_dia,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(5000),
       50,
       row => ({
@@ -600,7 +596,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.pastagens",
       "Registros de pastagem por titular.",
       () => db.from("pastagens")
-        .select("id,user_id,piquete,area_ha,lotacao_ua,forragem,ultimo_manejo,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -618,7 +614,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.piquetes",
       "Piquetes e relação com a pastagem de origem.",
       () => db.from("piquetes")
-        .select("id,user_id,pastagem_id,nome,numero,area_ha,tipo_pasto,capacidade_ua,status,criado_em,atualizado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -639,7 +635,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.nutricao_itens",
       "Catálogo de insumos nutricionais cadastrados; composição e custo são informados, não inferidos.",
       () => db.from("nutricao_itens")
-        .select("id,owner_id,nome,tipo,marca,unidade_medida,custo_unitario_rs,pb_percent,ndt_percent,energia_mcal_kg,observacao,ativo,criado_em,atualizado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -663,7 +659,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.nutricao_aplicacoes",
       "Aplicações nutricionais cadastradas; registro não comprova fornecimento físico do insumo.",
       () => db.from("nutricao_aplicacoes")
-        .select("id,owner_id,item_id,animal_id,piquete_id,dose_dia,unidade_dose,data_inicio,data_fim,observacao,ativo,criado_em,atualizado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -686,7 +682,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_colaboradores",
       "Cadastro de colaboradores RTV; e-mails foram omitidos do contexto enviado à IA.",
       () => db.from("rtv_colaboradores")
-        .select("id,user_id,nome,ativo,criado_em,atualizado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(30),
       30,
       row => ({
@@ -702,7 +698,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_carteira",
       "Vínculos de carteira RTV e titular, com chaves pseudonimizadas.",
       () => db.from("rtv_carteira")
-        .select("id,rtv_id,produtor_user_id,status,data_atribuicao,data_encerramento,motivo_encerramento,criado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("data_atribuicao", { ascending: false }).limit(30),
       30,
       row => ({
@@ -720,7 +716,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_atribuicoes_vendas",
       "Vínculos comerciais registrados entre RTV, produtor e assinatura; a atribuição isolada não comprova pagamento.",
       () => db.from("rtv_atribuicoes_vendas")
-        .select("id,rtv_id,produtor_user_id,assinatura_id,atribuido_por,atribuido_em,percentual_comissao,observacao", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("atribuido_em", { ascending: false }).limit(50),
       50,
       row => ({
@@ -738,7 +734,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_comissoes",
       "Comissões e situação de repasse registradas; identificadores de pagamento foram omitidos.",
       () => db.from("rtv_comissoes")
-        .select("id,rtv_id,produtor_user_id,assinatura_id,valor_base,percentual,valor_comissao,status,pago_em,ocorrido_em,limite_comissao_em,situacao_repasse,liberado_em,observacao_pagamento,criado_em,atualizado_em", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("ocorrido_em", { ascending: false }).limit(30),
       30,
       row => ({
@@ -764,7 +760,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.leads_checkout_abandonado",
       "Registros de checkout sem e-mail ou outro contato pessoal; não representam todos os leads comerciais.",
       () => db.from("leads_checkout_abandonado")
-        .select("id,user_id,plano,periodo,criado_em,recuperado", { count: "exact" })
+        .select("id", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(30),
       30,
       row => ({
@@ -793,7 +789,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
             db, "public.animal_movimentacoes",
             "Movimentações dos animais vinculados à base autorizada; a listagem é limitada aos eventos mais recentes.",
             () => db.from("animal_movimentacoes")
-              .select("id,animal_id,tipo,local,data_entrada,data_saida,criado_em,observacao", { count: "exact" })
+              .select("id", { count: "exact" })
               .in("animal_id", animalIds)
               .order("criado_em", { ascending: false }).limit(50),
             50,
@@ -821,7 +817,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
             db, "public.animal_dados",
             "Leituras de sensores vinculadas aos animais consultados; não inferir medições ausentes.",
             () => db.from("animal_dados")
-              .select("id,animal_id,tipo,valor_texto,valor_numero,valor_data,unidade,sensor_id,leitura_em,qualidade_dado,criado_em", { count: "exact" })
+              .select("id", { count: "exact" })
               .in("animal_id", animalIds)
               .order("leitura_em", { ascending: false }).limit(40),
             40,
@@ -852,7 +848,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
             db, "public.engorda_animais",
             "Associações temporais entre animais e lotes; vínculos são apresentados apenas quando registrados.",
             () => db.from("engorda_animais")
-              .select("id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at", { count: "exact" })
+              .select("id", { count: "exact" })
               .in("engorda_id", engordaIds)
               .order("created_at", { ascending: false }).limit(50),
             50,
@@ -879,35 +875,41 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
   const partialAnimalScope = !rebanho.queryComplete;
   const partialEngordaScope = !engorda.queryComplete;
 
+  const aggregateOnly = (dataset: AuditDataset): AuditDataset => ({
+    ...dataset,
+    records: [],
+    note: `${dataset.note} A Diretoria recebe somente contagens, estado e evidências de integridade; registros individuais de produtores não são disponibilizados.`,
+  });
+
   const details: NuraExecutiveAuditDetails = {
-    financeiroLancamentosTitulares: financeiroLancamentosTitulares.dataset,
+    financeiroLancamentosTitulares: aggregateOnly(financeiroLancamentosTitulares.dataset),
     financeiroLancamentosAdmin: financeiroLancamentosAdmin.dataset,
-    movimentacoesTitulares: movimentacoesTitulares.dataset,
+    movimentacoesTitulares: aggregateOnly(movimentacoesTitulares.dataset),
     movimentacoesAdmin: movimentacoesAdmin.dataset,
-    assinaturas: assinaturas.dataset,
-    concessoesGratuitas: concessoesGratuitas.dataset,
-    trials: trials.dataset,
-    pagamentosGateway: pagamentosGateway.dataset,
-    rebanho: rebanho.dataset,
+    assinaturas: aggregateOnly(assinaturas.dataset),
+    concessoesGratuitas: aggregateOnly(concessoesGratuitas.dataset),
+    trials: aggregateOnly(trials.dataset),
+    pagamentosGateway: aggregateOnly(pagamentosGateway.dataset),
+    rebanho: aggregateOnly(rebanho.dataset),
     movimentacoesRebanho: partialAnimalScope
-      ? markAuditDatasetPartial(movimentacoesRebanho.dataset, "A amostra depende da lista de animais consultada, que não está completa.")
-      : movimentacoesRebanho.dataset,
+      ? markAuditDatasetPartial(aggregateOnly(movimentacoesRebanho.dataset), "A amostra depende da lista de animais consultada, que não está completa.")
+      : aggregateOnly(movimentacoesRebanho.dataset),
     dadosSensores: partialAnimalScope
-      ? markAuditDatasetPartial(dadosSensores.dataset, "A amostra depende da lista de animais consultada, que não está completa.")
-      : dadosSensores.dataset,
-    engorda: engorda.dataset,
+      ? markAuditDatasetPartial(aggregateOnly(dadosSensores.dataset), "A amostra depende da lista de animais consultada, que não está completa.")
+      : aggregateOnly(dadosSensores.dataset),
+    engorda: aggregateOnly(engorda.dataset),
     associacoesEngorda: partialEngordaScope
-      ? markAuditDatasetPartial(associacoesEngorda.dataset, "A amostra depende da lista de lotes consultada, que não está completa.")
-      : associacoesEngorda.dataset,
-    pastagens: pastagens.dataset,
-    piquetes: piquetes.dataset,
-    itensNutricao: itensNutricao.dataset,
-    aplicacoesNutricao: aplicacoesNutricao.dataset,
-    colaboradoresRTV: colaboradoresRTV.dataset,
-    carteiraRTV: carteiraRTV.dataset,
-    atribuicoesRTV: atribuicoesRTV.dataset,
-    comissoesRTV: comissoesRTV.dataset,
-    leadsCheckout: leadsCheckout.dataset,
+      ? markAuditDatasetPartial(aggregateOnly(associacoesEngorda.dataset), "A amostra depende da lista de lotes consultada, que não está completa.")
+      : aggregateOnly(associacoesEngorda.dataset),
+    pastagens: aggregateOnly(pastagens.dataset),
+    piquetes: aggregateOnly(piquetes.dataset),
+    itensNutricao: aggregateOnly(itensNutricao.dataset),
+    aplicacoesNutricao: aggregateOnly(aplicacoesNutricao.dataset),
+    colaboradoresRTV: aggregateOnly(colaboradoresRTV.dataset),
+    carteiraRTV: aggregateOnly(carteiraRTV.dataset),
+    atribuicoesRTV: aggregateOnly(atribuicoesRTV.dataset),
+    comissoesRTV: aggregateOnly(comissoesRTV.dataset),
+    leadsCheckout: aggregateOnly(leadsCheckout.dataset),
   };
 
   return compactExecutiveAuditDetails(details);
@@ -1305,59 +1307,51 @@ async function readTenantFinance(
   excludedAdminUserId: string
 ): Promise<TenantFinanceMetric> {
   try {
+    // A Diretoria consulta somente quantidades; valores financeiros de produtores não são necessários.
     const { data, error, count } = await db
       .from("vw_financeiro_resumo")
-      .select("user_id, total_receitas, total_despesas, lucro, receita_bruta, custo_operacional, lucro_liquido, qtde_receitas, qtde_despesas", { count: "exact" })
+      .select("user_id,qtde_receitas,qtde_despesas", { count: "exact" })
       .neq("user_id", excludedAdminUserId)
-      .limit(500);
+      .limit(5000);
 
     if (error) {
       console.error("[NURA_DIRETORIA][FINANCEIRO_TITULARES]", error.code ?? "query_failed");
       return {
-        source: "public.vw_financeiro_resumo", status: "unavailable", holders: null,
-        totalReceitas: null, totalDespesas: null, resultado: null,
-        quantidadeReceitas: null, quantidadeDespesas: null, totalMovimentacoes: null, volumeMovimentado: null, complete: false,
-        issue: "tenant_finance_query_failed",
-        note: "Visão financeira dos titulares indisponível.",
+        source: "public.vw_financeiro_resumo", status: "unavailable",
+        holders: null, quantidadeReceitas: null, quantidadeDespesas: null,
+        totalMovimentacoes: null, complete: false,
+        issue: "tenant_activity_count_query_failed",
+        note: "Contagem agregada da atividade financeira dos produtores indisponível.",
       };
     }
 
     const rows = (data ?? []) as Array<Record<string, unknown>>;
     const complete = typeof count === "number" && count === rows.length;
-    const sum = (key: string): number | null => {
-      const values = rows.map((row) => toFiniteNumber(row[key]));
-      if (values.some((value) => value === null)) return null;
-      return values.reduce<number>((total, value) => total + (value ?? 0), 0);
-    };
-    const holders = new Set(rows.map((row) => row.user_id).filter(Boolean)).size;
+    const sumCount = (key: string): number => rows.reduce((total, row) => total + (toFiniteNumber(row[key]) ?? 0), 0);
+    const holders = new Set(rows.map(row => row.user_id).filter(Boolean)).size;
+    const quantidadeReceitas = complete ? sumCount("qtde_receitas") : null;
+    const quantidadeDespesas = complete ? sumCount("qtde_despesas") : null;
 
     return {
       source: "public.vw_financeiro_resumo",
       status: count === 0 && complete ? "empty" : complete ? "available" : "partial",
       holders: complete ? holders : null,
-      totalReceitas: complete ? sum("total_receitas") : null,
-      totalDespesas: complete ? sum("total_despesas") : null,
-      resultado: complete ? sum("lucro") : null,
-      quantidadeReceitas: complete ? sum("qtde_receitas") : null,
-      quantidadeDespesas: complete ? sum("qtde_despesas") : null,
+      quantidadeReceitas,
+      quantidadeDespesas,
       totalMovimentacoes:
-        complete && sum("qtde_receitas") !== null && sum("qtde_despesas") !== null
-          ? (sum("qtde_receitas") ?? 0) + (sum("qtde_despesas") ?? 0)
-          : null,
-      volumeMovimentado:
-        complete && sum("total_receitas") !== null && sum("total_despesas") !== null
-          ? (sum("total_receitas") ?? 0) + (sum("total_despesas") ?? 0)
+        quantidadeReceitas !== null && quantidadeDespesas !== null
+          ? quantidadeReceitas + quantidadeDespesas
           : null,
       complete,
-      note: "Agregação financeira de outros titulares, excluindo a identidade Admin Master. Volume movimentado soma receitas e despesas registradas; resultado é receita menos despesa classificada. Não representa faturamento, caixa ou lucro contábil da PecuariaTech.",
+      note: "Atividade agregada dos produtores, sem valores monetários, descrições ou lançamentos individuais. Exibe somente quantidade de receitas e despesas registradas.",
     };
   } catch {
     return {
-      source: "public.vw_financeiro_resumo", status: "unavailable", holders: null,
-      totalReceitas: null, totalDespesas: null, resultado: null,
-      quantidadeReceitas: null, quantidadeDespesas: null, totalMovimentacoes: null, volumeMovimentado: null, complete: false,
-      issue: "tenant_finance_runtime_error",
-      note: "Falha de execução ao consultar a visão financeira dos titulares.",
+      source: "public.vw_financeiro_resumo", status: "unavailable",
+      holders: null, quantidadeReceitas: null, quantidadeDespesas: null,
+      totalMovimentacoes: null, complete: false,
+      issue: "tenant_activity_count_runtime_error",
+      note: "Falha de execução ao consultar contagens agregadas dos produtores.",
     };
   }
 }
@@ -1467,11 +1461,10 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       },
       financeiroTitulares: {
         source: "public.vw_financeiro_resumo", status: "unavailable", holders: null,
-        totalReceitas: null, totalDespesas: null, resultado: null,
         quantidadeReceitas: null, quantidadeDespesas: null, totalMovimentacoes: null,
-        volumeMovimentado: null, complete: false,
+        complete: false,
         issue: "supabase_server_config_missing",
-        note: "Visão financeira dos titulares indisponível.",
+        note: "Contagem agregada da atividade dos produtores indisponível.",
       },
       financeiroAdmin: {
         source: "public.vw_financeiro_resumo", status: "unavailable",
