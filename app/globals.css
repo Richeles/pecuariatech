@@ -270,6 +270,12 @@ button {
 ========================================================= */
 
 .pt-dashboard {
+  /* Variáveis legadas usadas por componentes .card e formulários. */
+  --background: #c5d4c9;
+  --foreground: #173b27;
+  --card: #d1ddd3;
+  --border: #afc1b3;
+
   --pt-dashboard-canvas: #c5d4c9;
   --pt-dashboard-surface: #d1ddd3;
   --pt-dashboard-surface-raised: #d8e3da;
@@ -294,7 +300,14 @@ button {
   [class~="bg-slate-100"],
   [class~="bg-zinc-50"],
   [class~="bg-neutral-50"],
-  [class~="bg-stone-50"]
+  [class~="bg-stone-50"],
+  [class~="bg-[#fff]"],
+  [class~="bg-[#ffffff]"],
+  [class~="bg-[#f9fafb]"],
+  [class~="bg-[#f8fafc]"],
+  [class~="bg-[#f5f7fa]"],
+  [class~="bg-[#f3f4f6]"],
+  [class~="bg-[#f1f5f9]"]
 ) {
   background-color: var(--pt-dashboard-surface) !important;
 }
