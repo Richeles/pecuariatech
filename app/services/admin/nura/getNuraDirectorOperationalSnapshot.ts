@@ -330,7 +330,7 @@ function compactExecutiveAuditDetails(
       if (dataset.records.length <= 5) continue;
 
       const previousCount = dataset.records.length;
-      const nextCount = Math.max(5, Math.floor(previousCount / 2));
+      const nextCount = Math.max(5, Math.floor(previousCount * 0.75));
       compacted[key] = {
         ...dataset,
         status: dataset.status === "unavailable" ? "unavailable" : "partial",
@@ -340,7 +340,6 @@ function compactExecutiveAuditDetails(
         note: `${dataset.note} Amostra compactada para respeitar o limite do contexto da NURA (${previousCount} para ${nextCount} registros incluídos).`,
       };
       reduced = true;
-      break;
     }
 
     if (!reduced) break;
@@ -383,7 +382,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Lançamentos financeiros dos titulares; valores pertencem às contas dos produtores, não à receita corporativa da PecuariaTech.",
       () => db.from("financeiro_lancamentos")
         .select("id,user_id,data,tipo,valor,categoria,descricao,criado_em", { count: "exact" })
-        .order("data", { ascending: false }).limit(5000),
+        .order("data", { ascending: false }).limit(30),
       30,
       row => ({
         registro_ref: auditRef("lancamento", row.id),
@@ -401,7 +400,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Movimentações financeiras e operacionais registradas por titular; não equivalem a conciliação bancária.",
       () => db.from("movimentacoes")
         .select("id,user_id,descricao,tipo,valor,categoria,data_lancamento,criado_em", { count: "exact" })
-        .order("data_lancamento", { ascending: false }).limit(5000),
+        .order("data_lancamento", { ascending: false }).limit(100),
       100,
       row => ({
         movimentacao_ref: auditRef("movimentacao", row.id),
@@ -419,7 +418,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Registros de assinatura e valor_pago armazenado; não substituem histórico de pagamentos nem conciliação.",
       () => db.from("assinaturas")
         .select("id,user_id,plano,status,valor_pago,data_inicio,data_fim,criado_em,atualizado_em", { count: "exact" })
-        .order("criado_em", { ascending: false }).limit(5000),
+        .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
         assinatura_ref: auditRef("assinatura", row.id),
@@ -438,7 +437,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Eventos do gateway. O marcador validado não comprova sozinho liquidação, conciliação ou receita contábil.",
       () => db.from("financeiro_logs")
         .select("id,user_id,plano,periodo,valor,moeda,origem,evento,criado_em,validado,motivo_invalidacao", { count: "exact" })
-        .order("criado_em", { ascending: false }).limit(5000),
+        .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
         evento_ref: auditRef("gateway", row.id),
@@ -509,7 +508,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Registros de pastagem por titular.",
       () => db.from("pastagens")
         .select("id,user_id,piquete,area_ha,lotacao_ua,forragem,ultimo_manejo,criado_em", { count: "exact" })
-        .order("criado_em", { ascending: false }).limit(5000),
+        .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
         pastagem_ref: auditRef("pastagem", row.id),
@@ -527,7 +526,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Piquetes e relação com a pastagem de origem.",
       () => db.from("piquetes")
         .select("id,user_id,pastagem_id,nome,numero,area_ha,tipo_pasto,capacidade_ua,status,criado_em,atualizado_em", { count: "exact" })
-        .order("criado_em", { ascending: false }).limit(5000),
+        .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
         piquete_ref: auditRef("piquete", row.id),
@@ -548,7 +547,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Catálogo de insumos nutricionais cadastrados; composição e custo são informados, não inferidos.",
       () => db.from("nutricao_itens")
         .select("id,owner_id,nome,tipo,marca,unidade_medida,custo_unitario_rs,pb_percent,ndt_percent,energia_mcal_kg,observacao,ativo,criado_em,atualizado_em", { count: "exact" })
-        .order("criado_em", { ascending: false }).limit(5000),
+        .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
         item_ref: auditRef("insumo", row.id),
@@ -572,7 +571,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Aplicações nutricionais cadastradas; registro não comprova fornecimento físico do insumo.",
       () => db.from("nutricao_aplicacoes")
         .select("id,owner_id,item_id,animal_id,piquete_id,dose_dia,unidade_dose,data_inicio,data_fim,observacao,ativo,criado_em,atualizado_em", { count: "exact" })
-        .order("criado_em", { ascending: false }).limit(5000),
+        .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
         aplicacao_ref: auditRef("aplicacao", row.id),
@@ -595,7 +594,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Cadastro de colaboradores RTV; e-mails foram omitidos do contexto enviado à IA.",
       () => db.from("rtv_colaboradores")
         .select("id,user_id,nome,ativo,criado_em,atualizado_em", { count: "exact" })
-        .order("criado_em", { ascending: false }).limit(5000),
+        .order("criado_em", { ascending: false }).limit(30),
       30,
       row => ({
         colaborador_ref: auditRef("colaborador", row.id),
@@ -611,7 +610,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Vínculos de carteira RTV e titular, com chaves pseudonimizadas.",
       () => db.from("rtv_carteira")
         .select("id,rtv_id,produtor_user_id,status,data_atribuicao,data_encerramento,motivo_encerramento,criado_em", { count: "exact" })
-        .order("data_atribuicao", { ascending: false }).limit(5000),
+        .order("data_atribuicao", { ascending: false }).limit(30),
       30,
       row => ({
         vinculo_ref: auditRef("carteira", row.id),
@@ -629,7 +628,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Comissões e situação de repasse registradas; identificadores de pagamento foram omitidos.",
       () => db.from("rtv_comissoes")
         .select("id,rtv_id,produtor_user_id,assinatura_id,valor_base,percentual,valor_comissao,status,pago_em,ocorrido_em,limite_comissao_em,situacao_repasse,liberado_em,observacao_pagamento,criado_em,atualizado_em", { count: "exact" })
-        .order("ocorrido_em", { ascending: false }).limit(5000),
+        .order("ocorrido_em", { ascending: false }).limit(30),
       30,
       row => ({
         comissao_ref: auditRef("comissao", row.id),
@@ -655,7 +654,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       "Registros de checkout sem e-mail ou outro contato pessoal; não representam todos os leads comerciais.",
       () => db.from("leads_checkout_abandonado")
         .select("id,user_id,plano,periodo,criado_em,recuperado", { count: "exact" })
-        .order("criado_em", { ascending: false }).limit(5000),
+        .order("criado_em", { ascending: false }).limit(30),
       30,
       row => ({
         lead_ref: auditRef("lead", row.id),
@@ -685,7 +684,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
             () => db.from("animal_movimentacoes")
               .select("id,animal_id,tipo,local,data_entrada,data_saida,criado_em,observacao", { count: "exact" })
               .in("animal_id", animalIds)
-              .order("criado_em", { ascending: false }).limit(5000),
+              .order("criado_em", { ascending: false }).limit(50),
             50,
             row => {
               const animal = animalById.get(String(row.animal_id));
@@ -713,7 +712,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
             () => db.from("animal_dados")
               .select("id,animal_id,tipo,valor_texto,valor_numero,valor_data,unidade,sensor_id,leitura_em,qualidade_dado,criado_em", { count: "exact" })
               .in("animal_id", animalIds)
-              .order("leitura_em", { ascending: false }).limit(5000),
+              .order("leitura_em", { ascending: false }).limit(40),
             40,
             row => {
               const animal = animalById.get(String(row.animal_id));
@@ -744,7 +743,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
             () => db.from("engorda_animais")
               .select("id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at", { count: "exact" })
               .in("engorda_id", engordaIds)
-              .order("created_at", { ascending: false }).limit(5000),
+              .order("created_at", { ascending: false }).limit(50),
             50,
             row => {
               const animal = animalById.get(String(row.animal_id));
