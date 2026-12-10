@@ -29,6 +29,16 @@ type Venda = {
   produtor_user_id: string;
   assinatura_id: string;
   atribuido_em: string;
+  assinatura?: {
+    plano_atual: string;
+    status: string;
+    data_inicio: string | null;
+    data_fim: string | null;
+  } | null;
+  plano_vendido: string | null;
+  plano_historico_confirmado: boolean;
+  periodo_vendido: string | null;
+  data_pagamento_confirmado: string | null;
   rtv_colaboradores?: { nome?: string; email?: string } | null;
 };
 
@@ -86,6 +96,29 @@ function formatDate(value: string | null) {
   return new Date(value).toLocaleDateString("pt-BR");
 }
 
+function formatPlanLabel(value: string | null | undefined) {
+  const labels: Record<string, string> = {
+    basico: "Básico",
+    profissional: "Profissional",
+    ultra: "Ultra",
+    empresarial: "Empresarial",
+    premium_dominus: "Dominus 360°",
+    dominus: "Dominus 360°",
+  };
+  return value ? labels[value.toLowerCase()] ?? value : "Não identificado";
+}
+
+function formatSubscriptionStatus(value: string | undefined) {
+  const labels: Record<string, string> = {
+    ativo: "Ativa",
+    inativo: "Inativa",
+    cancelado: "Cancelada",
+    expirada: "Expirada",
+    pendente: "Pendente",
+  };
+  return value ? labels[value.toLowerCase()] ?? value : "Indisponível";
+}
+
 function formatCurrency(value: number | string) {
   const amount = Number(value);
   return new Intl.NumberFormat("pt-BR", {
@@ -101,6 +134,9 @@ async function readError(response: Response) {
     rtv_already_registered: "Este usuário já está cadastrado como RTV.",
     producer_already_assigned_close_current_first: "O produtor já possui RTV. Encerre a atribuição atual antes de transferir.",
     subscription_not_active: "A assinatura informada não está ativa.",
+    subscription_validity_unavailable: "A assinatura não possui período de validade verificável.",
+    payment_confirmation_lookup_failed: "Não foi possível consultar a confirmação de pagamento.",
+    payment_confirmation_required: "Não existe pagamento aprovado e validado para esta assinatura no período vigente.",
     producer_not_in_rtv_active_portfolio: "A assinatura pertence a um produtor fora da carteira ativa deste RTV.",
     subscription_already_attributed: "Esta assinatura já possui atribuição comercial.",
     rtv_schema_not_ready: "A estrutura RTV ainda não foi instalada no Supabase de produção.",
@@ -451,7 +487,24 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         <h2 className="text-lg font-black text-[#173222]">Vendas atribuídas</h2>
         <p className="mt-1 text-sm text-[#557564]">A lista mostra somente os identificadores comerciais. Valores e pagamentos permanecem exclusivamente em assinaturas e Mercado Pago.</p>
         <div className="mt-4 space-y-2">
-          {vendas.map((item) => <div key={item.id} className="flex flex-col justify-between gap-1 rounded-xl border border-[#edf2ee] p-3 text-sm sm:flex-row"><span className="font-semibold text-[#173222]">{item.rtv_colaboradores?.nome ?? item.rtv_id}</span><span className="text-[#557564]">Assinatura {item.assinatura_id} · {formatDate(item.atribuido_em)}</span></div>)}
+          {vendas.map((item) => (
+            <article key={item.id} className="rounded-xl border border-[#edf2ee] p-4 text-sm">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <p className="font-bold text-[#173222]">{item.rtv_colaboradores?.nome ?? item.rtv_id}</p>
+                  <p className="mt-1 break-all text-xs text-[#718578]">Assinatura {item.assinatura_id}</p>
+                </div>
+                <p className="text-xs text-[#718578]">Atribuída em {formatDate(item.atribuido_em)}</p>
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                <p><span className="font-semibold text-[#557564]">Plano:</span> {formatPlanLabel(item.plano_vendido)}{item.plano_historico_confirmado ? "" : " (plano atual; venda histórica indisponível)"}</p>
+                <p><span className="font-semibold text-[#557564]">Assinatura:</span> {formatSubscriptionStatus(item.assinatura?.status)}</p>
+                <p><span className="font-semibold text-[#557564]">Validade:</span> {formatDate(item.assinatura?.data_inicio ?? null)} — {formatDate(item.assinatura?.data_fim ?? null)}</p>
+                {item.periodo_vendido && <p><span className="font-semibold text-[#557564]">Período vendido:</span> {item.periodo_vendido}</p>}
+                {item.data_pagamento_confirmado && <p><span className="font-semibold text-[#557564]">Pagamento confirmado:</span> {formatDate(item.data_pagamento_confirmado)}</p>}
+              </div>
+            </article>
+          ))}
           {!vendas.length && <p className="py-4 text-center text-sm text-[#557564]">Nenhuma venda atribuída.</p>}
         </div>
       </section>

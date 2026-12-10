@@ -15,7 +15,23 @@ type Activity = {
   status: "aberta" | "concluida" | "cancelada";
   criado_em: string;
 };
-type Sale = { id: string; produtor_user_id: string; produtor_email: string; assinatura_id: string; atribuido_em: string };
+type Sale = {
+  id: string;
+  produtor_user_id: string;
+  produtor_email: string;
+  assinatura_id: string;
+  atribuido_em: string;
+  plano_vendido: string | null;
+  plano_historico_confirmado: boolean;
+  periodo_vendido: string | null;
+  data_pagamento_confirmado: string | null;
+  assinatura: {
+    plano_atual: string;
+    status: string;
+    data_inicio: string | null;
+    data_fim: string | null;
+  } | null;
+};
 type DashboardData = {
   rtv: { id: string; nome: string; email: string };
   resumo: { produtores_ativos: number; atividades: number; vendas_atribuidas: number };
@@ -23,6 +39,29 @@ type DashboardData = {
   atividades: Activity[];
   vendas: Sale[];
 };
+
+function planLabel(value: string | null) {
+  const labels: Record<string, string> = {
+    basico: "Básico",
+    profissional: "Profissional",
+    ultra: "Ultra",
+    empresarial: "Empresarial",
+    premium_dominus: "Dominus 360°",
+    dominus: "Dominus 360°",
+  };
+  return value ? labels[value.toLowerCase()] ?? value : "Não identificado";
+}
+
+function subscriptionStatus(value: string | undefined) {
+  const labels: Record<string, string> = {
+    ativo: "Ativa",
+    inativo: "Inativa",
+    cancelado: "Cancelada",
+    expirada: "Expirada",
+    pendente: "Pendente",
+  };
+  return value ? labels[value.toLowerCase()] ?? value : "Indisponível";
+}
 
 const inputClass = "min-h-11 w-full rounded-xl border border-[#cbd9ce] bg-white px-3 py-2 text-sm text-[#173222] outline-none focus:border-[#398052] focus:ring-2 focus:ring-[#398052]/15";
 const buttonClass = "min-h-11 rounded-xl bg-[#173222] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#28553b] disabled:cursor-not-allowed disabled:opacity-50";
@@ -179,7 +218,22 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
           <h2 className="text-lg font-black text-[#173222]">Assinaturas atribuídas</h2>
           <p className="mt-1 text-sm text-[#557564]">As informações financeiras permanecem na assinatura oficial; este painel apresenta somente o vínculo comercial.</p>
           <div className="mt-4 space-y-2">
-            {data.vendas.map((item) => <div key={item.id} className="rounded-xl border border-[#edf2ee] p-3 text-sm"><p className="font-semibold text-[#173222]">{item.produtor_email || item.produtor_user_id}</p><p className="mt-1 break-all text-xs text-[#557564]">Assinatura {item.assinatura_id} · {date(item.atribuido_em)}</p></div>)}
+            {data.vendas.map((item) => (
+              <article key={item.id} className="rounded-xl border border-[#edf2ee] p-4 text-sm">
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+                  <p className="font-bold text-[#173222]">{item.produtor_email || item.produtor_user_id}</p>
+                  <p className="text-xs text-[#718578]">Venda atribuída em {date(item.atribuido_em)}</p>
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <p><span className="font-semibold text-[#557564]">Plano vendido:</span> {planLabel(item.plano_vendido)}{item.plano_historico_confirmado ? "" : " (plano atual; venda histórica indisponível)"}</p>
+                  <p><span className="font-semibold text-[#557564]">Situação:</span> {subscriptionStatus(item.assinatura?.status)}</p>
+                  <p><span className="font-semibold text-[#557564]">Validade:</span> {date(item.assinatura?.data_inicio ?? null)} — {date(item.assinatura?.data_fim ?? null)}</p>
+                  {item.periodo_vendido && <p><span className="font-semibold text-[#557564]">Período:</span> {item.periodo_vendido}</p>}
+                  {item.data_pagamento_confirmado && <p><span className="font-semibold text-[#557564]">Pagamento confirmado:</span> {date(item.data_pagamento_confirmado)}</p>}
+                </div>
+                <p className="mt-3 break-all text-[11px] text-[#718578]">Assinatura {item.assinatura_id}</p>
+              </article>
+            ))}
             {!data.vendas.length && <p className="py-4 text-center text-sm text-[#557564]">Nenhuma assinatura atribuída ainda.</p>}
           </div>
         </section>
