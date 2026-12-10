@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,14 @@ function clamp(n: number, a = 0, b = 100) {
 
 export async function GET(req: Request) {
   try {
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return json(false, operationalAccess.status, {
+        error: operationalAccess.reason,
+      });
+    }
+
     const token = getBearerToken(req);
     if (!token) {
       return json(false, 401, { error: "Unauthorized: missing bearer token" });
@@ -50,6 +59,16 @@ export async function GET(req: Request) {
       global: { headers: { Authorization: `Bearer ${token}` } },
       auth: { persistSession: false },
     });
+
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+
+    if (userError || !userData?.user) {
+      return json(false, 401, { error: "Unauthorized: invalid token" });
+    }
+
+    if (operationalAccess.userId !== userData.user.id) {
+      return json(false, 403, { error: "Sessão e token não correspondem." });
+    }
 
     // ✅ Equação Y: origem canônica = 2 views
     const [baseRes, projRes] = await Promise.all([

@@ -1,8 +1,21 @@
 import { NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { cookies } from "next/headers";
 
 export async function GET() {
   try {
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
     // Plano vem do status canônico (já existe no seu SaaS)
     const cookieStore = await cookies();
     const plano = cookieStore.get("plano")?.value || "BASICO";

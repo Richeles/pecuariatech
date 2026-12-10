@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { createSupabaseServer } from "../../lib/supabase-server";
 import { requireBenefitSSR } from "../../lib/getStatusPlanoSSR";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
 export type NutricaoContext = {
   userId: string;
@@ -36,6 +37,28 @@ export async function getNutricaoContext(
         response: nutricaoJson(
           { ok: false, error: "Usuário não autenticado." },
           401
+        ),
+      };
+    }
+
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return {
+        ok: false,
+        response: nutricaoJson(
+          { ok: false, error: operationalAccess.reason },
+          operationalAccess.status
+        ),
+      };
+    }
+
+    if (operationalAccess.userId !== user.id) {
+      return {
+        ok: false,
+        response: nutricaoJson(
+          { ok: false, error: "Sessão operacional divergente." },
+          403
         ),
       };
     }
