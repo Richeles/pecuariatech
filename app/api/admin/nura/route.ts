@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
 import { getNuraDirectorLiveMonitor } from "@/app/services/admin/nura/getNuraDirectorLiveMonitor";
+import { getNuraDirectorFinancialReport } from "@/app/services/admin/nura/getNuraDirectorFinancialReport";
 import * as Sentry from "@sentry/nextjs";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
@@ -17,7 +18,29 @@ const DIRECTOR_TIMEOUT_MS = 60000;
 
 export async function GET(req: NextRequest) {
   try {
-    if (req.nextUrl.searchParams.get("mode") === "live") {
+    const mode = req.nextUrl.searchParams.get("mode");
+
+    if (mode === "finance") {
+      const financeReport = await getNuraDirectorFinancialReport({
+        page: Number(req.nextUrl.searchParams.get("page") ?? 1),
+        pageSize: Number(req.nextUrl.searchParams.get("pageSize") ?? 50),
+        scope: (req.nextUrl.searchParams.get("scope") ?? "all") as "all" | "admin_master" | "other_tenants" | "legacy",
+      });
+
+      if (financeReport.authorized === false) {
+        return NextResponse.json(
+          { ok: false, error: financeReport.reason },
+          { status: financeReport.status, headers }
+        );
+      }
+
+      return NextResponse.json(
+        { ok: true, director: "NURA_DIRETORIA_EXECUTIVA", mode: "financial_read_only", ...financeReport },
+        { status: 200, headers }
+      );
+    }
+
+    if (mode === "live") {
       const liveReport = await getNuraDirectorLiveMonitor();
 
       if (liveReport.authorized === false) {
@@ -182,6 +205,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const perguntaFinanceira =
+      /\b(financeir[oa]|movimenta(?:ç|c)(?:ão|ões|ao|oes)|movimentos?|receitas?|despesas?|entradas?|sa[ií]das?|caixa|saldo|faturamento|DRE|pagamentos?|custos?|cont[aá]bil)\b/i.test(pergunta);
+
+    let financialReport = null;
+    if (perguntaFinanceira) {
+      const result = await getNuraDirectorFinancialReport({
+        page: 1,
+        pageSize: 100,
+        scope: "all",
+        includeAllForNura: true,
+      });
+      if (result.authorized === false) {
+        return NextResponse.json(
+          { ok: false, error: result.reason },
+          { status: result.status, headers }
+        );
+      }
+      financialReport = result;
+    }
+
     // Encaminhamento exclusivo para a Diretoria Executiva.
     endpoint.pathname = "/nura/diretoria";
 
@@ -202,7 +245,11 @@ export async function POST(req: NextRequest) {
           Accept: "application/json",
           "X-Nura-Internal-Token": internalToken,
         },
-        body: JSON.stringify({ texto: pergunta, snapshot: operationalSnapshot }),
+        body: JSON.stringify({
+          texto: pergunta,
+          snapshot: operationalSnapshot,
+          financial_report: financialReport,
+        }),
         signal: controller.signal,
         cache: "no-store",
       });
@@ -214,16 +261,19 @@ export async function POST(req: NextRequest) {
     }
 
     if (!response.ok) {
-      console.error(
-        "[NURA_DIRETORIA][PYTHON] HTTP",
-        response.status
-      );
+      const runtimeError =
+        response.status === 404
+          ? "nura_executive_route_missing"
+          : response.status === 401 || response.status === 403
+            ? "nura_internal_token_mismatch"
+            : response.status === 422
+              ? "nura_executive_contract_mismatch"
+              : "nura_executive_runtime_error";
+
+      console.error("[NURA_DIRETORIA][PYTHON]", response.status, runtimeError);
 
       return NextResponse.json(
-        {
-          ok: false,
-          error: "nura_executive_runtime_unavailable",
-        },
+        { ok: false, error: runtimeError },
         { status: 502, headers }
       );
     }
