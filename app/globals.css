@@ -261,3 +261,90 @@ button {
     padding-right: 0.75rem;
   }
 }
+
+/* =========================================================
+   PECUARIATECH 360 — DASHBOARD EUCALIPTO / VERDE FAZENDA
+   Escopo exclusivo dos dashboards; páginas públicas preservam
+   sua identidade própria. Superfícies claras ganham contraste
+   sem interferir nos painéis verde-fazenda.
+========================================================= */
+
+.pt-dashboard {
+  --pt-dashboard-canvas: #c5d4c9;
+  --pt-dashboard-surface: #d1ddd3;
+  --pt-dashboard-surface-raised: #d8e3da;
+  --pt-dashboard-surface-soft: #cbd9cf;
+  --pt-dashboard-border: #afc1b3;
+  --pt-dashboard-ink: #173b27;
+  --pt-dashboard-muted: #526b59;
+}
+
+/* Cartões brancos e cinzas neutros passam ao eucalipto médio.
+   Transparências muito baixas sobre superfícies verde-escuras
+   são preservadas intencionalmente. */
+.pt-dashboard :is(
+  [class~="bg-white"],
+  [class*="bg-white/70"],
+  [class*="bg-white/80"],
+  [class*="bg-white/90"],
+  [class*="bg-white/95"],
+  [class~="bg-gray-50"],
+  [class~="bg-gray-100"],
+  [class~="bg-slate-50"],
+  [class~="bg-slate-100"],
+  [class~="bg-zinc-50"],
+  [class~="bg-neutral-50"],
+  [class~="bg-stone-50"]
+) {
+  background-color: var(--pt-dashboard-surface) !important;
+}
+
+/* Paleta clara histórica da interface executiva e das superfícies
+   de módulos. Tons de alerta âmbar/vermelho/azul não são atingidos. */
+.pt-dashboard :is(
+  [class*="bg-[#f7faf2"],
+  [class*="bg-[#f8fbf5"],
+  [class*="bg-[#f8fbf6"],
+  [class*="bg-[#f1f7ee"],
+  [class*="bg-[#edf3e9"],
+  [class*="bg-[#edf4ed"],
+  [class*="bg-[#e9f2e2"],
+  [class*="bg-[#e8f1e6"],
+  [class*="bg-[#e4eee5"],
+  [class*="bg-[#e3ede4"]
+) {
+  background-color: var(--pt-dashboard-surface) !important;
+}
+
+/* Tom eucalipto já aprovado na Diretoria: ligeiramente mais
+   fechado e azulado/verde para reduzir o branco excessivo. */
+.pt-dashboard [class*="bg-[#cfddcf"] {
+  background-color: var(--pt-dashboard-canvas) !important;
+}
+
+.pt-dashboard :is(
+  [class*="bg-[#dce7dc"],
+  [class*="bg-[#e3ece2"],
+  [class*="bg-[#e6eee5"]
+) {
+  background-color: var(--pt-dashboard-surface) !important;
+}
+
+.pt-dashboard :is(
+  [class*="bg-[#d2e0d3"],
+  [class*="bg-[#d4e1d5"],
+  [class*="bg-[#d5e2d5"]
+) {
+  background-color: var(--pt-dashboard-surface-raised) !important;
+}
+
+/* Campos de formulário mantêm o fundo escolhido pelo componente;
+   a regra apenas melhora o foco e o contorno de acessibilidade. */
+.pt-dashboard :is(input, select, textarea):focus-visible {
+  outline-color: #2f7950;
+  outline-offset: 2px;
+}
+
+.pt-dashboard :is(table) {
+  border-color: var(--pt-dashboard-border);
+}
