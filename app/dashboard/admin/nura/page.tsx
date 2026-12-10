@@ -17,7 +17,7 @@ export default async function NuraDirectorPage() {
       report.status === 401 || report.status === 403;
 
     return (
-      <main className="min-h-screen bg-[#e9f2e2] px-4 py-8 sm:px-6">
+      <main className="min-h-screen bg-[#e3ece4] px-4 py-8 sm:px-6">
         <div className="mx-auto max-w-4xl">
         <section className="rounded-3xl border border-red-200 bg-red-50 p-8">
           <h1 className="text-2xl font-black text-red-700">
@@ -116,7 +116,7 @@ export default async function NuraDirectorPage() {
   }[assinatura.status];
 
   return (
-    <main className="min-h-screen bg-[#edf3e9] px-3 py-4 sm:px-5 lg:px-8">
+    <main className="min-h-screen bg-[#e3ece4] px-3 py-4 sm:px-5 lg:px-8">
       <div className="mx-auto grid max-w-[1720px] grid-cols-1 items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="hidden xl:sticky xl:top-5 xl:block">
           <div className="overflow-hidden rounded-[28px] border border-[#284b39] bg-[#102c20] p-5 text-white shadow-2xl">
@@ -158,7 +158,7 @@ export default async function NuraDirectorPage() {
         </aside>
 
         <div className="min-w-0 space-y-6">
-          <nav aria-label="Atalhos executivos" className="flex gap-2 overflow-x-auto rounded-2xl border border-[#d6e3d5] bg-white/80 p-2 shadow-sm xl:hidden">
+          <nav aria-label="Atalhos executivos" className="flex gap-2 overflow-x-auto rounded-2xl border border-[#d6e3d5] bg-[#e9f1e9] p-2 shadow-sm xl:hidden">
             <a href="#overview" className="shrink-0 rounded-xl bg-[#153b2a] px-3 py-2 text-xs font-bold text-white">Visão geral</a>
             <a href="#cadastros" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#315b45] hover:bg-[#e8f1e6]">Cadastros</a>
             <a href="#live-monitor" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#315b45] hover:bg-[#e8f1e6]">Observabilidade</a>
@@ -167,7 +167,7 @@ export default async function NuraDirectorPage() {
             <a href="#nura-chat" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#315b45] hover:bg-[#e8f1e6]">NURA</a>
           </nav>
 
-      <section id="overview" className="scroll-mt-6 overflow-hidden rounded-[28px] border border-[#d3e1d3] bg-[#f8fbf5] shadow-[0_18px_55px_-35px_rgba(16,44,32,0.45)]">
+      <section id="overview" className="scroll-mt-6 overflow-hidden rounded-[28px] border border-[#d3e1d3] bg-[#eff5ef] shadow-[0_18px_55px_-35px_rgba(16,44,32,0.45)]">
 
         <div className="relative overflow-hidden bg-[radial-gradient(circle_at_85%_15%,rgba(73,145,101,0.45),transparent_34%),linear-gradient(120deg,#102b20_0%,#18452f_55%,#24583d_100%)] px-6 py-8 text-white sm:px-9 sm:py-10">
 
@@ -185,11 +185,11 @@ export default async function NuraDirectorPage() {
           </p>
 
           <div className="mt-7 flex flex-wrap gap-3 text-xs font-bold">
-            <span className="rounded-full border border-white/20 bg-[#f7faf2]/10 px-4 py-2">
+            <span className="rounded-full border border-white/20 bg-[#edf4ed]/10 px-4 py-2">
               ADMIN MASTER
             </span>
 
-            <span className="rounded-full border border-white/20 bg-[#f7faf2]/10 px-4 py-2">
+            <span className="rounded-full border border-white/20 bg-[#edf4ed]/10 px-4 py-2">
               SOMENTE LEITURA
             </span>
           </div>
@@ -197,36 +197,36 @@ export default async function NuraDirectorPage() {
         </div>
       </section>
 
-      <section id="cadastros" className="scroll-mt-6 overflow-hidden rounded-[28px] border border-[#d5e2d3] bg-white/90 p-5 shadow-sm sm:p-6">
+      <section id="cadastros" className="scroll-mt-6 overflow-hidden rounded-[28px] border border-[#d5e2d3] bg-[#edf4ed] p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#68836f]">Base própria · Admin Master</p>
             <h2 className="mt-1 text-xl font-black tracking-tight text-[#163a29]">Cadastros pecuários e tecnológicos</h2>
             <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#637968]">A base própria começa vazia e permanece pronta para receber seus registros. Ao cadastrar, a aplicação utiliza sua sessão Admin Master como titular; os dados dos pecuaristas continuam separados.</p>
           </div>
-          <span className="rounded-full border border-[#d5e4d5] bg-[#f1f7ee] px-3 py-1.5 text-[10px] font-bold text-[#315b45]">Estrutura preservada · pronta para uso</span>
+          <span className="rounded-full border border-[#d5e4d5] bg-[#e6efe7] px-3 py-1.5 text-[10px] font-bold text-[#315b45]">Estrutura preservada · pronta para uso</span>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
-          <Link href="/dashboard/rebanho/novo" className="group rounded-2xl border border-[#dce7da] bg-[#f8fbf6] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e4f1e5] text-lg">🐄</span>
+          <Link href="/dashboard/rebanho/novo" className="group rounded-2xl border border-[#dce7da] bg-[#eef4ee] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dce9de] text-lg">🐄</span>
             <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar animal</span>
             <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Identificação, raça, peso e rastreabilidade.</span>
             <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
           </Link>
-          <Link href="/dashboard/engorda/novo" className="group rounded-2xl border border-[#dce7da] bg-[#f8fbf6] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e4f1e5] text-lg">⚖️</span>
+          <Link href="/dashboard/engorda/novo" className="group rounded-2xl border border-[#dce7da] bg-[#eef4ee] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dce9de] text-lg">⚖️</span>
             <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar lote de engorda</span>
             <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Pesos, ciclo, alimentação e desempenho.</span>
             <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
           </Link>
-          <Link href="/dashboard/pastagem/novo" className="group rounded-2xl border border-[#dce7da] bg-[#f8fbf6] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e4f1e5] text-lg">🌱</span>
+          <Link href="/dashboard/pastagem/novo" className="group rounded-2xl border border-[#dce7da] bg-[#eef4ee] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dce9de] text-lg">🌱</span>
             <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar pastagem</span>
             <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Área, forragem, manejo e capacidade de suporte.</span>
             <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
           </Link>
-          <Link href="/dashboard/pastagem/piquetes/novo" className="group rounded-2xl border border-[#dce7da] bg-[#f8fbf6] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e4f1e5] text-lg">📍</span>
+          <Link href="/dashboard/pastagem/piquetes/novo" className="group rounded-2xl border border-[#dce7da] bg-[#eef4ee] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dce9de] text-lg">📍</span>
             <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar piquete</span>
             <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Divisão de área, capacidade e situação.</span>
             <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
@@ -249,7 +249,7 @@ export default async function NuraDirectorPage() {
 
         <div className="grid gap-5 md:grid-cols-3">
 
-          <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-7 shadow-sm">
+          <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-7 shadow-sm">
             <p className="text-sm text-[#557564]">
               Registros na fonte
             </p>
@@ -259,7 +259,7 @@ export default async function NuraDirectorPage() {
             </p>
           </article>
 
-          <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-7 shadow-sm">
+          <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-7 shadow-sm">
             <p className="text-sm text-[#557564]">
               Assinaturas ativas
             </p>
@@ -269,7 +269,7 @@ export default async function NuraDirectorPage() {
             </p>
           </article>
 
-          <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-7 shadow-sm">
+          <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-7 shadow-sm">
             <p className="text-sm text-[#557564]">
               Planos identificados
             </p>
@@ -283,14 +283,14 @@ export default async function NuraDirectorPage() {
 
         </div>
 
-        <div className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-7 shadow-sm">
+        <div className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-7 shadow-sm">
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-black text-[#173222]">
               Estado da fonte
             </h3>
 
-            <span className="rounded-full bg-[#e8f1e2] px-4 py-2 text-xs font-bold text-[#28553b]">
+            <span className="rounded-full bg-[#dfeadf] px-4 py-2 text-xs font-bold text-[#28553b]">
               {sourceStatus}
             </span>
           </div>
@@ -340,7 +340,7 @@ export default async function NuraDirectorPage() {
               {planEntries.map(([plan, total]) => (
                 <div
                   key={plan}
-                  className="flex items-center justify-between rounded-xl bg-[#e8f1e2] px-4 py-3 text-sm"
+                  className="flex items-center justify-between rounded-xl bg-[#dfeadf] px-4 py-3 text-sm"
                 >
                   <span className="font-semibold text-[#173222]">
                     {plan}
@@ -370,33 +370,33 @@ export default async function NuraDirectorPage() {
           </div>
           <a
             href="/dashboard/admin/nura"
-            className="rounded-xl border border-[#dbe7de] px-4 py-2 text-xs font-bold text-[#28553b] hover:bg-[#e8f1e2]"
+            className="rounded-xl border border-[#dbe7de] px-4 py-2 text-xs font-bold text-[#28553b] hover:bg-[#dfeadf]"
           >
             Atualizar leitura
           </a>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
-          <article className="rounded-2xl border border-[#dbe7de] bg-[#f7faf2] p-5">
+          <article className="rounded-2xl border border-[#dbe7de] bg-[#edf4ed] p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Perfis registrados</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.perfis.records)}</p>
             <p className="mt-1 text-xs text-[#668071]">{statusText(report.perfis.status)} · {report.perfis.source}</p>
           </article>
-          <article className="rounded-2xl border border-[#dbe7de] bg-[#f7faf2] p-5">
+          <article className="rounded-2xl border border-[#dbe7de] bg-[#edf4ed] p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Eventos do gateway</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.pagamentosGateway.totalEvents)}</p>
             <p className="mt-1 text-xs text-[#668071]">
               Validados: {countText(report.pagamentosGateway.validatedEvents)}
             </p>
           </article>
-          <article className="rounded-2xl border border-[#dbe7de] bg-[#f7faf2] p-5">
+          <article className="rounded-2xl border border-[#dbe7de] bg-[#edf4ed] p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Fontes de módulos disponíveis</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">
               {moduleEntries.filter(([, metric]) => metric.status === "available" || metric.status === "empty").length}/{moduleEntries.length}
             </p>
             <p className="mt-1 text-xs text-[#668071]">Fontes consultadas sem erro de leitura</p>
           </article>
-          <article className="rounded-2xl border border-[#dbe7de] bg-[#f7faf2] p-5">
+          <article className="rounded-2xl border border-[#dbe7de] bg-[#edf4ed] p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Contas produtoras com rebanho</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.produtores.accountsWithHerd)}</p>
             <p className="mt-1 text-xs text-[#668071]">{countText(report.produtores.animals)} animais · {statusText(report.produtores.status)}</p>
@@ -404,7 +404,7 @@ export default async function NuraDirectorPage() {
               <p className="mt-1 text-xs font-semibold text-amber-700">{report.produtores.unresolvedOwners} titular(es) sem perfil reconciliado</p>
             ) : null}
           </article>
-          <article className="rounded-2xl border border-[#dbe7de] bg-[#f7faf2] p-5">
+          <article className="rounded-2xl border border-[#dbe7de] bg-[#edf4ed] p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Checkouts abandonados</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.leadsCheckout.total)}</p>
             <p className="mt-1 text-xs text-[#668071]">
@@ -412,7 +412,7 @@ export default async function NuraDirectorPage() {
             </p>
             <p className="mt-1 text-xs text-[#668071]">{statusText(report.leadsCheckout.status)} · não equivale a todos os leads de marketing</p>
           </article>
-          <article className="rounded-2xl border border-[#dbe7de] bg-[#f7faf2] p-5">
+          <article className="rounded-2xl border border-[#dbe7de] bg-[#edf4ed] p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Financeiro dos titulares</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.financeiroTitulares.holders)}</p>
             <p className="mt-1 text-xs text-[#668071]">Propriedades/titulares · não é receita da PecuariaTech</p>
@@ -420,7 +420,7 @@ export default async function NuraDirectorPage() {
         </div>
 
         <div className="grid gap-5 lg:grid-cols-2">
-          <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
+          <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-6 shadow-sm">
             <h3 className="font-black text-[#173222]">Estado das fontes da plataforma</h3>
             <p className="mt-1 text-xs text-[#668071]">Indicadores consolidados por titular. Não representam a base própria do Admin Master.</p>
             <div className="mt-4 space-y-3">
@@ -440,7 +440,7 @@ export default async function NuraDirectorPage() {
           </article>
 
           <div className="space-y-5">
-            <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
+            <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-6 shadow-sm">
               <h3 className="font-black text-[#173222]">Preços configurados nos planos</h3>
               <p className="mt-1 text-xs text-[#668071]">{report.precosConfigurados.source} · preço de tabela, não recebimento</p>
               {report.precosConfigurados.records === null ? (
@@ -459,7 +459,7 @@ export default async function NuraDirectorPage() {
               )}
             </article>
 
-            <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
+            <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-6 shadow-sm">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-black text-[#173222]">Financeiro da conta Admin Master</h3>
                 <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
@@ -503,7 +503,7 @@ export default async function NuraDirectorPage() {
               <p className="mt-3 text-xs leading-relaxed text-[#668071]">{report.financeiroAdmin.note}</p>
             </article>
 
-            <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
+            <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-6 shadow-sm">
               <h3 className="font-black text-[#173222]">Finanças declaradas dos produtores</h3>
               <p className="mt-1 text-xs text-[#668071]">{report.financeiroTitulares.source}</p>
               <div className="mt-4 grid grid-cols-2 gap-3">
@@ -535,7 +535,7 @@ export default async function NuraDirectorPage() {
               <p className="mt-3 text-xs leading-relaxed text-[#668071]">{report.financeiroTitulares.note} Receita e despesas são registros agregados dos titulares; não representam receita da PecuariaTech. O resultado não equivale a lucro líquido contábil.</p>
             </article>
 
-            <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
+            <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-6 shadow-sm">
               <h3 className="font-black text-[#173222]">RTV</h3>
               <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
                 <p>Colaboradores ativos: <strong>{countText(report.rtv.colaboradoresAtivos.records)}</strong></p>
@@ -547,14 +547,14 @@ export default async function NuraDirectorPage() {
           </div>
         </div>
 
-        <article id="sources-audit" className="scroll-mt-6 rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
+        <article id="sources-audit" className="scroll-mt-6 rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-6 shadow-sm">
           <h3 className="font-black text-[#173222]">Auditoria detalhada das fontes</h3>
           <p className="mt-2 text-sm text-[#668071]">
             Cada origem conserva o próprio estado: disponível, sem registros, parcial ou indisponível. A amostra não substitui o total informado pela fonte.
           </p>
           <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {auditEntries.map(([key, dataset]) => (
-              <details key={key} className="rounded-2xl border border-[#dbe7de] bg-[#f0f6e9] p-4">
+              <details key={key} className="rounded-2xl border border-[#dbe7de] bg-[#e4eee5] p-4">
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-bold text-[#173222]">{auditLabels[key] ?? key}</span>
                   <span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${dataset.status === "available" ? "bg-emerald-100 text-emerald-800" : dataset.status === "empty" ? "bg-slate-100 text-slate-700" : dataset.status === "partial" ? "bg-amber-100 text-amber-800" : "bg-rose-100 text-rose-800"}`}>
@@ -571,7 +571,7 @@ export default async function NuraDirectorPage() {
                 {dataset.records.length > 0 ? (
                   <div className="mt-3 space-y-2 border-t border-[#e5eee7] pt-3">
                     {dataset.records.slice(0, 4).map((record, index) => (
-                      <div key={`${key}-${index}`} className="rounded-xl bg-[#f7faf2] p-3">
+                      <div key={`${key}-${index}`} className="rounded-xl bg-[#edf4ed] p-3">
                         <p className="mb-2 text-[10px] font-black uppercase tracking-wide text-[#668071]">Registro {index + 1}</p>
                         <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
                           {Object.entries(record).slice(0, 8).map(([field, value]) => (
@@ -591,10 +591,10 @@ export default async function NuraDirectorPage() {
           </div>
         </article>
 
-        <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
+        <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-black text-[#173222]">Versão da aplicação que atendeu esta consulta</h3>
-            <span className="rounded-full bg-[#e8f1e2] px-3 py-1 text-xs font-bold text-[#28553b]">
+            <span className="rounded-full bg-[#dfeadf] px-3 py-1 text-xs font-bold text-[#28553b]">
               {report.aplicacao.environment}
             </span>
           </div>
@@ -617,7 +617,7 @@ export default async function NuraDirectorPage() {
 
       <section id="knowledge-runtime" className="scroll-mt-6 grid gap-5 lg:grid-cols-2">
 
-        <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-7 shadow-sm">
+        <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-7 shadow-sm">
           <h2 className="text-lg font-black text-[#173222]">
             Notion — Conhecimento institucional
           </h2>
@@ -632,7 +632,7 @@ export default async function NuraDirectorPage() {
           </p>
         </article>
 
-        <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-7 shadow-sm">
+        <article className="rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-7 shadow-sm">
           <h2 className="text-lg font-black text-[#173222]">
             Runtime cognitivo
           </h2>
@@ -651,7 +651,7 @@ export default async function NuraDirectorPage() {
 
       <div id="nura-chat" className="scroll-mt-6"><NuraDirectorChat /></div>
 
-      <section id="authority" className="scroll-mt-6 rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-8">
+      <section id="authority" className="scroll-mt-6 rounded-3xl border border-[#dbe7de] bg-[#edf4ed] p-8">
 
         <h2 className="text-xl font-black text-[#173222]">
           Protocolo de autoridade
@@ -659,21 +659,21 @@ export default async function NuraDirectorPage() {
 
         <div className="mt-5 grid gap-4 md:grid-cols-3">
 
-          <div className="rounded-2xl bg-[#e8f1e2] p-5">
+          <div className="rounded-2xl bg-[#dfeadf] p-5">
             <strong className="text-[#173222]">NURA</strong>
             <p className="mt-2 text-sm text-[#557564]">
               Observa, analisa, diagnostica e recomenda.
             </p>
           </div>
 
-          <div className="rounded-2xl bg-[#e8f1e2] p-5">
+          <div className="rounded-2xl bg-[#dfeadf] p-5">
             <strong className="text-[#173222]">CEO</strong>
             <p className="mt-2 text-sm text-[#557564]">
               Decide e autoriza as operações sujeitas à aprovação.
             </p>
           </div>
 
-          <div className="rounded-2xl bg-[#e8f1e2] p-5">
+          <div className="rounded-2xl bg-[#dfeadf] p-5">
             <strong className="text-[#173222]">Servidor</strong>
             <p className="mt-2 text-sm text-[#557564]">
               Valida identidade, autorização e escopo antes de executar.
@@ -685,7 +685,7 @@ export default async function NuraDirectorPage() {
 
       <Link
         href="/dashboard/admin"
-        className="inline-flex rounded-xl border border-[#dbe7de] px-5 py-3 text-sm font-bold text-[#173222] hover:bg-[#e8f1e2]"
+        className="inline-flex rounded-xl border border-[#dbe7de] px-5 py-3 text-sm font-bold text-[#173222] hover:bg-[#dfeadf]"
       >
         Voltar ao Admin Master
       </Link>
