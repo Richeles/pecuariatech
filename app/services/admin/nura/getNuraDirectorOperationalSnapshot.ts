@@ -134,8 +134,10 @@ type AuditDataset = {
 };
 
 type NuraExecutiveAuditDetails = {
-  financeiroLancamentos: AuditDataset;
+  financeiroLancamentosTitulares: AuditDataset;
+  financeiroLancamentosAdmin: AuditDataset;
   movimentacoesTitulares: AuditDataset;
+  movimentacoesAdmin: AuditDataset;
   assinaturas: AuditDataset;
   pagamentosGateway: AuditDataset;
   rebanho: AuditDataset;
@@ -357,8 +359,10 @@ function compactExecutiveAuditDetails(
 function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
   const note = "Detalhamento indisponível porque a conexão server-side do Supabase não foi configurada.";
   return {
-    financeiroLancamentos: unavailableAuditDataset("public.financeiro_lancamentos", note),
+    financeiroLancamentosTitulares: unavailableAuditDataset("public.financeiro_lancamentos", note),
+    financeiroLancamentosAdmin: unavailableAuditDataset("public.financeiro_lancamentos", note),
     movimentacoesTitulares: unavailableAuditDataset("public.movimentacoes", note),
+    movimentacoesAdmin: unavailableAuditDataset("public.movimentacoes", note),
     assinaturas: unavailableAuditDataset("public.assinaturas", note),
     pagamentosGateway: unavailableAuditDataset("public.financeiro_logs", note),
     rebanho: unavailableAuditDataset("public.animais", note),
@@ -378,15 +382,17 @@ function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
   };
 }
 
-async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDetails> {
-  const [financeiroLancamentos, movimentacoesTitulares, assinaturas, pagamentosGateway, rebanho, engorda,
+async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<NuraExecutiveAuditDetails> {
+  const [financeiroLancamentosTitulares, financeiroLancamentosAdmin,
+    movimentacoesTitulares, movimentacoesAdmin, assinaturas, pagamentosGateway, rebanho, engorda,
     pastagens, piquetes, itensNutricao, aplicacoesNutricao, colaboradoresRTV, carteiraRTV,
     comissoesRTV, leadsCheckout] = await Promise.all([
     readAuditDataset(
-      db, "public.financeiro_lancamentos",
-      "Lançamentos financeiros dos titulares; valores pertencem às contas dos produtores, não à receita corporativa da PecuariaTech.",
+      db, "public.financeiro_lancamentos (titulares)",
+      "Lançamentos financeiros exclusivamente das contas de produtores, excluída a conta Admin Master; não representam escrituração corporativa.",
       () => db.from("financeiro_lancamentos")
         .select("id,user_id,data,tipo,valor,categoria,descricao,criado_em", { count: "exact" })
+        .neq("user_id", adminUserId)
         .order("data", { ascending: false }).limit(30),
       30,
       row => ({
@@ -401,15 +407,54 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       })
     ),
     readAuditDataset(
-      db, "public.movimentacoes",
-      "Movimentações financeiras e operacionais registradas por titular; não equivalem a conciliação bancária.",
+      db, "public.financeiro_lancamentos (admin_master)",
+      "Lançamentos da conta Admin Master, separados dos lançamentos dos produtores. Só constituem escrituração corporativa após validação semântica da origem e finalidade de cada lançamento.",
+      () => db.from("financeiro_lancamentos")
+        .select("id,data,tipo,valor,categoria,descricao,criado_em", { count: "exact" })
+        .eq("user_id", adminUserId)
+        .order("data", { ascending: false }).limit(30),
+      30,
+      row => ({
+        registro_ref: auditRef("lancamento_admin", row.id),
+        escopo: "admin_master",
+        data: row.data ?? null,
+        tipo: row.tipo ?? null,
+        valor: toFiniteNumber(row.valor),
+        categoria: auditText(row.categoria, 100),
+        descricao: auditText(row.descricao, 180),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.movimentacoes (titulares)",
+      "Movimentações exclusivamente das contas dos produtores, excluída a conta Admin Master; não equivalem a conciliação bancária.",
       () => db.from("movimentacoes")
         .select("id,user_id,descricao,tipo,valor,categoria,data_lancamento,criado_em", { count: "exact" })
+        .neq("user_id", adminUserId)
         .order("data_lancamento", { ascending: false }).limit(100),
       100,
       row => ({
         movimentacao_ref: auditRef("movimentacao", row.id),
         titular_ref: auditRef("titular", row.user_id),
+        data: row.data_lancamento ?? null,
+        tipo: row.tipo ?? null,
+        valor: toFiniteNumber(row.valor),
+        categoria: auditText(row.categoria, 100),
+        descricao: auditText(row.descricao, 180),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.movimentacoes (admin_master)",
+      "Movimentações exclusivamente da conta Admin Master, separadas das propriedades clientes; natureza corporativa não é inferida apenas pela titularidade.",
+      () => db.from("movimentacoes")
+        .select("id,descricao,tipo,valor,categoria,data_lancamento,criado_em", { count: "exact" })
+        .eq("user_id", adminUserId)
+        .order("data_lancamento", { ascending: false }).limit(100),
+      100,
+      row => ({
+        movimentacao_ref: auditRef("movimentacao_admin", row.id),
+        escopo: "admin_master",
         data: row.data_lancamento ?? null,
         tipo: row.tipo ?? null,
         valor: toFiniteNumber(row.valor),
@@ -782,8 +827,10 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
   const partialEngordaScope = !engorda.queryComplete;
 
   const details: NuraExecutiveAuditDetails = {
-    financeiroLancamentos: financeiroLancamentos.dataset,
+    financeiroLancamentosTitulares: financeiroLancamentosTitulares.dataset,
+    financeiroLancamentosAdmin: financeiroLancamentosAdmin.dataset,
     movimentacoesTitulares: movimentacoesTitulares.dataset,
+    movimentacoesAdmin: movimentacoesAdmin.dataset,
     assinaturas: assinaturas.dataset,
     pagamentosGateway: pagamentosGateway.dataset,
     rebanho: rebanho.dataset,
@@ -1371,7 +1418,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
     });
     const db = supabase as any;
 
-    const auditoriaDetalhada = await readExecutiveAuditDetails(db);
+    const auditoriaDetalhada = await readExecutiveAuditDetails(db, authorization.userId);
 
     const moduleSources = [
       ["rebanho", "animais"],
