@@ -536,6 +536,8 @@ export async function POST(
         .WEBHOOK_PUBLIC_URL ||
       `${origin}/api/webhook/mercadopago`;
 
+    const webhookTarget = new URL(webhookUrl);
+
     console.log(
       "[CHECKOUT_URLS]",
       {
@@ -543,7 +545,7 @@ export async function POST(
         successUrl,
         failureUrl,
         pendingUrl,
-        webhookUrl,
+        webhookUrl: `${webhookTarget.origin}${webhookTarget.pathname}`,
       }
     );
 

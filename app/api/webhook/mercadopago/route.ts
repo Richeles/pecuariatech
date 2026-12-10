@@ -126,6 +126,117 @@ function parseExternalReference(
   };
 }
 
+type ReembolsoMercadoPago = {
+  id: string | number;
+  payment_id: string | number;
+  amount: number | string;
+  status: string;
+  date_created?: string | null;
+};
+
+async function processarEstornosConfirmados(
+  supabase: any,
+  accessToken: string,
+  paymentId: string,
+  assinaturaId: string
+): Promise<{ quantidade: number; valor_total: number }> {
+  const response = await fetch(
+    `https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}/refunds`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(8000),
+    }
+  );
+
+  if (!response.ok) {
+    console.error("[RTV_REFUND_WEBHOOK] Falha ao consultar reembolsos.", {
+      paymentId,
+      status: response.status,
+    });
+    throw new Error(`mercadopago_refunds_lookup_failed:${response.status}`);
+  }
+
+  const payload: unknown = await response.json();
+  const reembolsos: ReembolsoMercadoPago[] = Array.isArray(payload)
+    ? payload as ReembolsoMercadoPago[]
+    : payload && typeof payload === "object" && "id" in payload
+      ? [payload as ReembolsoMercadoPago]
+      : [];
+
+  const aprovados = reembolsos
+    .filter((item) => item.status === "approved")
+    .sort((a, b) => {
+      const dataA = a.date_created ? new Date(a.date_created).getTime() : 0;
+      const dataB = b.date_created ? new Date(b.date_created).getTime() : 0;
+      return dataA - dataB;
+    });
+
+  if (aprovados.length === 0) {
+    throw new Error("approved_refunds_not_available_yet");
+  }
+
+  let valorTotal = 0;
+
+  for (const reembolso of aprovados) {
+    const refundId = String(reembolso.id ?? "");
+    const refundPaymentId = String(reembolso.payment_id ?? "");
+    const valorEstornado = Number(reembolso.amount);
+
+    if (
+      !refundId ||
+      refundPaymentId !== paymentId ||
+      !Number.isFinite(valorEstornado) ||
+      valorEstornado <= 0
+    ) {
+      throw new Error("invalid_mercadopago_refund_payload");
+    }
+
+    const dataEstorno = reembolso.date_created
+      ? new Date(reembolso.date_created)
+      : null;
+    const estornadoEm =
+      dataEstorno && Number.isFinite(dataEstorno.getTime())
+        ? dataEstorno.toISOString()
+        : null;
+
+    const { data, error } = await supabase.rpc(
+      "rtv_processar_estorno_pagamento",
+      {
+        p_assinatura_id: assinaturaId,
+        p_payment_id: paymentId,
+        p_refund_id: refundId,
+        p_valor_estornado: valorEstornado,
+        p_estornado_em: estornadoEm,
+      }
+    );
+
+    if (error) {
+      console.error("[RTV_REFUND_WEBHOOK] RPC de estorno falhou.", {
+        paymentId,
+        refundId,
+        code: error.code,
+      });
+      throw new Error(`rtv_refund_processing_failed:${error.code ?? "unknown"}`);
+    }
+
+    if (!data?.processed) {
+      throw new Error("rtv_refund_processing_invalid_result");
+    }
+
+    valorTotal += valorEstornado;
+  }
+
+  return {
+    quantidade: aprovados.length,
+    valor_total: Math.round(valorTotal * 100) / 100,
+  };
+}
+
 // ============================================================
 // PREÇOS — fonte única: planos_precos
 // ============================================================
@@ -285,8 +396,77 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const paymentComEstorno = payment as typeof payment & {
+      status_detail?: string | null;
+      transaction_amount_refunded?: number | string | null;
+    };
+    const valorEstornadoInformado = Number(
+      paymentComEstorno.transaction_amount_refunded ?? 0
+    );
+    const possuiEstorno =
+      payment.status === "refunded" ||
+      paymentComEstorno.status_detail === "partially_refunded" ||
+      (Number.isFinite(valorEstornadoInformado) && valorEstornadoInformado > 0);
+
+    // Estorno total: o Mercado Pago altera o status do pagamento para refunded.
+    // O evento continua chegando pelo tópico payment, mas não deve passar
+    // pelo fluxo de ativação/renovação de assinatura.
+    if (payment.status === "refunded") {
+      const referenciaEstorno = parseExternalReference(
+        payment.external_reference ?? null
+      );
+
+      if (!referenciaEstorno) {
+        return NextResponse.json(
+          { ok: false, error: "invalid_external_reference_for_refund" },
+          { status: 400 }
+        );
+      }
+
+      const { data: assinaturaEstorno, error: assinaturaEstornoError } =
+        await supabase
+          .from("assinaturas")
+          .select("id")
+          .eq("user_id", referenciaEstorno.user_id)
+          .maybeSingle();
+
+      if (assinaturaEstornoError) {
+        throw new Error(
+          `refund_subscription_lookup_failed:${assinaturaEstornoError.code ?? "unknown"}`
+        );
+      }
+
+      if (!assinaturaEstorno?.id) {
+        return NextResponse.json(
+          { ok: false, error: "subscription_not_found_for_refund" },
+          { status: 404 }
+        );
+      }
+
+      const resultadoEstornos = await processarEstornosConfirmados(
+        supabase,
+        accessToken,
+        String(paymentId),
+        assinaturaEstorno.id
+      );
+
+      console.log("[RTV_REFUND_WEBHOOK] Estorno total processado.", {
+        paymentId: String(paymentId),
+        quantidade: resultadoEstornos.quantidade,
+        valor_total: resultadoEstornos.valor_total,
+      });
+
+      return NextResponse.json({
+        ok: true,
+        status: "refunded",
+        payment_id: String(paymentId),
+        refunds_processed: resultadoEstornos.quantidade,
+      });
+    }
+
     // Pendentes, recusados e cancelados não geram log de aprovação.
-    // Uma futura notificação approved continuará podendo ser processada.
+    // Um pagamento aprovado parcialmente reembolsado segue o fluxo idempotente
+    // de confirmação e, depois, registra os reembolsos confirmados.
     if (payment.status !== "approved") {
       return NextResponse.json({
         ok: true,
@@ -568,6 +748,21 @@ export async function POST(req: NextRequest) {
 
     if (!rtvResultado?.processed) {
       throw new Error("rtv_payment_processing_invalid_result");
+    }
+
+    if (possuiEstorno) {
+      const resultadoEstornos = await processarEstornosConfirmados(
+        supabase,
+        accessToken,
+        String(paymentId),
+        assinaturaRtv.id
+      );
+
+      console.log("[RTV_REFUND_WEBHOOK] Estorno parcial processado.", {
+        paymentId: String(paymentId),
+        quantidade: resultadoEstornos.quantidade,
+        valor_total: resultadoEstornos.valor_total,
+      });
     }
 
     console.log("[RTV_WEBHOOK] Resultado comercial processado.", {
