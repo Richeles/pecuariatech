@@ -71,7 +71,10 @@ async function measureProbe(
       evidence: result.evidence,
     };
   } catch (error) {
-    console.error("[NURA_DIRETORIA][LIVE]", id, error instanceof Error ? error.name : "unknown_error");
+    const safeCode = error instanceof Error && /^[A-Z0-9_:-]{1,80}$/i.test(error.message)
+      ? error.message
+      : "source_query_failed";
+    console.error("[NURA_DIRETORIA][LIVE]", id, error instanceof Error ? error.name : "unknown_error", safeCode);
     return {
       id,
       label,
@@ -80,7 +83,7 @@ async function measureProbe(
       latencyMs: Date.now() - startedAt,
       records: null,
       summary: "A consulta falhou. O painel não converteu a falha em zero.",
-      evidence: "source_query_failed",
+      evidence: safeCode,
     };
   }
 }
@@ -172,13 +175,17 @@ async function pythonHealthProbe(): Promise<ProbeResult> {
         };
       }
 
+      const directorReady = body.diretor_executivo_registrado === true;
       return {
-        status: "available",
-        summary: "Endpoint /nura/health confirmou status=ok.",
+        status: directorReady ? "available" : "partial",
+        summary: directorReady
+          ? "Runtime Python e rota executiva /nura/diretoria confirmados."
+          : "Runtime Python responde, mas ainda não confirmou o registro da rota executiva.",
         evidence: [
           typeof body.modelo === "string" ? `modelo=${body.modelo}` : null,
           typeof body.rag_carregado === "boolean" ? `rag=${body.rag_carregado ? "on" : "off"}` : null,
           typeof body.busca_web_disponivel === "boolean" ? `web_search=${body.busca_web_disponivel ? "on" : "off"}` : null,
+          typeof body.token_interno_configurado === "boolean" ? `internal_token=${body.token_interno_configurado ? "configured" : "missing"}` : null,
         ].filter(Boolean).join(" · "),
       };
     } finally {
@@ -344,7 +351,9 @@ export async function getNuraDirectorLiveMonitor(): Promise<NuraLiveMonitorRepor
   }
 
   const generatedAt = new Date().toISOString();
-  const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  // Use a mesma URL oficial do snapshot executivo. SUPABASE_URL pode estar
+  // vinculada a um ambiente diferente e não deve sobrepor NEXT_PUBLIC_SUPABASE_URL. 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   const db = supabaseUrl && serviceRoleKey
