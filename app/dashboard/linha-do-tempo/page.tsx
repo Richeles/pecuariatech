@@ -116,7 +116,7 @@ function monthCaption(month: string) {
 
 function Card({ title, value, note }: { title: string; value: string; note: string }) {
   return (
-    <article className="rounded-2xl border border-[#34D399]/15 bg-[#153A27]/75 p-4">
+    <article className="min-w-0 rounded-2xl border border-[#34D399]/15 bg-[#153A27]/75 p-3 sm:p-4">
       <p className="text-xs text-[#A7F3D0]/55">{title}</p>
       <p className="mt-2 text-2xl font-black text-white">{value}</p>
       <p className="mt-1 text-[10px] text-[#A7F3D0]/40">{note}</p>
@@ -312,11 +312,11 @@ export default function LinhaDoTempo() {
         </section>
 
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          <article className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-5">
+          <article className="min-w-0 rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-4 sm:p-5">
             <h2 className="text-base font-bold text-white">Atividade registrada por competência</h2>
             <p className="mt-1 text-xs text-[#A7F3D0]/45">Contagem de eventos por domínio; não mede produtividade.</p>
             {activityChart.length > 0 ? (
-              <div className="mt-4 h-64">
+              <div className="mt-4 h-56 min-w-0 sm:h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={activityChart}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#2A5A3A" />
@@ -336,11 +336,11 @@ export default function LinhaDoTempo() {
             )}
           </article>
 
-          <article className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-5">
+          <article className="min-w-0 rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-4 sm:p-5">
             <h2 className="text-base font-bold text-white">Receitas e despesas registradas</h2>
             <p className="mt-1 text-xs text-[#A7F3D0]/45">Disponível para contas com detalhamento financeiro individual.</p>
             {financialChart.length > 0 ? (
-              <div className="mt-4 h-64">
+              <div className="mt-4 h-56 min-w-0 sm:h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={financialChart}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#2A5A3A" />
