@@ -9,7 +9,6 @@ import {
 } from "next/server";
 
 import { createClient } from "@supabase/supabase-js";
-import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
 export const runtime = "nodejs";
 
