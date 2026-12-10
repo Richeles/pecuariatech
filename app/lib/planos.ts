@@ -32,7 +32,9 @@ export function getModulesForPlan(plano?: string | null): string[] {
   if (acesso.rebanho) modules.push("/rebanho");
   if (acesso.pastagem) modules.push("/pastagem");
 
-  if (acesso.financeiro_profissional) {
+  // Mantém a hierarquia anterior do menu: relatórios/alertas de entrada
+  // aparecem no Profissional; Ultra+ conserva seus módulos próprios abaixo.
+  if (nivel === "profissional") {
     modules.push("/relatorios", "/alertas");
   }
 
