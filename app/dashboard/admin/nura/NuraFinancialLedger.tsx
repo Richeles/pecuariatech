@@ -80,7 +80,8 @@ export default function NuraFinancialLedger(){
         <button type="button" onClick={()=>void load()} disabled={loading} className="rounded-xl border border-[#b9ceb0] bg-[#f7faf2] px-4 py-2 text-xs font-bold text-[#214b2f] hover:bg-[#e8f1e2] disabled:opacity-50">{loading?"Atualizando…":"Atualizar razão"}</button>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[#557564]">
-        <span className={"rounded-full px-3 py-1 font-bold "+(report?.complete?"bg-emerald-100 text-emerald-900":"bg-amber-100 text-amber-900")}>{report?.complete?"Fontes consultadas":"Há fontes parciais ou pendentes"}</span>
+        <span className={"rounded-full px-3 py-1 font-bold "+(report?.officialLedger.complete?"bg-emerald-100 text-emerald-900":"bg-amber-100 text-amber-900")}>{report?.officialLedger.complete?"Razão oficial integralmente consultado":"Razão oficial parcial"}</span>
+        {report?.legacy.status==="partial"?<span className="rounded-full bg-amber-100 px-3 py-1 font-bold text-amber-900">Fontes legadas aguardam conciliação</span>:null}
         <span>{report?.period.firstDate&&report?.period.lastDate?"Período: "+dateText(report.period.firstDate)+" a "+dateText(report.period.lastDate):"Período não consolidado"}</span>
         {report?<span>Leitura: {new Date(report.generatedAt).toLocaleString("pt-BR",{timeZone:"America/Cuiaba"})}</span>:null}
       </div>
