@@ -76,7 +76,9 @@ export async function GET() {
     const serviceUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const emailById = new Map<string, string>();
-    let service: ReturnType<typeof createClient> | null = null;
+    // The project Database type does not declare every legacy RTV table yet.
+    // Keep this server-only privileged client untyped locally and constrain each SELECT explicitly.
+    let service: any = null;
 
     if (serviceUrl && serviceKey && userIds.length > 0) {
       service = createClient(serviceUrl, serviceKey, {

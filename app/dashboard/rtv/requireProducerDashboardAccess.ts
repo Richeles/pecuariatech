@@ -10,7 +10,7 @@ export async function requireProducerDashboardAccess(lang: string) {
   const safeLang = lang === "es" ? "es" : "pt";
   const access = await requireNonRtvOperationalAccess();
 
-  if (access.allowed) return access;
+  if (access.allowed === true) return access;
 
   if (access.status === 401) {
     redirect(`/${safeLang}/login`);
