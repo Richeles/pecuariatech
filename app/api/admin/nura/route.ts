@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     if (req.nextUrl.searchParams.get("mode") === "live") {
       const liveReport = await getNuraDirectorLiveMonitor();
 
-      if (!liveReport.authorized) {
+      if (liveReport.authorized === false) {
         return NextResponse.json(
           { ok: false, error: liveReport.reason },
           { status: liveReport.status, headers }
