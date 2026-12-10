@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseServer } from "../../lib/supabase-server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { requireBenefitSSR } from "../../lib/getStatusPlanoSSR";
 
 export const runtime = "nodejs";
@@ -11,20 +11,18 @@ export async function POST(req: NextRequest) {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    // Identidade autenticada pela sessão SSR existente.
-    const supabase = await createSupabaseServer();
+    // Z: Admin Master mantém precedência; RTV colaborador não acessa a NURA Nutrição.
+    // A identidade privilegiada vem exclusivamente do autorizador server-side existente.
+    const operationalAccess = await requireNonRtvOperationalAccess();
 
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    if (operationalAccess.allowed === false) {
       return NextResponse.json(
-        { error: "Usuário não autenticado." },
-        { status: 401 }
+        { error: operationalAccess.reason },
+        { status: operationalAccess.status }
       );
     }
+
+    const userId = operationalAccess.userId;
 
     // Única fonte de autorização comercial.
     // MASTER, Ultra, Empresarial e Dominus seguem os benefícios
@@ -122,8 +120,8 @@ export async function POST(req: NextRequest) {
         },
         body: JSON.stringify({
           texto: pergunta,
-          fazenda_id: user.id,
-          user_id: user.id,
+          fazenda_id: userId,
+          user_id: userId,
         }),
         signal: controller.signal,
         cache: "no-store",

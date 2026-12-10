@@ -94,14 +94,14 @@ function beneficiosDoNivel(nivel: number) {
     all: false,
     rebanho: true,
     pastagem: true,
-    engorda_base: nivel >= 2,
+    engorda_base: nivel >= 3,
     // Financeiro essencial integra todos os planos ativos.
     // Profundidade profissional e ultra permanece diferenciada por nível.
     financeiro: nivel >= 1,
     financeiro_profissional: nivel >= 2,
     financeiro_ultra: nivel >= 3,
-    cfo: nivel >= 3,
-    cfo_ultra: nivel >= 3,
+    cfo: nivel >= 5,
+    cfo_ultra: nivel >= 5,
     motor_pi: nivel >= 3,
     engorda_ultra: nivel >= 3,
     multiusuario: nivel >= 4,

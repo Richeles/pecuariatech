@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 import { cookies } from "next/headers";
 
@@ -37,6 +39,29 @@ export async function GET(
 ) {
 
   try {
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { ok: false, ativo: false, reason: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
+
+    const gate = await requireBenefitSSR("engorda_base", req);
+
+    if (!gate.allowed) {
+      return NextResponse.json(
+        { ok: false, ativo: false, reason: gate.reason },
+        {
+          status: gate.httpStatus,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
 
     /* =====================================================
        ENV

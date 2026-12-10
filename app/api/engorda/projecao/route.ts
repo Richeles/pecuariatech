@@ -11,6 +11,8 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +31,28 @@ function parseLimit(v: string | null) {
 
 export async function GET(req: Request) {
   try {
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        { status: operationalAccess.status }
+      );
+    }
+
+    const planAccess = await requireBenefitSSR("engorda_ultra", req);
+
+    if (!planAccess.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Benefício Engorda Ultra não disponível.",
+          reason: planAccess.reason,
+        },
+        { status: planAccess.httpStatus }
+      );
+    }
+
     // 1) token obrigatório
     const token = getBearerToken(req);
     if (!token) {
@@ -62,14 +86,15 @@ export async function GET(req: Request) {
       return NextResponse.json(
         {
           error: "Unauthorized: invalid token",
-          details: userErr?.message ?? null,
-          debug: {
-            tokenLength: token.length,
-            tokenPrefix: token.slice(0, 18),
-            supabaseUrlPrefix: url.slice(0, 35),
-          },
         },
         { status: 401 }
+      );
+    }
+
+    if (operationalAccess.userId !== userData.user.id) {
+      return NextResponse.json(
+        { ok: false, error: "Sessão e token não correspondem." },
+        { status: 403 }
       );
     }
 
