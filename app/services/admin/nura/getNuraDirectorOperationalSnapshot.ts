@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
@@ -208,7 +208,10 @@ function auditRef(prefix: string, value: unknown): string | null {
   if ((typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") {
     return null;
   }
-  const digest = createHash("sha256").update(String(value)).digest("hex").slice(0, 12);
+  const digest = createHmac(
+    "sha256",
+    process.env.NURA_INTERNAL_TOKEN || process.env.SUPABASE_SERVICE_ROLE_KEY || "nura-audit-reference"
+  ).update(String(value)).digest("hex").slice(0, 12);
   return `${prefix}_${digest}`;
 }
 
@@ -310,6 +313,43 @@ async function readAuditDataset(
   }
 }
 
+
+function compactExecutiveAuditDetails(
+  details: NuraExecutiveAuditDetails,
+  maxCharacters = 45000
+): NuraExecutiveAuditDetails {
+  const compacted = { ...details };
+  const keys = Object.keys(compacted) as Array<keyof NuraExecutiveAuditDetails>;
+  let currentSize = JSON.stringify(compacted).length;
+
+  while (currentSize > maxCharacters) {
+    let reduced = false;
+
+    for (const key of keys) {
+      const dataset = compacted[key];
+      if (dataset.records.length <= 5) continue;
+
+      const previousCount = dataset.records.length;
+      const nextCount = Math.max(5, Math.floor(previousCount / 2));
+      compacted[key] = {
+        ...dataset,
+        status: dataset.status === "unavailable" ? "unavailable" : "partial",
+        complete: false,
+        includedRecords: nextCount,
+        records: dataset.records.slice(0, nextCount),
+        note: `${dataset.note} Amostra compactada para respeitar o limite do contexto da NURA (${previousCount} para ${nextCount} registros incluídos).`,
+      };
+      reduced = true;
+      break;
+    }
+
+    if (!reduced) break;
+    currentSize = JSON.stringify(compacted).length;
+  }
+
+  return compacted;
+}
+
 function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
   const note = "Detalhamento indisponível porque a conexão server-side do Supabase não foi configurada.";
   return {
@@ -362,7 +402,7 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
       () => db.from("movimentacoes")
         .select("id,user_id,descricao,tipo,valor,categoria,data_lancamento,criado_em", { count: "exact" })
         .order("data_lancamento", { ascending: false }).limit(5000),
-      30,
+      100,
       row => ({
         movimentacao_ref: auditRef("movimentacao", row.id),
         titular_ref: auditRef("titular", row.user_id),
@@ -724,16 +764,19 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
               };
             }
           ),
-    unavailableAuditDataset(
-      "public.rtv_atribuicoes_vendas",
-      "A fonte de atribuições RTV não foi localizada no esquema consultado; nenhuma tabela alternativa foi presumida."
-    ),
+    Promise.resolve({
+      dataset: unavailableAuditDataset(
+        "public.rtv_atribuicoes_vendas",
+        "A fonte de atribuições RTV não foi localizada no esquema consultado; nenhuma tabela alternativa foi presumida."
+      ),
+      rows: [],
+    }),
   ]);
 
   const partialAnimalScope = !rebanho.dataset.complete;
   const partialEngordaScope = !engorda.dataset.complete;
 
-  return {
+  const details: NuraExecutiveAuditDetails = {
     financeiroLancamentos: financeiroLancamentos.dataset,
     movimentacoesTitulares: movimentacoesTitulares.dataset,
     assinaturas: assinaturas.dataset,
@@ -759,6 +802,8 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
     comissoesRTV: comissoesRTV.dataset,
     leadsCheckout: leadsCheckout.dataset,
   };
+
+  return compactExecutiveAuditDetails(details);
 }
 
 function emptyCount(source: string, status: SourceStatus = "unavailable", issue?: string): CountMetric {
