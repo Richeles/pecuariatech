@@ -528,8 +528,13 @@ export async function getNuraDirectorFinancialReport(options?: {
       ? "unavailable"
       : totalRecords === 0 ? "empty" : "available";
     const summaryComplete = typeof summaryResult.count === "number" && summaryResult.count === summaryRows.length;
+    // A integridade do razão só é verdadeira quando todos os registros oficiais
+    // estão carregados, sem filtro de titularidade e desde a primeira página.
+    // Uma página válida não significa que o histórico inteiro foi consultado.
     const officialComplete = typeof countResult.count === "number" &&
-      (includeAllForNura ? allOfficialRecords : pageRows.length <= requestedSize);
+      filterScope === "all" &&
+      effectivePage === 1 &&
+      pageRows.length === totalRecords;
 
     const coverage: SourceAudit[] = [
       {
