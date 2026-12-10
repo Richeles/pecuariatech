@@ -130,7 +130,7 @@ export default function NuraDirectorChat() {
   }
 
   return (
-    <section className="rounded-3xl border border-[#d7e5cf] bg-[#f7faf2] p-7 shadow-sm">
+    <section className="rounded-3xl border border-[#d7e5cf] bg-[#edf4ed] p-7 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-black text-[#173222]">Converse com a NURA Diretoria</h2>
@@ -138,7 +138,7 @@ export default function NuraDirectorChat() {
             Assessoria executiva da PecuariaTech, em modo consultivo e somente leitura.
           </p>
         </div>
-        <span className="rounded-full bg-[#e8f1e2] px-4 py-2 text-xs font-bold text-[#28553b]">
+        <span className="rounded-full bg-[#dfeadf] px-4 py-2 text-xs font-bold text-[#28553b]">
           CEO no controle
         </span>
       </div>
@@ -148,7 +148,7 @@ export default function NuraDirectorChat() {
       </div>
 
       <div
-        className="mt-5 max-h-[460px] min-h-36 space-y-4 overflow-y-auto rounded-2xl border border-[#e5eee7] bg-[#fbfdfb] p-4"
+        className="mt-5 max-h-[460px] min-h-36 space-y-4 overflow-y-auto rounded-2xl border border-[#e5eee7] bg-[#eff5ef] p-4"
         role="log"
         aria-live="polite"
         aria-label="Histórico desta conversa com a NURA"
@@ -164,8 +164,8 @@ export default function NuraDirectorChat() {
             key={`${message.role}-${index}`}
             className={`rounded-2xl p-4 text-sm leading-relaxed ${
               message.role === "user"
-                ? "ml-6 bg-[#eaf2ec] text-[#173222]"
-                : "mr-6 border border-[#d7e5cf] bg-[#f1f7e9] text-[#263b2e]"
+                ? "ml-6 bg-[#e5eee6] text-[#173222]"
+                : "mr-6 border border-[#d7e5cf] bg-[#e4eee5] text-[#263b2e]"
             }`}
           >
             <p className="mb-2 text-xs font-black uppercase tracking-wide text-[#557564]">
@@ -215,7 +215,7 @@ export default function NuraDirectorChat() {
                       </strong>
                     ),
                     blockquote: ({ children }) => (
-                      <blockquote className="my-4 border-l-4 border-[#8eae98] bg-[#e8f1e2] px-4 py-3 text-[#45614f]">
+                      <blockquote className="my-4 border-l-4 border-[#8eae98] bg-[#dfeadf] px-4 py-3 text-[#45614f]">
                         {children}
                       </blockquote>
                     ),
@@ -236,7 +236,7 @@ export default function NuraDirectorChat() {
                       </div>
                     ),
                     th: ({ children }) => (
-                      <th className="border-b border-[#dbe7de] bg-[#edf4ef] px-3 py-3 font-bold text-[#173222]">
+                      <th className="border-b border-[#dbe7de] bg-[#e7efe8] px-3 py-3 font-bold text-[#173222]">
                         {children}
                       </th>
                     ),
@@ -252,7 +252,7 @@ export default function NuraDirectorChat() {
                     ),
                     code: ({ children, className }) => (
                       <code
-                        className={`rounded bg-[#edf4ef] px-1 py-0.5 font-mono text-[0.9em] text-[#173222] ${className ?? ""}`}
+                        className={`rounded bg-[#e7efe8] px-1 py-0.5 font-mono text-[0.9em] text-[#173222] ${className ?? ""}`}
                       >
                         {children}
                       </code>
@@ -262,7 +262,7 @@ export default function NuraDirectorChat() {
                   {normalizeAssistantMarkdown(message.content)}
                 </ReactMarkdown>
                 {message.notion && (
-                  <div className="mt-4 rounded-xl border border-[#dbe7de] bg-[#f7faf7] p-3 text-xs leading-relaxed text-[#557564]">
+                  <div className="mt-4 rounded-xl border border-[#dbe7de] bg-[#edf4ed] p-3 text-xs leading-relaxed text-[#557564]">
                     <div className="flex flex-wrap items-center gap-2">
                       <strong>Conhecimento institucional Notion</strong>
                       <span className={`rounded-full px-2 py-1 font-bold ${message.notion.connected ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
@@ -295,7 +295,7 @@ export default function NuraDirectorChat() {
         ))}
 
         {sending && (
-          <p className="mr-6 rounded-2xl border border-[#d7e5cf] bg-[#f1f7e9] p-4 text-sm text-[#557564]">
+          <p className="mr-6 rounded-2xl border border-[#d7e5cf] bg-[#e4eee5] p-4 text-sm text-[#557564]">
             NURA está elaborando a análise executiva...
           </p>
         )}
@@ -311,7 +311,7 @@ export default function NuraDirectorChat() {
         type="button"
         onClick={() => setQuestion("Gere o Relatório Operacional 360° completo da PecuariaTech com base no snapshot atual. Separe fatos, fontes vazias, fontes indisponíveis, riscos, financeiro dos titulares e situação corporativa. Não invente dados e destaque o que exige minha decisão.")}
         disabled={sending}
-        className="mt-5 inline-flex items-center justify-center rounded-xl border border-[#28553b] bg-[#e8f1e2] px-5 py-3 text-sm font-bold text-[#173222] transition hover:bg-[#e4eee6] disabled:cursor-not-allowed disabled:opacity-50"
+        className="mt-5 inline-flex items-center justify-center rounded-xl border border-[#28553b] bg-[#dfeadf] px-5 py-3 text-sm font-bold text-[#173222] transition hover:bg-[#e4eee6] disabled:cursor-not-allowed disabled:opacity-50"
       >
         Gerar relatório operacional 360°
       </button>
@@ -328,7 +328,7 @@ export default function NuraDirectorChat() {
           rows={4}
           disabled={sending}
           placeholder="Ex.: Quais informações preciso reunir para avaliar o fluxo de caixa da empresa?"
-          className="w-full resize-y rounded-2xl border border-[#dbe7de] bg-[#f7faf2] p-4 text-sm text-[#173222] outline-none transition focus:border-[#28553b] focus:ring-2 focus:ring-[#28553b]/15 disabled:bg-gray-50"
+          className="w-full resize-y rounded-2xl border border-[#dbe7de] bg-[#edf4ed] p-4 text-sm text-[#173222] outline-none transition focus:border-[#28553b] focus:ring-2 focus:ring-[#28553b]/15 disabled:bg-gray-50"
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-[#668071]">
