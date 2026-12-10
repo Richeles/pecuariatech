@@ -129,6 +129,7 @@ export default function Sidebar({
       });
 
   const isDominus = plano === "dominus";
+  const isRtvCommercialOnly = isRtv && !isAdmin;
 
   return (
     <>
@@ -265,8 +266,16 @@ export default function Sidebar({
                 </Link>
               )}
               <div className="mt-4 rounded-xl border border-[#355845] bg-[#10251b] px-4 py-3">
-                <p className="text-xs font-semibold text-[#f3fff7]">Triângulo 360 Online</p>
-                <p className="mt-1 text-[11px] text-[#b7d6c2]">Y = Dados • Z = Governança • X = Experiência</p>
+                <p className="text-xs font-semibold text-[#f3fff7]">
+                  {isRtvCommercialOnly
+                    ? (lang === "es" ? "Gobernanza de acceso" : "Governança de acesso")
+                    : "Triângulo 360 Online"}
+                </p>
+                <p className="mt-1 text-[11px] text-[#b7d6c2]">
+                  {isRtvCommercialOnly
+                    ? (lang === "es" ? "Perfil comercial RTV • acceso operativo restringido" : "Perfil comercial RTV • acesso operacional restrito")
+                    : "Y = Dados • Z = Governança • X = Experiência"}
+                </p>
               </div>
             </div>
           </>
@@ -292,10 +301,16 @@ export default function Sidebar({
           <div className="rounded-2xl border border-[#355845] bg-[#173126] p-4 shadow-xl backdrop-blur-sm">
             <div className="flex items-center gap-2">
               <div className="h-2 w-2 rounded-full bg-[#52b788] animate-pulse" />
-              <span className="text-sm font-semibold text-[#f3fff7]">IA Operacional Ativa</span>
+              <span className="text-sm font-semibold text-[#f3fff7]">
+                {isRtvCommercialOnly
+                  ? (lang === "es" ? "Acceso comercial RTV" : "Acesso comercial RTV")
+                  : (lang === "es" ? "IA Operativa Activa" : "IA Operacional Ativa")}
+              </span>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-[#b7d6c2]">
-              Equação Y + Z estabilizada
+              {isRtvCommercialOnly
+                ? (lang === "es" ? "Acceso operativo y NURA no disponibles para este perfil." : "Acesso operacional e NURA indisponíveis para este perfil.")
+                : (lang === "es" ? "Ecuación Y + Z estabilizada" : "Equação Y + Z estabilizada")}
             </p>
           </div>
         </div>
@@ -403,13 +418,19 @@ export default function Sidebar({
         <div className="border-t border-[#355845] p-4">
           <div className="rounded-2xl border border-[#355845] bg-[#10251b] p-4">
             <div className="text-xs uppercase tracking-[0.2em] text-[#b7d6c2]">
-              Runtime Cognitivo
+              {isRtvCommercialOnly
+                ? (lang === "es" ? "Control de acceso" : "Controle de acesso")
+                : (lang === "es" ? "Runtime Cognitivo" : "Runtime Cognitivo")}
             </div>
             <div className="mt-2 text-sm font-semibold text-[#f3fff7]">
-              Triângulo 360 Online
+              {isRtvCommercialOnly
+                ? (lang === "es" ? "Gobernanza de acceso" : "Governança de acesso")
+                : "Triângulo 360 Online"}
             </div>
             <div className="mt-1 text-xs text-[#b7d6c2]">
-              Y = Dados • Z = Governança • X = Experiência
+              {isRtvCommercialOnly
+                ? (lang === "es" ? "Perfil comercial RTV • acceso operativo restringido" : "Perfil comercial RTV • acesso operacional restrito")
+                : "Y = Dados • Z = Governança • X = Experiência"}
             </div>
             <div className="mt-1 text-[10px] text-[#b7d6c2]/40 tracking-[0.1em]">
               Simbiose Geral • Evolução Contínua
