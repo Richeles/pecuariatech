@@ -36,6 +36,8 @@ type LegacyMovement = {
   createdAt: string | null;
 };
 
+type LegacyMovementInternal = LegacyMovement & { ownerId?: string | null };
+
 type GatewayEvent = {
   eventRef: string | null;
   holderRef: string | null;
@@ -261,7 +263,10 @@ async function readLegacyMovements(db: any): Promise<{
           result: sourceResult(`public.${definition.key}`, null, [], "Fonte legada indisponível para consulta."),
         };
       }
-      const rows = (data ?? []).map(definition.map);
+      const rows: LegacyMovementInternal[] = (data ?? []).map((row: any) => ({
+        ...definition.map(row),
+        ownerId: typeof row.user_id === "string" ? row.user_id : null,
+      }));
       return {
         source: `public.${definition.key}`,
         result: sourceResult(`public.${definition.key}`, typeof count === "number" ? count : null, rows, "Fonte legada fora do razão unificado; não somar automaticamente ao financeiro oficial."),
@@ -274,7 +279,31 @@ async function readLegacyMovements(db: any): Promise<{
     }
   }));
 
-  const records = results.flatMap(item => item.result.records);
+  const rawRecords = results.flatMap(item => item.result.records as LegacyMovementInternal[]);
+  const ownerIds = Array.from(new Set(rawRecords.map(row => row.ownerId).filter((id): id is string => Boolean(id))));
+  let knownProfileIds = new Set<string>();
+  let profileLookupAvailable = true;
+
+  if (ownerIds.length > 0) {
+    const { data: profiles, error: profileError } = await db
+      .from("profiles")
+      .select("id")
+      .in("id", ownerIds);
+    if (profileError) {
+      profileLookupAvailable = false;
+    } else {
+      knownProfileIds = new Set((profiles ?? []).map((profile: { id: string }) => profile.id));
+    }
+  }
+
+  const records: LegacyMovement[] = rawRecords.map(({ ownerId, ...row }) => ({
+    ...row,
+    ownerStatus: ownerId
+      ? profileLookupAvailable
+        ? knownProfileIds.has(ownerId) ? "profile_found" : "profile_missing"
+        : "not_available"
+      : "not_available",
+  }));
   const receipts = records.reduce((sum, row) => sum + (row.type === "receita" ? toNumber(row.value) : 0), 0);
   const expenses = records.reduce((sum, row) => sum + (row.type === "despesa" ? toNumber(row.value) : 0), 0);
   const totalRecords = results.reduce((sum, item) => sum + (item.result.totalRecords ?? 0), 0);
@@ -514,7 +543,6 @@ export async function getNuraDirectorFinancialReport(options?: {
       },
     ];
 
-    const scopePageRecords = scope === "legacy" ? legacyRecords.length : pageRows.length;
     const totalPages = Math.max(1, Math.ceil(filteredCount / requestedSize));
     const report: NuraDirectorFinancialReport = {
       authorized: true,
