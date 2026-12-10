@@ -157,6 +157,7 @@ type NuraExecutiveAuditDetails = {
 type LoadedAuditDataset = {
   dataset: AuditDataset;
   rows: any[];
+  queryComplete: boolean;
 };
 
 export type NuraOperationalSnapshot =
@@ -216,9 +217,10 @@ function auditRef(prefix: string, value: unknown): string | null {
 }
 
 function auditText(value: unknown, maxLength = 180): string | null {
-  return typeof value === "string" && value.trim()
-    ? value.trim().slice(0, maxLength)
-    : null;
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value.trim()
+    .replace(/\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b/gi, "[e-mail omitido]")
+    .slice(0, maxLength);
 }
 
 function emptyAuditDataset(source: string, note: string): AuditDataset {
@@ -272,6 +274,7 @@ async function readAuditDataset(
       return {
         dataset: unavailableAuditDataset(source, note),
         rows: [],
+        queryComplete: false,
       };
     }
 
@@ -304,11 +307,13 @@ async function readAuditDataset(
           : `${note} Detalhamento parcial: registros recentes limitados a ${includeLimit}; totalRecords informa o total consultado quando disponível.`,
       },
       rows,
+      queryComplete: totalRecords !== null && totalRecords === rows.length,
     };
   } catch {
     return {
       dataset: unavailableAuditDataset(source, note),
       rows: [],
+      queryComplete: false,
     };
   }
 }
@@ -675,9 +680,9 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
 
   const [movimentacoesRebanho, dadosSensores, associacoesEngorda, atribuicoesRTV] = await Promise.all([
     rebanho.dataset.status === "unavailable"
-      ? Promise.resolve({ dataset: unavailableAuditDataset("public.animal_movimentacoes", "A fonte de animais está indisponível; não foi possível validar os vínculos das movimentações."), rows: [] })
+      ? Promise.resolve({ dataset: unavailableAuditDataset("public.animal_movimentacoes", "A fonte de animais está indisponível; não foi possível validar os vínculos das movimentações."), rows: [], queryComplete: false })
       : animalIds.length === 0
-        ? Promise.resolve({ dataset: emptyAuditDataset("public.animal_movimentacoes", "Não há animais cadastrados para consultar movimentações."), rows: [] })
+        ? Promise.resolve({ dataset: emptyAuditDataset("public.animal_movimentacoes", "Não há animais cadastrados para consultar movimentações."), rows: [], queryComplete: true })
         : readAuditDataset(
             db, "public.animal_movimentacoes",
             "Movimentações dos animais vinculados à base autorizada; a listagem é limitada aos eventos mais recentes.",
@@ -703,9 +708,9 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
             }
           ),
     rebanho.dataset.status === "unavailable"
-      ? Promise.resolve({ dataset: unavailableAuditDataset("public.animal_dados", "A fonte de animais está indisponível; não foi possível validar os vínculos das leituras."), rows: [] })
+      ? Promise.resolve({ dataset: unavailableAuditDataset("public.animal_dados", "A fonte de animais está indisponível; não foi possível validar os vínculos das leituras."), rows: [], queryComplete: false })
       : animalIds.length === 0
-        ? Promise.resolve({ dataset: emptyAuditDataset("public.animal_dados", "Não há animais cadastrados para consultar leituras eletrônicas."), rows: [] })
+        ? Promise.resolve({ dataset: emptyAuditDataset("public.animal_dados", "Não há animais cadastrados para consultar leituras eletrônicas."), rows: [], queryComplete: true })
         : readAuditDataset(
             db, "public.animal_dados",
             "Leituras de sensores vinculadas aos animais consultados; não inferir medições ausentes.",
@@ -734,9 +739,9 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
             }
           ),
     engorda.dataset.status === "unavailable"
-      ? Promise.resolve({ dataset: unavailableAuditDataset("public.engorda_animais", "A fonte Engorda está indisponível; não foi possível validar os vínculos animal–lote."), rows: [] })
+      ? Promise.resolve({ dataset: unavailableAuditDataset("public.engorda_animais", "A fonte Engorda está indisponível; não foi possível validar os vínculos animal–lote."), rows: [], queryComplete: false })
       : engordaIds.length === 0
-        ? Promise.resolve({ dataset: emptyAuditDataset("public.engorda_animais", "Não há lotes consultados para verificar associações animal–lote."), rows: [] })
+        ? Promise.resolve({ dataset: emptyAuditDataset("public.engorda_animais", "Não há lotes consultados para verificar associações animal–lote."), rows: [], queryComplete: true })
         : readAuditDataset(
             db, "public.engorda_animais",
             "Associações temporais entre animais e lotes; vínculos são apresentados apenas quando registrados.",
@@ -769,11 +774,12 @@ async function readExecutiveAuditDetails(db: any): Promise<NuraExecutiveAuditDet
         "A fonte de atribuições RTV não foi localizada no esquema consultado; nenhuma tabela alternativa foi presumida."
       ),
       rows: [],
+      queryComplete: false,
     }),
   ]);
 
-  const partialAnimalScope = !rebanho.dataset.complete;
-  const partialEngordaScope = !engorda.dataset.complete;
+  const partialAnimalScope = !rebanho.queryComplete;
+  const partialEngordaScope = !engorda.queryComplete;
 
   const details: NuraExecutiveAuditDetails = {
     financeiroLancamentos: financeiroLancamentos.dataset,
