@@ -172,6 +172,8 @@ existirem e datas explícitas. Seja objetiva, mas não omita limitações releva
         + snapshot_json
         + "\n\nRELATÓRIO FINANCEIRO (JSON; razão oficial, legado separado e eventos de gateway):\n"
         + financial_json
+        + "\n\nDOCUMENTAÇÃO INSTITUCIONAL NOTION (referência somente leitura):\n"
+        + (notion_context if notion_context else "Notion não consultado nesta chamada.")
         + "\n\nSOLICITAÇÃO DO CEO:\n"
         + texto
     )
