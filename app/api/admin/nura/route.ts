@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
+import { getNuraDirectorLiveMonitor } from "@/app/services/admin/nura/getNuraDirectorLiveMonitor";
+import * as Sentry from "@sentry/nextjs";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
 export const runtime = "nodejs";
@@ -13,8 +15,24 @@ const headers = {
 
 const DIRECTOR_TIMEOUT_MS = 60000;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    if (req.nextUrl.searchParams.get("mode") === "live") {
+      const liveReport = await getNuraDirectorLiveMonitor();
+
+      if (!liveReport.authorized) {
+        return NextResponse.json(
+          { ok: false, error: liveReport.reason },
+          { status: liveReport.status, headers }
+        );
+      }
+
+      return NextResponse.json(
+        { ok: true, director: "NURA_DIRETORIA_EXECUTIVA", mode: "live_read_only", ...liveReport },
+        { status: 200, headers }
+      );
+    }
+
     const report = await getNuraDirectorOperationalSnapshot();
 
     if ("reason" in report) {
@@ -45,9 +63,17 @@ export async function GET() {
       }
     );
   } catch (error) {
+    Sentry.captureException(error, {
+      tags: {
+        area: "nura_directoria",
+        operation: "snapshot_get",
+        environment: process.env.VERCEL_ENV ?? "unknown",
+      },
+    });
+
     console.error(
       "[NURA_DIRETORIA][API]",
-      error instanceof Error ? error.message : "unknown_error"
+      error instanceof Error ? error.name : "unknown_error"
     );
 
     return NextResponse.json(
