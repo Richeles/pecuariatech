@@ -59,61 +59,69 @@ export default function Sidebar({
   }, []);
 
   useEffect(() => {
+    // O layout já validou o Admin Master no servidor.
+    // Não consultar a API RTV para uma identidade administrativa.
+    if (initialIsAdmin) {
+      setIsAdmin(true);
+      setIsRtv(false);
+      return;
+    }
+
     let mounted = true;
 
-    async function verificarAdminMaster() {
+    async function verificarPerfis() {
       try {
-        const response = await fetch("/api/admin/me", {
+        const adminResponse = await fetch("/api/admin/me", {
           method: "GET",
           cache: "no-store",
           credentials: "same-origin",
           headers: { Accept: "application/json" },
         });
 
-        const data = await response.json();
+        const adminData = await adminResponse.json();
+        const adminAtivo =
+          adminResponse.ok &&
+          adminData.is_admin === true &&
+          adminData.role === "master";
+
+        if (!mounted) return;
+
+        setIsAdmin(adminAtivo);
+
+        // Admin Master tem precedência. RTV só é consultado
+        // quando a sessão não foi reconhecida como administradora.
+        if (adminAtivo) {
+          setIsRtv(false);
+          return;
+        }
+
+        const rtvResponse = await fetch("/api/rtv/me", {
+          method: "GET",
+          cache: "no-store",
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+        });
+
+        const rtvData = await rtvResponse.json();
 
         if (mounted) {
-          setIsAdmin(
-            response.ok &&
-            data.is_admin === true &&
-            data.role === "master"
-          );
+          setIsRtv(rtvResponse.ok && rtvData.is_rtv === true);
         }
       } catch (error) {
         if (mounted) {
           setIsAdmin(false);
-          console.error("[SIDEBAR][ADMIN_MASTER]", error);
+          setIsRtv(false);
+          console.error("[SIDEBAR][PROFILE_AUTH]", error);
         }
       }
     }
 
-    void verificarAdminMaster();
+    void verificarPerfis();
 
     return () => {
       mounted = false;
     };
-  }, []);
-  useEffect(() => {
-    let mounted = true;
-
-    async function verificarRTV() {
-      try {
-        const response = await fetch("/api/rtv/me", {
-          method: "GET",
-          cache: "no-store",
-          credentials: "same-origin",
-          headers: { Accept: "application/json" },
-        });
-        const data = await response.json();
-        if (mounted) setIsRtv(response.ok && data.is_rtv === true);
-      } catch {
-        if (mounted) setIsRtv(false);
-      }
-    }
-
-    void verificarRTV();
-    return () => { mounted = false; };
-  }, []);
+  }, [initialIsAdmin]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -128,7 +136,7 @@ export default function Sidebar({
         return allowedModules.includes(item.href);
       });
 
-  const isDominus = plano === "dominus";
+  const isDominus = plano === "dominus" || plano === "premium_dominus";
 
   return (
     <>
