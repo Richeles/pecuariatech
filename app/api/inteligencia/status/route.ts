@@ -1,9 +1,19 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
 export async function GET() {
   try {
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { ok: false, reason: operationalAccess.reason },
+        { status: operationalAccess.status, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
     const cookieStore = await cookies();
 
     const supabase = createServerClient(
@@ -31,6 +41,13 @@ export async function GET() {
       return NextResponse.json(
         { ok: false, reason: "no_session" },
         { status: 401 }
+      );
+    }
+
+    if (user.id !== operationalAccess.userId) {
+      return NextResponse.json(
+        { ok: false, reason: "session_identity_mismatch" },
+        { status: 403, headers: { "Cache-Control": "private, no-store" } }
       );
     }
 
