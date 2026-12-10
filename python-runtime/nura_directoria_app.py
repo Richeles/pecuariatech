@@ -8,6 +8,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 import nura as nura_runtime
+from nura_notion_context import consultar_contexto_notion
 
 validar_acesso_interno = nura_runtime.validar_acesso_interno
 groq_client = nura_runtime.groq_client
@@ -71,6 +72,12 @@ async def nura_diretoria(
         raise HTTPException(status_code=413, detail="Relatório financeiro excede o limite permitido.")
     if snapshot_bytes + financial_bytes > 240_000:
         raise HTTPException(status_code=413, detail="Contexto executivo total excede o limite permitido.")
+
+    # Contexto institucional é referência documental, nunca fonte transacional.
+    # Uma falha no Notion não bloqueia consultas do Supabase.
+    notion_result = await consultar_contexto_notion(texto)
+    notion_context = notion_result.get("context", "")
+    notion_metadata = notion_result.get("metadata", {})
 
     system_prompt = """
 Você é a NURA, Diretora Executiva Digital da PecuariaTech e assessora do CEO.
@@ -200,7 +207,8 @@ existirem e datas explícitas. Seja objetiva, mas não omita limitações releva
             "financial_report_attached": pergunta.financial_report is not None,
             "financial_report_complete": pergunta.financial_report.get("complete") if pergunta.financial_report is not None else None,
             "application_telemetry_connected": False,
-            "notion_connected": False,
+            "notion": notion_metadata,
+            "notion_connected": bool(notion_metadata.get("connected")),
             "model": MODELO_GROQ,
         },
     }
