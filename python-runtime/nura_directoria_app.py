@@ -2,6 +2,7 @@
 # Motor cognitivo compartilhado; Nutrição preservada.
 
 import json
+import os
 from typing import Any, Optional
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel
@@ -211,7 +212,7 @@ async def health():
         "status": "ok",
         "modelo": MODELO_GROQ,
         "diretor_executivo_registrado": True,
-        "token_interno_configurado": bool(nura_runtime.os.getenv("NURA_INTERNAL_TOKEN", "").strip()),
+        "token_interno_configurado": bool(os.getenv("NURA_INTERNAL_TOKEN", "").strip()),
         "rag_carregado": nura_runtime.rag_index is not None and nura_runtime.ENABLE_RAG,
         "busca_web_disponivel": bool(nura_runtime.SERPER_API_KEY),
     }
