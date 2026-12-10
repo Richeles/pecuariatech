@@ -1,5 +1,6 @@
 import Link from "next/link";
 import NuraDirectorChat from "./NuraDirectorChat";
+import NuraLiveMonitor from "./NuraLiveMonitor";
 
 import {
   getNuraDirectorOperationalSnapshot,
@@ -59,6 +60,37 @@ export default async function NuraDirectorPage() {
     movimentacoesTitulares: "Movimentações dos titulares",
   };
   const moduleEntries = Object.entries(report.modulos);
+  const auditLabels: Record<string, string> = {
+    financeiroLancamentosTitulares: "Lançamentos financeiros dos titulares",
+    financeiroLancamentosAdmin: "Lançamentos do Admin Master",
+    movimentacoesTitulares: "Movimentações dos titulares",
+    movimentacoesAdmin: "Movimentações do Admin Master",
+    assinaturas: "Assinaturas pagas",
+    concessoesGratuitas: "Concessões e gratuidades",
+    trials: "Trials temporários",
+    pagamentosGateway: "Eventos do Mercado Pago",
+    rebanho: "Animais e titulares",
+    movimentacoesRebanho: "Movimentações dos animais",
+    dadosSensores: "Leituras de sensores",
+    engorda: "Lotes de engorda",
+    associacoesEngorda: "Vínculos animal–lote",
+    pastagens: "Pastagens",
+    piquetes: "Piquetes",
+    itensNutricao: "Insumos nutricionais",
+    aplicacoesNutricao: "Aplicações nutricionais",
+    colaboradoresRTV: "Colaboradores RTV",
+    carteiraRTV: "Carteiras RTV",
+    atribuicoesRTV: "Atribuições comerciais RTV",
+    comissoesRTV: "Comissões RTV",
+    leadsCheckout: "Checkouts abandonados",
+  };
+  const auditEntries = Object.entries(report.auditoriaDetalhada);
+  const auditValue = (value: unknown) => {
+    if (value === null || value === undefined || value === "") return "—";
+    if (typeof value === "boolean") return value ? "Sim" : "Não";
+    if (typeof value === "object") return JSON.stringify(value);
+    return String(value);
+  };
   const countText = (value: number | null) =>
     value === null ? "Indisponível" : value.toLocaleString("pt-BR");
   const moneyText = (value: number | null) =>
@@ -236,6 +268,8 @@ export default async function NuraDirectorPage() {
       </section>
 
       <section className="space-y-5">
+        <NuraLiveMonitor />
+
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-xl font-black text-[#173222]">Monitoramento operacional 360°</h2>
@@ -275,6 +309,9 @@ export default async function NuraDirectorPage() {
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Contas com rebanho</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.produtores.accountsWithHerd)}</p>
             <p className="mt-1 text-xs text-[#668071]">{countText(report.produtores.animals)} animais · {statusText(report.produtores.status)}</p>
+            {report.produtores.unresolvedOwners !== null && report.produtores.unresolvedOwners > 0 ? (
+              <p className="mt-1 text-xs font-semibold text-amber-700">{report.produtores.unresolvedOwners} titular(es) sem perfil reconciliado</p>
+            ) : null}
           </article>
           <article className="rounded-2xl border border-[#dbe7de] bg-white p-5">
             <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Checkouts abandonados</p>
@@ -417,6 +454,50 @@ export default async function NuraDirectorPage() {
             </article>
           </div>
         </div>
+
+        <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
+          <h3 className="font-black text-[#173222]">Auditoria detalhada das fontes</h3>
+          <p className="mt-2 text-sm text-[#668071]">
+            Cada origem conserva o próprio estado: disponível, sem registros, parcial ou indisponível. A amostra não substitui o total informado pela fonte.
+          </p>
+          <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {auditEntries.map(([key, dataset]) => (
+              <details key={key} className="rounded-2xl border border-[#dbe7de] bg-[#fbfdfb] p-4">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[#173222]">{auditLabels[key] ?? key}</span>
+                  <span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wide ${dataset.status === "available" ? "bg-emerald-100 text-emerald-800" : dataset.status === "empty" ? "bg-slate-100 text-slate-700" : dataset.status === "partial" ? "bg-amber-100 text-amber-800" : "bg-rose-100 text-rose-800"}`}>
+                    {statusText(dataset.status)}
+                  </span>
+                </summary>
+                <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                  <div><span className="text-[#668071]">Total</span><strong className="mt-1 block text-[#173222]">{countText(dataset.totalRecords)}</strong></div>
+                  <div><span className="text-[#668071]">Lidos</span><strong className="mt-1 block text-[#173222]">{dataset.analyzedRecords.toLocaleString("pt-BR")}</strong></div>
+                  <div><span className="text-[#668071]">Incluídos</span><strong className="mt-1 block text-[#173222]">{dataset.includedRecords.toLocaleString("pt-BR")}</strong></div>
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-[#668071]">{dataset.note}</p>
+                {dataset.issue ? <p className="mt-2 text-xs font-semibold text-rose-700">Código: {dataset.issue}</p> : null}
+                {dataset.records.length > 0 ? (
+                  <div className="mt-3 space-y-2 border-t border-[#e5eee7] pt-3">
+                    {dataset.records.slice(0, 4).map((record, index) => (
+                      <div key={`${key}-${index}`} className="rounded-xl bg-white p-3">
+                        <p className="mb-2 text-[10px] font-black uppercase tracking-wide text-[#668071]">Registro {index + 1}</p>
+                        <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
+                          {Object.entries(record).slice(0, 8).map(([field, value]) => (
+                            <div key={field} className="min-w-0">
+                              <dt className="truncate text-[10px] text-[#879a8d]">{field}</dt>
+                              <dd className="break-words text-xs font-semibold text-[#173222]">{auditValue(value)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    ))}
+                    {dataset.includedRecords > 4 ? <p className="text-[10px] text-[#668071]">Exibidos 4 de {dataset.includedRecords} registros incluídos no snapshot.</p> : null}
+                  </div>
+                ) : null}
+              </details>
+            ))}
+          </div>
+        </article>
 
         <article className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
