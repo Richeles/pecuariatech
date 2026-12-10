@@ -369,6 +369,8 @@ function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
     movimentacoesTitulares: unavailableAuditDataset("public.movimentacoes", note),
     movimentacoesAdmin: unavailableAuditDataset("public.movimentacoes", note),
     assinaturas: unavailableAuditDataset("public.assinaturas", note),
+    concessoesGratuitas: unavailableAuditDataset("public.promocoes_concessoes", note),
+    trials: unavailableAuditDataset("public.assinaturas_trial", note),
     pagamentosGateway: unavailableAuditDataset("public.financeiro_logs", note),
     rebanho: unavailableAuditDataset("public.animais", note),
     movimentacoesRebanho: unavailableAuditDataset("public.animal_movimentacoes", note),
