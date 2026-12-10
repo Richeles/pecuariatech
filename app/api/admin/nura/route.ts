@@ -21,10 +21,18 @@ export async function GET(req: NextRequest) {
     const mode = req.nextUrl.searchParams.get("mode");
 
     if (mode === "finance") {
+      const pageParam = Number(req.nextUrl.searchParams.get("page") ?? 1);
+      const pageSizeParam = Number(req.nextUrl.searchParams.get("pageSize") ?? 50);
+      const safePage = Number.isFinite(pageParam) && pageParam > 0 ? Math.floor(pageParam) : 1;
+      const safePageSize = Number.isFinite(pageSizeParam) && pageSizeParam > 0 ? Math.floor(pageSizeParam) : 50;
+      const scopeParam = req.nextUrl.searchParams.get("scope");
+      const safeScope = ["all", "admin_master", "other_tenants", "legacy"].includes(scopeParam ?? "")
+        ? scopeParam as "all" | "admin_master" | "other_tenants" | "legacy"
+        : "all";
       const financeReport = await getNuraDirectorFinancialReport({
-        page: Number(req.nextUrl.searchParams.get("page") ?? 1),
-        pageSize: Number(req.nextUrl.searchParams.get("pageSize") ?? 50),
-        scope: (req.nextUrl.searchParams.get("scope") ?? "all") as "all" | "admin_master" | "other_tenants" | "legacy",
+        page: safePage,
+        pageSize: safePageSize,
+        scope: safeScope,
       });
 
       if (financeReport.authorized === false) {

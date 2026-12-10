@@ -398,8 +398,14 @@ export async function getNuraDirectorFinancialReport(options?: {
     };
   }
 
-  const page = Math.max(1, Math.floor(options?.page ?? 1));
-  const pageSize = Math.min(100, Math.max(10, Math.floor(options?.pageSize ?? 50)));
+  const requestedPage = Number(options?.page ?? 1);
+  const requestedPageSize = Number(options?.pageSize ?? 50);
+  const page = Number.isFinite(requestedPage) && requestedPage > 0
+    ? Math.min(100_000, Math.floor(requestedPage))
+    : 1;
+  const pageSize = Number.isFinite(requestedPageSize) && requestedPageSize > 0
+    ? Math.min(100, Math.max(10, Math.floor(requestedPageSize)))
+    : 50;
   const scope: NuraFinanceScope = ["all", "admin_master", "other_tenants", "legacy"].includes(options?.scope ?? "")
     ? options!.scope!
     : "all";
@@ -488,7 +494,9 @@ export async function getNuraDirectorFinancialReport(options?: {
       createdAt: row.criado_em ?? null,
     }));
 
-    const allOfficialRecords = includeAllForNura && totalRecords <= 500;
+    const allOfficialRecords = includeAllForNura &&
+      totalRecords <= 500 &&
+      records.length === totalRecords;
     let officialDateRange: { firstDate: string | null; lastDate: string | null } = { firstDate: null, lastDate: null };
     if (allOfficialRecords && records.length) {
       const dates = records.map(row => row.date).filter((value): value is string => Boolean(value)).sort();
