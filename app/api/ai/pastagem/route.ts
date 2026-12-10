@@ -12,6 +12,7 @@ import {
   runtimeHealth,
 }
 from "@/app/lib/runtime";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
 // =========================================================
 // RUNTIME
@@ -30,6 +31,18 @@ export const dynamic =
 export async function GET() {
 
   try {
+
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { ok: false, error: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
 
     // =====================================================
     // HEALTH CHECK
