@@ -1,41 +1,53 @@
 // app/lib/planos.ts
-export function getModulesForPlan(plano?: string | null): string[] {
-  const base = ["", "/financeiro", "/rebanho", "/pastagem"];
+import {
+  normalizarPlanoNivel,
+  permissoesDoPlano,
+} from "@/app/lib/planos/permissoes";
 
-  // ✅ MASTER – acesso total (para administradores)
-  if (plano === "master") {
+export function getModulesForPlan(plano?: string | null): string[] {
+  if (plano?.trim().toLowerCase() === "master") {
     return [
-      ...base,
+      "",
+      "/financeiro",
+      "/rebanho",
+      "/pastagem",
       "/engorda",
       "/cfo",
       "/planilha-operacional",
       "/linha-do-tempo",
       "/equipes",
       "/multi",
+      "/relatorios",
+      "/alertas",
       "/relatorios-avancados",
     ];
   }
 
-  switch (plano?.toLowerCase()) {
-    case "profissional":
-      return [...base, "/relatorios", "/alertas"];
-    case "ultra":
-      return [...base, "/engorda", "/cfo", "/planilha-operacional", "/linha-do-tempo"];
-    case "empresarial":
-      return [...base, "/engorda", "/cfo", "/planilha-operacional", "/linha-do-tempo", "/equipes", "/multi"];
-    case "dominus":
-    case "premium_dominus":
-      return [
-        ...base,
-        "/engorda",
-        "/cfo",
-        "/planilha-operacional",
-        "/linha-do-tempo",
-        "/equipes",
-        "/multi",
-        "/relatorios-avancados",
-      ];
-    default:
-      return base; // básico
+  const nivel = normalizarPlanoNivel(plano);
+  if (!nivel) return ["", "/financeiro", "/rebanho", "/pastagem"];
+
+  const acesso = permissoesDoPlano(nivel);
+  const modules = ["", "/financeiro"];
+
+  if (acesso.rebanho) modules.push("/rebanho");
+  if (acesso.pastagem) modules.push("/pastagem");
+
+  if (acesso.financeiro_profissional) {
+    modules.push("/relatorios", "/alertas");
   }
+
+  // A área de Engorda completa e o motor analítico são benefícios Ultra+.
+  if (acesso.engorda_ultra) {
+    modules.push("/engorda", "/planilha-operacional", "/linha-do-tempo");
+  }
+
+  if (acesso.cfo) modules.push("/cfo");
+
+  if (acesso.multiusuario) modules.push("/equipes", "/multi");
+
+  if (nivel === "premium_dominus") {
+    modules.push("/relatorios-avancados");
+  }
+
+  return [...new Set(modules)];
 }
