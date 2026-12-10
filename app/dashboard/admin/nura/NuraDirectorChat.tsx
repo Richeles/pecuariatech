@@ -130,7 +130,7 @@ export default function NuraDirectorChat() {
   }
 
   return (
-    <section className="rounded-3xl border border-[#d7e5cf] bg-[#edf4ed] p-7 shadow-sm">
+    <section className="rounded-3xl border border-[#d7e5cf] bg-[#dce7dc] p-7 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-black text-[#173222]">Converse com a NURA Diretoria</h2>
@@ -144,7 +144,7 @@ export default function NuraDirectorChat() {
       </div>
 
       <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950">
-        A NURA consulta dados oficiais do Supabase em modo somente leitura. Perguntas financeiras incluem o razão unificado completo, sem filtro de datas, com finanças do Admin Master e de outros titulares separadas. Fontes legadas e eventos do gateway são exibidos à parte até conciliação. Logs, latência de APIs e falhas de autenticação só serão declarados conectados quando a leitura estiver confirmada.
+        A NURA consulta fontes oficiais do Supabase em modo somente leitura. A conta Admin Master pode consultar seus próprios lançamentos; a atividade financeira dos produtores é apresentada somente por contagens agregadas, sem valores, descrições ou extratos individuais. Fontes legadas são exibidas apenas por quantidade até conciliação. Logs, latência de APIs e falhas de autenticação só são declarados conectados quando a leitura estiver confirmada.
       </div>
 
       <div
@@ -262,7 +262,7 @@ export default function NuraDirectorChat() {
                   {normalizeAssistantMarkdown(message.content)}
                 </ReactMarkdown>
                 {message.notion && (
-                  <div className="mt-4 rounded-xl border border-[#dbe7de] bg-[#edf4ed] p-3 text-xs leading-relaxed text-[#557564]">
+                  <div className="mt-4 rounded-xl border border-[#dbe7de] bg-[#dce7dc] p-3 text-xs leading-relaxed text-[#557564]">
                     <div className="flex flex-wrap items-center gap-2">
                       <strong>Conhecimento institucional Notion</strong>
                       <span className={`rounded-full px-2 py-1 font-bold ${message.notion.connected ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
@@ -309,7 +309,7 @@ export default function NuraDirectorChat() {
 
       <button
         type="button"
-        onClick={() => setQuestion("Gere o Relatório Operacional 360° completo da PecuariaTech com base no snapshot atual. Separe fatos, fontes vazias, fontes indisponíveis, riscos, financeiro dos titulares e situação corporativa. Não invente dados e destaque o que exige minha decisão.")}
+        onClick={() => setQuestion("Gere o Relatório Operacional 360° da PecuariaTech com base no snapshot atual. Separe fatos, fontes vazias, fontes indisponíveis, riscos, atividade agregada dos produtores, governança de planos, integridade das integrações e situação corporativa. Não inclua valores ou detalhes financeiros individuais dos produtores. Não invente dados e destaque o que exige minha decisão.")}
         disabled={sending}
         className="mt-5 inline-flex items-center justify-center rounded-xl border border-[#28553b] bg-[#dfeadf] px-5 py-3 text-sm font-bold text-[#173222] transition hover:bg-[#e4eee6] disabled:cursor-not-allowed disabled:opacity-50"
       >
@@ -328,7 +328,7 @@ export default function NuraDirectorChat() {
           rows={4}
           disabled={sending}
           placeholder="Ex.: Quais informações preciso reunir para avaliar o fluxo de caixa da empresa?"
-          className="w-full resize-y rounded-2xl border border-[#dbe7de] bg-[#edf4ed] p-4 text-sm text-[#173222] outline-none transition focus:border-[#28553b] focus:ring-2 focus:ring-[#28553b]/15 disabled:bg-gray-50"
+          className="w-full resize-y rounded-2xl border border-[#dbe7de] bg-[#dce7dc] p-4 text-sm text-[#173222] outline-none transition focus:border-[#28553b] focus:ring-2 focus:ring-[#28553b]/15 disabled:bg-gray-50"
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-[#668071]">
