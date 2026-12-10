@@ -78,6 +78,7 @@ type ProducerAccountsMetric = {
   status: SourceStatus;
   accountsWithHerd: number | null;
   animals: number | null;
+  unresolvedOwners: number | null;
   analyzedAnimals: number;
   complete: boolean;
   issue?: string;
@@ -139,6 +140,8 @@ type NuraExecutiveAuditDetails = {
   movimentacoesTitulares: AuditDataset;
   movimentacoesAdmin: AuditDataset;
   assinaturas: AuditDataset;
+  concessoesGratuitas: AuditDataset;
+  trials: AuditDataset;
   pagamentosGateway: AuditDataset;
   rebanho: AuditDataset;
   movimentacoesRebanho: AuditDataset;
@@ -190,11 +193,11 @@ export type NuraOperationalSnapshot =
         comissoes: CountMetric;
       };
       telemetria: {
-        status: "not_connected";
-        applicationLogs: false;
-        apiLatency: false;
-        pageUsage: false;
-        authFailureEvents: false;
+        status: "partial" | "not_connected";
+        applicationLogs: boolean;
+        apiLatency: boolean;
+        pageUsage: boolean;
+        authFailureEvents: boolean;
         note: string;
       };
       alertas: string[];
@@ -211,17 +214,19 @@ function auditRef(prefix: string, value: unknown): string | null {
   if ((typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") {
     return null;
   }
-  const digest = createHmac(
-    "sha256",
-    process.env.NURA_INTERNAL_TOKEN || process.env.SUPABASE_SERVICE_ROLE_KEY || "nura-audit-reference"
-  ).update(String(value)).digest("hex").slice(0, 12);
+  const secret = process.env.NURA_INTERNAL_TOKEN || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!secret) return null;
+  const digest = createHmac("sha256", secret)
+    .update(String(value))
+    .digest("hex")
+    .slice(0, 12);
   return `${prefix}_${digest}`;
 }
 
 function auditText(value: unknown, maxLength = 180): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   return value.trim()
-    .replace(/\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b/gi, "[e-mail omitido]")
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[e-mail omitido]")
     .slice(0, maxLength);
 }
 
@@ -384,9 +389,9 @@ function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
 
 async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<NuraExecutiveAuditDetails> {
   const [financeiroLancamentosTitulares, financeiroLancamentosAdmin,
-    movimentacoesTitulares, movimentacoesAdmin, assinaturas, pagamentosGateway, rebanho, engorda,
-    pastagens, piquetes, itensNutricao, aplicacoesNutricao, colaboradoresRTV, carteiraRTV,
-    comissoesRTV, leadsCheckout] = await Promise.all([
+    movimentacoesTitulares, movimentacoesAdmin, assinaturas, concessoesGratuitas, trials,
+    pagamentosGateway, rebanho, engorda, pastagens, piquetes, itensNutricao, aplicacoesNutricao,
+    colaboradoresRTV, carteiraRTV, atribuicoesRTV, comissoesRTV, leadsCheckout] = await Promise.all([
     readAuditDataset(
       db, "public.financeiro_lancamentos (titulares)",
       "Lançamentos financeiros exclusivamente das contas de produtores, excluída a conta Admin Master; não representam escrituração corporativa.",
@@ -480,6 +485,42 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
         data_fim: row.data_fim ?? null,
         criado_em: row.criado_em ?? null,
         atualizado_em: row.atualizado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.promocoes_concessoes",
+      "Concessões e gratuidades individuais; não representam pagamentos nem receita. Identificadores são pseudonimizados.",
+      () => db.from("promocoes_concessoes")
+        .select("id,user_id,tipo,plano,desconto,data_inicio,data_fim,ativo,concedido_por,criado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(50),
+      50,
+      row => ({
+        concessao_ref: auditRef("concessao", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        concedido_por_ref: auditRef("admin", row.concedido_por),
+        tipo: row.tipo ?? null,
+        plano: row.plano ?? null,
+        desconto_percentual: toFiniteNumber(row.desconto),
+        data_inicio: row.data_inicio ?? null,
+        data_fim: row.data_fim ?? null,
+        ativo: row.ativo ?? null,
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.assinaturas_trial",
+      "Trials temporários; são distintos de assinaturas pagas e de concessões administrativas.",
+      () => db.from("assinaturas_trial")
+        .select("id,user_id,status,started_at,expires_at,created_at", { count: "exact" })
+        .order("created_at", { ascending: false }).limit(50),
+      50,
+      row => ({
+        trial_ref: auditRef("trial", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        status: row.status ?? null,
+        iniciado_em: row.started_at ?? null,
+        expira_em: row.expires_at ?? null,
+        criado_em: row.created_at ?? null,
       })
     ),
     readAuditDataset(
@@ -674,6 +715,24 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       })
     ),
     readAuditDataset(
+      db, "public.rtv_atribuicoes_vendas",
+      "Vínculos comerciais registrados entre RTV, produtor e assinatura; a atribuição isolada não comprova pagamento.",
+      () => db.from("rtv_atribuicoes_vendas")
+        .select("id,rtv_id,produtor_user_id,assinatura_id,atribuido_por,atribuido_em,percentual_comissao,observacao", { count: "exact" })
+        .order("atribuido_em", { ascending: false }).limit(50),
+      50,
+      row => ({
+        atribuicao_ref: auditRef("atribuicao", row.id),
+        rtv_ref: auditRef("rtv", row.rtv_id),
+        titular_ref: auditRef("titular", row.produtor_user_id),
+        assinatura_ref: auditRef("assinatura", row.assinatura_id),
+        atribuido_por_ref: auditRef("admin", row.atribuido_por),
+        atribuido_em: row.atribuido_em ?? null,
+        percentual_comissao: toFiniteNumber(row.percentual_comissao),
+        observacao: auditText(row.observacao, 180),
+      })
+    ),
+    readAuditDataset(
       db, "public.rtv_comissoes",
       "Comissões e situação de repasse registradas; identificadores de pagamento foram omitidos.",
       () => db.from("rtv_comissoes")
@@ -723,7 +782,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
   );
   const engordaIds = engorda.rows.map(row => row.id).filter(Boolean);
 
-  const [movimentacoesRebanho, dadosSensores, associacoesEngorda, atribuicoesRTV] = await Promise.all([
+  const [movimentacoesRebanho, dadosSensores, associacoesEngorda] = await Promise.all([
     rebanho.dataset.status === "unavailable"
       ? Promise.resolve({ dataset: unavailableAuditDataset("public.animal_movimentacoes", "A fonte de animais está indisponível; não foi possível validar os vínculos das movimentações."), rows: [], queryComplete: false })
       : animalIds.length === 0
@@ -813,14 +872,6 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
               };
             }
           ),
-    Promise.resolve({
-      dataset: unavailableAuditDataset(
-        "public.rtv_atribuicoes_vendas",
-        "A fonte de atribuições RTV não foi localizada no esquema consultado; nenhuma tabela alternativa foi presumida."
-      ),
-      rows: [],
-      queryComplete: false,
-    }),
   ]);
 
   const partialAnimalScope = !rebanho.queryComplete;
@@ -832,6 +883,8 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
     movimentacoesTitulares: movimentacoesTitulares.dataset,
     movimentacoesAdmin: movimentacoesAdmin.dataset,
     assinaturas: assinaturas.dataset,
+    concessoesGratuitas: concessoesGratuitas.dataset,
+    trials: trials.dataset,
     pagamentosGateway: pagamentosGateway.dataset,
     rebanho: rebanho.dataset,
     movimentacoesRebanho: partialAnimalScope
@@ -1065,27 +1118,68 @@ async function readProducerAccounts(db: any): Promise<ProducerAccountsMetric> {
         status: "unavailable",
         accountsWithHerd: null,
         animals: null,
+        unresolvedOwners: null,
         analyzedAnimals: 0,
         complete: false,
         issue: "producer_accounts_query_failed",
-        note: "Não foi possível contar titulares com rebanho cadastrado.",
+        note: "Não foi possível consultar os titulares do rebanho.",
       };
     }
 
     const rows = (data ?? []) as Array<{ user_id?: string | null }>;
-    const complete = typeof count === "number" && count === rows.length;
-    const distinctAccounts = new Set(
+    const completeAnimals = typeof count === "number" && count === rows.length;
+    const distinctOwners = Array.from(new Set(
       rows.map((row) => row.user_id).filter((value): value is string => Boolean(value))
-    );
+    ));
+
+    if (distinctOwners.length === 0) {
+      return {
+        source: "public.animais",
+        status: completeAnimals ? "empty" : "partial",
+        accountsWithHerd: 0,
+        animals: completeAnimals ? rows.length : null,
+        unresolvedOwners: 0,
+        analyzedAnimals: rows.length,
+        complete: completeAnimals,
+        note: "A fonte foi consultada; não há titulares com animais cadastrados.",
+      };
+    }
+
+    const { data: profiles, error: profileError } = await db
+      .from("profiles")
+      .select("id")
+      .in("id", distinctOwners);
+
+    if (profileError) {
+      return {
+        source: "public.animais",
+        status: "partial",
+        accountsWithHerd: null,
+        animals: completeAnimals ? rows.length : null,
+        unresolvedOwners: null,
+        analyzedAnimals: rows.length,
+        complete: false,
+        issue: "producer_profile_validation_failed",
+        note: "Animais foram contados, mas não foi possível validar os titulares contra public.profiles.",
+      };
+    }
+
+    const knownOwners = new Set((profiles ?? []).map((row: { id: string }) => row.id));
+    const unresolvedOwners = distinctOwners.filter((owner) => !knownOwners.has(owner)).length;
+    const verifiedOwners = distinctOwners.length - unresolvedOwners;
 
     return {
       source: "public.animais",
-      status: !complete ? "partial" : rows.length === 0 ? "empty" : "available",
-      accountsWithHerd: complete ? distinctAccounts.size : null,
-      animals: complete ? rows.length : null,
+      status: !completeAnimals ? "partial" : unresolvedOwners > 0 ? "partial" : rows.length === 0 ? "empty" : "available",
+      accountsWithHerd: completeAnimals ? verifiedOwners : null,
+      animals: completeAnimals ? rows.length : null,
+      unresolvedOwners: completeAnimals ? unresolvedOwners : null,
       analyzedAnimals: rows.length,
-      complete,
-      note: "Conta distinta com ao menos um animal cadastrado. É um indicador operacional de titulares com rebanho, não uma classificação cadastral de todos os pecuaristas.",
+      complete: completeAnimals && unresolvedOwners === 0,
+      issue: unresolvedOwners > 0 ? "animal_owner_profile_unresolved" : undefined,
+      note: unresolvedOwners > 0
+        ? `${unresolvedOwners} titular(es) com animais não possuem perfil público correspondente; os registros não foram atribuídos a outra conta.`
+        : "Contas com rebanho contam apenas titulares encontrados em public.profiles; total de animais reflete a fonte public.animais.",
     };
   } catch {
     return {
@@ -1093,10 +1187,11 @@ async function readProducerAccounts(db: any): Promise<ProducerAccountsMetric> {
       status: "unavailable",
       accountsWithHerd: null,
       animals: null,
+      unresolvedOwners: null,
       analyzedAnimals: 0,
       complete: false,
       issue: "producer_accounts_runtime_error",
-      note: "Falha de execução ao contar titulares com rebanho.",
+      note: "Falha de execução ao validar titulares com rebanho.",
     };
   }
 }
@@ -1386,7 +1481,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       },
       produtores: {
         source: "public.animais", status: "unavailable", accountsWithHerd: null,
-        animals: null, analyzedAnimals: 0, complete: false,
+        animals: null, unresolvedOwners: null, analyzedAnimals: 0, complete: false,
         issue: "supabase_server_config_missing",
         note: "Base de titulares com rebanho indisponível.",
       },
@@ -1404,9 +1499,12 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
         comissoes: unavailable("public.rtv_comissoes"),
       },
       telemetria: {
-        status: "not_connected", applicationLogs: false, apiLatency: false,
-        pageUsage: false, authFailureEvents: false,
-        note: "Logs de aplicação, latência de APIs, uso de páginas e falhas de autenticação ainda não estão conectados a esta Diretoria.",
+        status: "partial",
+        applicationLogs: true,
+        apiLatency: false,
+        pageUsage: false,
+        authFailureEvents: false,
+        note: "O SDK Sentry está instalado para captura de exceções, mas o feed de eventos Sentry não está conectado à Diretoria. function_performance_logs está sem registros; latência real de APIs ainda não foi instrumentada.",
       },
       alertas: ["Supabase server-side não configurado; o relatório operacional está incompleto."],
     };
@@ -1484,7 +1582,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
     if (financeiroTitulares.status === "available") {
       alertas.push("Os totais financeiros disponíveis pertencem aos titulares/propriedades clientes, não à contabilidade da PecuariaTech.");
     }
-    alertas.push("Telemetria de erros, latência, navegação, sessões e falhas de autenticação ainda não está conectada.");
+    alertas.push("Monitoramento de eventos Sentry, latência de APIs, navegação, sessões e falhas de autenticação ainda está parcialmente conectado; consulte o Monitoramento ao vivo.");
     if (Object.values(auditoriaDetalhada).some(source => source.status === "partial" || source.status === "unavailable")) {
       alertas.push("A auditoria detalhada contém fontes parciais ou indisponíveis; consulte status, totalRecords, includedRecords e note antes de concluir a análise.");
     }
@@ -1506,12 +1604,12 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       leadsCheckout,
       rtv: { colaboradoresAtivos, carteira, atribuicoes, comissoes },
       telemetria: {
-        status: "not_connected",
-        applicationLogs: false,
+        status: "partial",
+        applicationLogs: true,
         apiLatency: false,
         pageUsage: false,
         authFailureEvents: false,
-        note: "O snapshot reflete registros persistidos nas fontes listadas; não é um fluxo de eventos em tempo real.",
+        note: "O SDK Sentry está instalado para captura de exceções, mas o feed de eventos Sentry não está conectado à Diretoria. function_performance_logs está sem registros; latência real de APIs ainda não foi instrumentada.",
       },
       alertas,
     };
