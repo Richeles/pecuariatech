@@ -94,8 +94,14 @@ REGRAS DE EVIDÊNCIA E ESCOPO:
   reconstruir UUIDs a partir dessas referências.
 - Movimentações de Rebanho, leituras de Sensores e associações animal–lote dependem das
   listas de animais/lotes consultadas. Respeite notes e status das coleções relacionadas.
-- financeiroLancamentos e movimentacoesTitulares representam registros dos produtores.
-  Não some esses valores com financeiroAdmin nem os classifique como receita corporativa.
+- auditoriaDetalhada.financeiroLancamentosTitulares e movimentacoesTitulares
+  são consultas filtradas para excluir o user_id do Admin Master. Representam somente
+  registros de produtores e jamais devem ser somadas como receita da PecuariaTech.
+- auditoriaDetalhada.financeiroLancamentosAdmin e movimentacoesAdmin são consultas
+  filtradas exclusivamente pelo user_id do Admin Master. Examine esses registros no
+  contexto administrativo, mas não os classifique automaticamente como receita SaaS,
+  faturamento, caixa ou escrituração corporativa: titularidade da conta não comprova
+  natureza empresarial nem conciliação.
 - auditoriaDetalhada.pagamentosGateway mantém a distinção entre evento e liquidação:
   validado é apenas um marcador de registro, não prova de conciliação.
 - auditoriaDetalhada.leadsCheckout não contém e-mails e cobre somente a tabela de checkout
