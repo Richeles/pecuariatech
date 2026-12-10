@@ -69,7 +69,7 @@ export default function NuraFinancialLedger(){
   const totalPages=report?.page.totalPages??1;
   const rows=scope==="legacy"?(report?.legacy.records??[]):(report?.officialLedger.records??[]);
 
-  return <section className="overflow-hidden rounded-3xl border border-[#cddfc4] bg-[#f7faf2] shadow-sm">
+  return <section className="overflow-hidden rounded-3xl border border-[#cddfc4] bg-[#edf4ed] shadow-sm">
     <header className="bg-gradient-to-r from-[#e4efdc] via-[#edf5e7] to-[#dcebd3] px-6 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -77,7 +77,7 @@ export default function NuraFinancialLedger(){
           <h2 className="mt-2 text-2xl font-black text-[#173b27]">Movimentações históricas</h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#526b50]">Consulta sem filtro de datas. O razão oficial reúne as fontes financeiras atuais; origens legadas e eventos de gateway permanecem separados até conciliação.</p>
         </div>
-        <button type="button" onClick={()=>void load()} disabled={loading} className="rounded-xl border border-[#b9ceb0] bg-[#f7faf2] px-4 py-2 text-xs font-bold text-[#214b2f] hover:bg-[#e8f1e2] disabled:opacity-50">{loading?"Atualizando…":"Atualizar razão"}</button>
+        <button type="button" onClick={()=>void load()} disabled={loading} className="rounded-xl border border-[#b9ceb0] bg-[#edf4ed] px-4 py-2 text-xs font-bold text-[#214b2f] hover:bg-[#dfeadf] disabled:opacity-50">{loading?"Atualizando…":"Atualizar razão"}</button>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[#557564]">
         <span className={"rounded-full px-3 py-1 font-bold "+(report?.officialLedger.complete?"bg-emerald-100 text-emerald-900":"bg-amber-100 text-amber-900")}>{report?.officialLedger.complete?"Razão oficial integralmente consultado":"Razão oficial parcial"}</span>
@@ -93,7 +93,7 @@ export default function NuraFinancialLedger(){
       <div className="grid gap-3 md:grid-cols-3">
         <SummaryCard title="Admin Master" amount={report.summary.adminMaster.result} detail={report.summary.adminMaster.records+" movimentos · "+money(report.summary.adminMaster.receipts)+" entradas · "+money(report.summary.adminMaster.expenses)+" saídas"}/>
         <SummaryCard title="Outros titulares" amount={report.summary.otherTenants.result} detail={report.summary.otherTenants.records+" movimentos · "+report.summary.otherTenants.holders+" titulares"} note="Não representa receita da PecuariaTech."/>
-        <div className="rounded-2xl border border-[#d4e2cb] bg-[#e6f0df] p-4">
+        <div className="rounded-2xl border border-[#d4e2cb] bg-[#e1ebe2] p-4">
           <p className="text-xs font-bold uppercase tracking-wide text-[#617b5b]">Total da plataforma</p>
           <p className="mt-2 text-2xl font-black text-[#173b27]">{report.summary.combinedPlatform.records.toLocaleString("pt-BR")} movimentos</p>
           <p className="mt-1 text-xs text-[#617b5b]">{money(report.summary.combinedPlatform.receipts)} entradas · {money(report.summary.combinedPlatform.expenses)} saídas</p>
@@ -104,7 +104,7 @@ export default function NuraFinancialLedger(){
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div><h3 className="text-lg font-black text-[#173b27]">{scopeLabel[scope]}</h3><p className="mt-1 text-xs text-[#617b5b]">{scope==="legacy"?"Fontes fora do razão unificado; não somar automaticamente.":totalRecords.toLocaleString("pt-BR")+" registro(s) na fonte filtrada."}</p></div>
         <label className="flex flex-col gap-1 text-xs font-bold text-[#526b50]">Escopo da consulta
-          <select value={scope} onChange={e=>{setScope(e.target.value as Scope);setPage(1);}} className="rounded-xl border border-[#cddfc4] bg-[#fbfdf7] px-3 py-2 text-sm text-[#173b27]">
+          <select value={scope} onChange={e=>{setScope(e.target.value as Scope);setPage(1);}} className="rounded-xl border border-[#cddfc4] bg-[#eff5ef] px-3 py-2 text-sm text-[#173b27]">
             <option value="all">Todas as movimentações oficiais</option>
             <option value="admin_master">Admin Master</option>
             <option value="other_tenants">Outros titulares</option>
@@ -115,8 +115,8 @@ export default function NuraFinancialLedger(){
 
       {scope==="legacy"?<LegacyTable records={rows as LegacyMovement[]}/>:<div className="overflow-x-auto rounded-2xl border border-[#d4e2cb]">
         <table className="min-w-full border-collapse text-left text-xs">
-          <thead className="bg-[#e8f1e2] text-[#31533a]"><tr><th className="px-3 py-3 font-black">Data</th><th className="px-3 py-3 font-black">Movimentação</th><th className="px-3 py-3 font-black">Titular</th><th className="px-3 py-3 font-black">Origem</th><th className="px-3 py-3 text-right font-black">Valor</th></tr></thead>
-          <tbody>{report.officialLedger.records.map((row,i)=><tr key={row.recordRef??i} className="border-t border-[#e0ead9] odd:bg-[#f8fbf4] even:bg-[#f0f6e9]">
+          <thead className="bg-[#dfeadf] text-[#31533a]"><tr><th className="px-3 py-3 font-black">Data</th><th className="px-3 py-3 font-black">Movimentação</th><th className="px-3 py-3 font-black">Titular</th><th className="px-3 py-3 font-black">Origem</th><th className="px-3 py-3 text-right font-black">Valor</th></tr></thead>
+          <tbody>{report.officialLedger.records.map((row,i)=><tr key={row.recordRef??i} className="border-t border-[#e0ead9] odd:bg-[#edf4ed] even:bg-[#e3ede4]">
             <td className="whitespace-nowrap px-3 py-3 text-[#526b50]">{dateText(row.date)}</td>
             <td className="min-w-[220px] px-3 py-3"><p className="font-bold text-[#173b27]">{row.description??"Sem descrição"}</p><p className="mt-1 text-[10px] text-[#71866b]">{row.category??"Sem categoria"} · {row.type??"Tipo não classificado"}</p></td>
             <td className="whitespace-nowrap px-3 py-3 text-[#526b50]">{row.scope==="admin_master"?"Admin Master":row.holderRef??"Titular não identificado"}</td>
@@ -127,12 +127,12 @@ export default function NuraFinancialLedger(){
         {report.officialLedger.records.length===0?<p className="p-5 text-sm text-[#617b5b]">Nenhum registro nesta página. Isso não equivale a falha de consulta.</p>:null}
       </div>}
 
-      {scope!=="legacy"?<p className="rounded-xl bg-[#edf4e7] p-3 text-xs leading-relaxed text-[#526b50]">{report.officialLedger.note}</p>:null}
+      {scope!=="legacy"?<p className="rounded-xl bg-[#e6efe6] p-3 text-xs leading-relaxed text-[#526b50]">{report.officialLedger.note}</p>:null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-[#617b5b]">Página {report.page.current} de {report.page.totalPages} · {totalRecords.toLocaleString("pt-BR")} registro(s)</p>
         <div className="flex gap-2">
-          <button type="button" onClick={()=>setPage(p=>Math.max(1,p-1))} disabled={loading||page<=1} className="rounded-xl border border-[#cddfc4] bg-[#fbfdf7] px-4 py-2 text-xs font-bold text-[#31533a] disabled:opacity-40">Anterior</button>
-          <button type="button" onClick={()=>setPage(p=>Math.min(totalPages,p+1))} disabled={loading||page>=totalPages} className="rounded-xl border border-[#cddfc4] bg-[#fbfdf7] px-4 py-2 text-xs font-bold text-[#31533a] disabled:opacity-40">Próxima</button>
+          <button type="button" onClick={()=>setPage(p=>Math.max(1,p-1))} disabled={loading||page<=1} className="rounded-xl border border-[#cddfc4] bg-[#eff5ef] px-4 py-2 text-xs font-bold text-[#31533a] disabled:opacity-40">Anterior</button>
+          <button type="button" onClick={()=>setPage(p=>Math.min(totalPages,p+1))} disabled={loading||page>=totalPages} className="rounded-xl border border-[#cddfc4] bg-[#eff5ef] px-4 py-2 text-xs font-bold text-[#31533a] disabled:opacity-40">Próxima</button>
         </div>
       </div>
 
@@ -144,19 +144,19 @@ export default function NuraFinancialLedger(){
         <div className="mt-3 space-y-2">{report.legacy.sources.map(source=><div key={source.source} className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-200 pt-2 text-[11px] text-amber-950"><span>{source.source}</span><span>{source.totalRecords??"n/d"} · {statusText[source.status]}</span></div>)}</div>
       </section>:null}
 
-      <section className="rounded-2xl border border-[#d4e2cb] bg-[#eef5e8] p-4">
+      <section className="rounded-2xl border border-[#d4e2cb] bg-[#e5eee5] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-black text-[#173b27]">Eventos Mercado Pago</h3><StatusPill status={report.gateway.status}/></div>
         <p className="mt-2 text-xs leading-relaxed text-[#526b50]">{report.gateway.note}</p>
         <p className="mt-3 text-sm font-black text-[#173b27]">{report.gateway.totalEvents??"n/d"} evento(s) · {report.gateway.validatedEvents??"n/d"} validados · {report.gateway.unvalidatedEvents??"n/d"} não validados</p>
-        {report.gateway.records.map((event,i)=><div key={event.eventRef??i} className="mt-3 rounded-xl border border-[#d4e2cb] bg-[#f7faf2] p-3 text-xs"><p className="font-bold text-[#173b27]">{event.source} · {event.event}</p><p className="mt-1 text-[#526b50]">{dateText(event.occurredAt)} · {event.plan??"Plano n/d"} · {money(event.value)}</p><p className="mt-1 font-semibold text-amber-800">{event.validated===true?"Marcado como validado":"Não validado; não tratar como recebimento conciliado"}</p>{event.invalidationReason?<p className="mt-1 text-[#526b50]">{event.invalidationReason}</p>:null}</div>)}
+        {report.gateway.records.map((event,i)=><div key={event.eventRef??i} className="mt-3 rounded-xl border border-[#d4e2cb] bg-[#edf4ed] p-3 text-xs"><p className="font-bold text-[#173b27]">{event.source} · {event.event}</p><p className="mt-1 text-[#526b50]">{dateText(event.occurredAt)} · {event.plan??"Plano n/d"} · {money(event.value)}</p><p className="mt-1 font-semibold text-amber-800">{event.validated===true?"Marcado como validado":"Não validado; não tratar como recebimento conciliado"}</p>{event.invalidationReason?<p className="mt-1 text-[#526b50]">{event.invalidationReason}</p>:null}</div>)}
       </section>
-      <div className="rounded-xl border border-[#d4e2cb] bg-[#f0f6e9] p-4"><h3 className="font-black text-[#173b27]">Regras de leitura executiva</h3>{report.notes.map((note,i)=><p key={i} className="mt-2 text-xs leading-relaxed text-[#526b50]">• {note}</p>)}</div>
+      <div className="rounded-xl border border-[#d4e2cb] bg-[#e3ede4] p-4"><h3 className="font-black text-[#173b27]">Regras de leitura executiva</h3>{report.notes.map((note,i)=><p key={i} className="mt-2 text-xs leading-relaxed text-[#526b50]">• {note}</p>)}</div>
     </div>:!loading&&!error?<p className="p-6 text-sm text-[#617b5b]">Aguardando consulta financeira.</p>:<p className="p-6 text-sm text-[#617b5b]">Lendo o histórico oficial e as fontes auxiliares…</p>}
   </section>;
 }
 
 function SummaryCard({title,amount,detail,note}:{title:string;amount:number;detail:string;note?:string}){
-  return <article className="rounded-2xl border border-[#d4e2cb] bg-[#f0f6e9] p-4"><p className="text-xs font-bold uppercase tracking-wide text-[#617b5b]">{title}</p><p className="mt-2 text-2xl font-black text-[#173b27]">{money(amount)}</p><p className="mt-1 text-xs text-[#617b5b]">{detail}</p>{note?<p className="mt-1 text-[11px] text-[#617b5b]">{note}</p>:null}</article>;
+  return <article className="rounded-2xl border border-[#d4e2cb] bg-[#e3ede4] p-4"><p className="text-xs font-bold uppercase tracking-wide text-[#617b5b]">{title}</p><p className="mt-2 text-2xl font-black text-[#173b27]">{money(amount)}</p><p className="mt-1 text-xs text-[#617b5b]">{detail}</p>{note?<p className="mt-1 text-[11px] text-[#617b5b]">{note}</p>:null}</article>;
 }
 function StatusPill({status}:{status:Status}){
   return <span className={"rounded-full px-3 py-1 text-[10px] font-black "+pill[status]}>{statusText[status]}</span>;
