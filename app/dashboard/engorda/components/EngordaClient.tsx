@@ -76,37 +76,16 @@ export default function EngordaClient() {
     : null;
 
   const interpretacaoGMD =
-    gmd === null
-      ? "AGUARDANDO DADOS"
-      : gmd > 1.2
-        ? "DESEMPENHO SUPERIOR"
-        : gmd > 0.8
-          ? "DESEMPENHO MODERADO"
-          : "ATENÇÃO";
-  const corGMD =
-    gmd === null
-      ? "text-[#A7F3D0]/55"
-      : gmd > 1.2
-        ? "text-emerald-400"
-        : gmd > 0.8
-          ? "text-yellow-400"
-          : "text-red-400";
+    gmd === null ? "AGUARDANDO DADOS" : "MÉDIA REGISTRADA";
+  const corGMD = "text-[#A7F3D0]/75";
   const impactoGMD =
     gmd === null
-      ? "Sem GMD consolidado disponível"
-      : gmd > 1.2
-        ? "Ganho acima do parâmetro de referência"
-        : gmd > 0.8
-          ? "Dentro da faixa de referência"
-          : "Abaixo da faixa de referência";
+      ? "Sem GMD consolidado disponível."
+      : "Média dos registros disponíveis; benchmark regional ainda não configurado.";
   const acaoGMD =
     gmd === null
-      ? "Registrar pesagens individuais válidas"
-      : gmd > 1.2
-        ? "Manter protocolo e acompanhar evolução"
-        : gmd > 0.8
-          ? "Revisar dados de dieta e evolução"
-          : "Validar pesagens e manejo alimentar";
+      ? "Registrar pesagens individuais válidas."
+      : "Comparar somente após validar referência para categoria, sistema de produção e período.";
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0F2A1A] via-[#1A3F2A] to-[#0F2A1A] p-4 md:p-8">
@@ -152,7 +131,7 @@ export default function EngordaClient() {
         {/* KPIs EXECUTIVOS */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-5">
-            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">GMD</div>
+            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">GMD registrado</div>
             <div className={`text-3xl font-bold ${corGMD} mt-1`}>{gmd === null ? "—" : `${gmd.toFixed(3)} kg/dia`}</div>
             <div className="text-xs text-[#34D399] mt-1 font-bold">{interpretacaoGMD}</div>
             <div className="text-xs text-[#A7F3D0]/40 mt-1">{impactoGMD}</div>
@@ -199,7 +178,7 @@ export default function EngordaClient() {
               <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Benchmark</div>
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <div>
-                  <div className="text-xs text-[#A7F3D0]/40">GMD consolidado da fazenda</div>
+                  <div className="text-xs text-[#A7F3D0]/40">Média dos registros consolidados da fazenda</div>
                   <div className="text-lg font-bold text-white">{gmd === null ? "—" : gmd.toFixed(3)}</div>
                 </div>
                 <div>
