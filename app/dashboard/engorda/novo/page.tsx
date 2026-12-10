@@ -11,7 +11,6 @@ export default function NovoLote() {
   const [erro, setErro] = useState<string | null>(null);
 
   const [form, setForm] = useState({
-    user_id: "96a1a441-c0f6-43b2-9cb7-4fadc17fd261",
     lote: "",
     peso_inicial: "",
     peso_final: "",
