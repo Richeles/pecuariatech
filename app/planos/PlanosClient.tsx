@@ -15,10 +15,18 @@ from "@/app/components/i18n/LanguageSwitcher";
 
 type Lang = "pt" | "es";
 
-type Periodo =
-  | "mensal"
-  | "trimestral"
-  | "anual";
+type Periodo = "mensal" | "trimestral" | "anual";
+
+type PlanoCatalogo = {
+  codigo: string;
+  nome: string;
+  nivel: number;
+  preco_mensal: number | null;
+  preco_trimestral: number | null;
+  preco_anual: number | null;
+  beneficios_pt: string[];
+  beneficios_es: string[];
+};
 
 /* =========================================================
    TEXTOS
@@ -102,76 +110,31 @@ const PLANOS = {
   pt: [
     {
       id: "basico",
-      nome: "Básico",
       descricao:
         "Para quem quer sair do caderno, organizar a fazenda e ganhar clareza operacional no dia a dia.",
-      mensal: 189.97,
-      beneficios: [
-        "Dashboard simples e intuitivo",
-        "Controle básico de rebanho",
-        "Controle essencial de pastagem",
-        "Relatório mensal automático",
-      ],
     },
-
     {
       id: "profissional",
-      nome: "Profissional",
       descricao:
         "Para produtores que precisam compreender os números da operação com maior precisão.",
-      mensal: 389.97,
-      beneficios: [
-        "Relatórios avançados",
-        "Exportação Excel",
-        "Indicadores financeiros",
-        "Alertas inteligentes",
-      ],
     },
-
     {
       id: "ultra",
-      nome: "Ultra",
       destaque: true,
       descricao:
         "Tomada de decisão com IA operacional e inteligência pecuária avançada.",
-      mensal: 589.97,
-      beneficios: [
-        "IA operacional",
-        "Análises avançadas",
-        "Alertas estratégicos",
-        "Motor analítico",
-      ],
     },
-
     {
       id: "empresarial",
-      nome: "Empresarial",
       descricao:
         "Gestão integrada para operações com múltiplas fazendas e equipes.",
-      mensal: 789.97,
-      beneficios: [
-        "Gestão de equipes",
-        "Governança operacional",
-        "Relatórios personalizados",
-        "Multioperações",
-      ],
     },
-
     {
       id: "dominus",
-      nome: "Dominus 360°",
       descricao:
         "Camada executiva premium com CFO Autônomo e inteligência financeira.",
-      mensal: 989.97,
-      beneficios: [
-        "CFO Autônomo",
-        "IA preditiva",
-        "Valuation financeiro",
-        "Suporte prioritário",
-      ],
     },
   ],
-
   es: [],
 };
 
@@ -201,11 +164,48 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
       ? "es"
       : "pt";
 
-  const [periodo, setPeriodo] =
-    useState<Periodo>("mensal");
+  const [periodo, setPeriodo] = useState<Periodo>("mensal");
+  const [catalogo, setCatalogo] = useState<PlanoCatalogo[]>([]);
+  const [catalogoCarregando, setCatalogoCarregando] = useState(true);
+  const [catalogoErro, setCatalogoErro] = useState("");
+  const [promocoes, setPromocoes] = useState<PromocaoAtiva[]>([]);
 
-  const [promocoes, setPromocoes] =
-    useState<PromocaoAtiva[]>([]);
+  useEffect(() => {
+    let ativo = true;
+
+    async function carregarCatalogo() {
+      try {
+        setCatalogoCarregando(true);
+        setCatalogoErro("");
+
+        const resposta = await fetch("/api/planos/precos", {
+          method: "GET",
+          cache: "no-store",
+        });
+        const dados = await resposta.json().catch(() => null);
+
+        if (!resposta.ok || !Array.isArray(dados)) {
+          throw new Error(dados?.error || "Falha ao consultar o catálogo oficial.");
+        }
+
+        if (ativo) setCatalogo(dados as PlanoCatalogo[]);
+      } catch (erro) {
+        console.error("[PLANOS][CATALOGO]", erro);
+        if (ativo) {
+          setCatalogoErro(
+            lang === "es"
+              ? "No fue posible cargar los precios oficiales. Inténtelo de nuevo."
+              : "Não foi possível carregar os preços oficiais. Tente novamente."
+          );
+        }
+      } finally {
+        if (ativo) setCatalogoCarregando(false);
+      }
+    }
+
+    void carregarCatalogo();
+    return () => { ativo = false; };
+  }, [lang]);
 
   useEffect(() => {
     let ativo = true;
@@ -244,29 +244,17 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
   const t =
     TEXTS[lang as keyof typeof TEXTS];
 
-  const planos =
+  const definicoesPlanos =
     PLANOS[lang as keyof typeof PLANOS]?.length
       ? PLANOS[lang as keyof typeof PLANOS]
       : PLANOS.pt;
 
-  function calcularPreco(
-    mensal: number
-  ) {
-
-    if (
-      periodo === "mensal"
-    ) {
-      return mensal;
-    }
-
-    if (
-      periodo === "trimestral"
-    ) {
-      return mensal * 2.7;
-    }
-
-    return mensal * 10;
-  }
+  // Os cartões dependem da existência do plano e dos preços oficiais no Supabase.
+  const planos = definicoesPlanos.flatMap((definicao) => {
+    const codigo = definicao.id === "dominus" ? "premium_dominus" : definicao.id;
+    const registro = catalogo.find((item) => item.codigo === codigo);
+    return registro ? [{ ...definicao, codigo, catalogo: registro }] : [];
+  });
 
   /* =========================================================
      FUNÇÃO ASSINAR CORRIGIDA (com locale)
@@ -479,22 +467,33 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
         "
       >
 
-        {planos.map((plano) => {
+        {catalogoCarregando ? (
+          <div className="xl:col-span-5 rounded-3xl border border-emerald-900/40 bg-[#10241b]/95 p-10 text-center text-emerald-100/75">
+            {lang === "es" ? "Consultando precios oficiales..." : "Consultando preços oficiais..."}
+          </div>
+        ) : catalogoErro ? (
+          <div className="xl:col-span-5 rounded-3xl border border-red-400/30 bg-red-400/10 p-8 text-center text-red-100">
+            {catalogoErro}
+          </div>
+        ) : planos.length === 0 ? (
+          <div className="xl:col-span-5 rounded-3xl border border-amber-400/30 bg-amber-400/10 p-8 text-center text-amber-100">
+            {lang === "es" ? "Catálogo no disponible." : "Catálogo indisponível."}
+          </div>
+        ) : planos.map((plano) => {
 
-          const preco =
-            calcularPreco(
-              plano.mensal
-            );
+          const preco = plano.catalogo[`preco_${periodo}`];
+          const beneficios =
+            lang === "es"
+              ? plano.catalogo.beneficios_es
+              : plano.catalogo.beneficios_pt;
 
-          const planoPromocaoId =
-            plano.id === "dominus"
-              ? "premium_dominus"
-              : plano.id;
+          const planoPromocaoId = plano.codigo;
 
           const instanteValidacao = Date.now();
 
           const promocaoAplicavel =
-            promocoes.find((campanha) => {
+            preco !== null
+              ? promocoes.find((campanha) => {
               const desconto = Number(campanha.desconto);
 
               if (
@@ -520,9 +519,10 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
                 instanteValidacao >= inicio &&
                 instanteValidacao <= fim
               );
-            }) ?? null;
+            }) ?? null
+              : null;
 
-          const precoBaseCentavos = Math.round(preco * 100);
+          const precoBaseCentavos = Math.round((preco ?? 0) * 100);
 
           const precoFinalCentavos =
             promocaoAplicavel
@@ -751,7 +751,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
                 "
               >
 
-                {plano.beneficios.map(
+                {beneficios.map(
                   (beneficio) => (
 
                     <div
@@ -790,10 +790,10 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
               {/* BUTTON */}
 
               <button
-                disabled={readOnly}
+                disabled={readOnly || preco === null}
                 aria-disabled={readOnly}
                 onClick={() => {
-                  if (!readOnly) assinar(plano.id);
+                  if (!readOnly && preco !== null) assinar(plano.codigo);
                 }}
                 className={`
                   mt-8

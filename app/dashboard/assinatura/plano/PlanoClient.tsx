@@ -16,10 +16,10 @@ type PlanoId =
   | "dominus";
 
 type PrecoPlano = {
-  plano_codigo: string;
-  preco_mensal: number | string | null;
-  preco_trimestral: number | string | null;
-  preco_anual: number | string | null;
+  codigo: string;
+  preco_mensal: number | null;
+  preco_trimestral: number | null;
+  preco_anual: number | null;
 };
 
 type Plano = {
@@ -219,27 +219,23 @@ export default function PlanoClient() {
         setPrecosCarregando(true);
         setPrecosErro("");
 
-        const { data, error } = await supabase
-          .from("planos_precos")
-          .select(
-            "plano_codigo, preco_mensal, preco_trimestral, preco_anual"
-          )
-          .eq("ativo", true);
+        const resposta = await fetch("/api/planos/precos", {
+          method: "GET",
+          cache: "no-store",
+        });
+        const dados = await resposta.json().catch(() => null);
 
-        if (error) {
-          throw error;
+        if (!resposta.ok || !Array.isArray(dados)) {
+          throw new Error(dados?.error || "Falha ao consultar preços oficiais.");
         }
 
         const mapa: Precos = {};
 
-        for (const registro of (data ?? []) as PrecoPlano[]) {
-          const codigo = registro.plano_codigo;
-
-          mapa[codigo] = {
-            mensal: extrairPreco(registro.preco_mensal) ?? undefined,
-            trimestral:
-              extrairPreco(registro.preco_trimestral) ?? undefined,
-            anual: extrairPreco(registro.preco_anual) ?? undefined,
+        for (const registro of dados as PrecoPlano[]) {
+          mapa[registro.codigo] = {
+            mensal: registro.preco_mensal ?? undefined,
+            trimestral: registro.preco_trimestral ?? undefined,
+            anual: registro.preco_anual ?? undefined,
           };
         }
 
