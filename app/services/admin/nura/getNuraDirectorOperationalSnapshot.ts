@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHmac } from "node:crypto";
+
 import { createClient } from "@supabase/supabase-js";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
@@ -118,6 +120,48 @@ type PricingMetric = {
   note: string;
 };
 
+
+type AuditDataset = {
+  source: string;
+  status: SourceStatus;
+  totalRecords: number | null;
+  analyzedRecords: number;
+  includedRecords: number;
+  complete: boolean;
+  records: Array<Record<string, unknown>>;
+  issue?: string;
+  note: string;
+};
+
+type NuraExecutiveAuditDetails = {
+  financeiroLancamentosTitulares: AuditDataset;
+  financeiroLancamentosAdmin: AuditDataset;
+  movimentacoesTitulares: AuditDataset;
+  movimentacoesAdmin: AuditDataset;
+  assinaturas: AuditDataset;
+  pagamentosGateway: AuditDataset;
+  rebanho: AuditDataset;
+  movimentacoesRebanho: AuditDataset;
+  dadosSensores: AuditDataset;
+  engorda: AuditDataset;
+  associacoesEngorda: AuditDataset;
+  pastagens: AuditDataset;
+  piquetes: AuditDataset;
+  itensNutricao: AuditDataset;
+  aplicacoesNutricao: AuditDataset;
+  colaboradoresRTV: AuditDataset;
+  carteiraRTV: AuditDataset;
+  atribuicoesRTV: AuditDataset;
+  comissoesRTV: AuditDataset;
+  leadsCheckout: AuditDataset;
+};
+
+type LoadedAuditDataset = {
+  dataset: AuditDataset;
+  rows: any[];
+  queryComplete: boolean;
+};
+
 export type NuraOperationalSnapshot =
   | {
       authorized: false;
@@ -128,6 +172,7 @@ export type NuraOperationalSnapshot =
       authorized: true;
       generatedAt: string;
       scope: "aggregated_operational_snapshot";
+      auditoriaDetalhada: NuraExecutiveAuditDetails;
       aplicacao: ApplicationMetric;
       assinaturas: SubscriptionMetric;
       modulos: Record<string, CountMetric>;
@@ -159,6 +204,658 @@ function toFiniteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const number = typeof value === "number" ? value : Number(value);
   return Number.isFinite(number) ? number : null;
+}
+
+
+function auditRef(prefix: string, value: unknown): string | null {
+  if ((typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") {
+    return null;
+  }
+  const digest = createHmac(
+    "sha256",
+    process.env.NURA_INTERNAL_TOKEN || process.env.SUPABASE_SERVICE_ROLE_KEY || "nura-audit-reference"
+  ).update(String(value)).digest("hex").slice(0, 12);
+  return `${prefix}_${digest}`;
+}
+
+function auditText(value: unknown, maxLength = 180): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value.trim()
+    .replace(/\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b/gi, "[e-mail omitido]")
+    .slice(0, maxLength);
+}
+
+function emptyAuditDataset(source: string, note: string): AuditDataset {
+  return {
+    source,
+    status: "empty",
+    totalRecords: 0,
+    analyzedRecords: 0,
+    includedRecords: 0,
+    complete: true,
+    records: [],
+    note,
+  };
+}
+
+function unavailableAuditDataset(source: string, note: string): AuditDataset {
+  return {
+    source,
+    status: "unavailable",
+    totalRecords: null,
+    analyzedRecords: 0,
+    includedRecords: 0,
+    complete: false,
+    records: [],
+    issue: "source_unavailable",
+    note,
+  };
+}
+
+function markAuditDatasetPartial(dataset: AuditDataset, note: string): AuditDataset {
+  return {
+    ...dataset,
+    status: dataset.status === "unavailable" ? "unavailable" : "partial",
+    complete: false,
+    note: `${dataset.note} ${note}`.trim(),
+  };
+}
+
+async function readAuditDataset(
+  db: any,
+  source: string,
+  note: string,
+  query: () => Promise<any>,
+  includeLimit: number,
+  mapRow: (row: any) => Record<string, unknown>
+): Promise<LoadedAuditDataset> {
+  try {
+    const { data, error, count } = await query();
+    if (error) {
+      console.error("[NURA_DIRETORIA][AUDIT]", source, error.code ?? "query_failed");
+      return {
+        dataset: unavailableAuditDataset(source, note),
+        rows: [],
+        queryComplete: false,
+      };
+    }
+
+    const rows = Array.isArray(data) ? data : [];
+    const includedRows = rows.slice(0, includeLimit);
+    const mappedRecords = includedRows.map(mapRow);
+    const totalRecords = typeof count === "number" ? count : null;
+    const complete =
+      totalRecords !== null &&
+      totalRecords === rows.length &&
+      includedRows.length === rows.length;
+    const status: SourceStatus =
+      totalRecords === 0 && complete
+        ? "empty"
+        : complete
+          ? "available"
+          : "partial";
+
+    return {
+      dataset: {
+        source,
+        status,
+        totalRecords,
+        analyzedRecords: rows.length,
+        includedRecords: mappedRecords.length,
+        complete,
+        records: mappedRecords,
+        note: complete
+          ? note
+          : `${note} Detalhamento parcial: registros recentes limitados a ${includeLimit}; totalRecords informa o total consultado quando disponível.`,
+      },
+      rows,
+      queryComplete: totalRecords !== null && totalRecords === rows.length,
+    };
+  } catch {
+    return {
+      dataset: unavailableAuditDataset(source, note),
+      rows: [],
+      queryComplete: false,
+    };
+  }
+}
+
+
+function compactExecutiveAuditDetails(
+  details: NuraExecutiveAuditDetails,
+  maxCharacters = 45000
+): NuraExecutiveAuditDetails {
+  const compacted = { ...details };
+  const keys = Object.keys(compacted) as Array<keyof NuraExecutiveAuditDetails>;
+  let currentSize = JSON.stringify(compacted).length;
+
+  while (currentSize > maxCharacters) {
+    let reduced = false;
+
+    for (const key of keys) {
+      const dataset = compacted[key];
+      if (dataset.records.length <= 5) continue;
+
+      const previousCount = dataset.records.length;
+      const nextCount = Math.max(5, Math.floor(previousCount * 0.75));
+      compacted[key] = {
+        ...dataset,
+        status: dataset.status === "unavailable" ? "unavailable" : "partial",
+        complete: false,
+        includedRecords: nextCount,
+        records: dataset.records.slice(0, nextCount),
+        note: `${dataset.note} Amostra compactada para respeitar o limite do contexto da NURA (${previousCount} para ${nextCount} registros incluídos).`,
+      };
+      reduced = true;
+    }
+
+    if (!reduced) break;
+    currentSize = JSON.stringify(compacted).length;
+  }
+
+  return compacted;
+}
+
+function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
+  const note = "Detalhamento indisponível porque a conexão server-side do Supabase não foi configurada.";
+  return {
+    financeiroLancamentosTitulares: unavailableAuditDataset("public.financeiro_lancamentos", note),
+    financeiroLancamentosAdmin: unavailableAuditDataset("public.financeiro_lancamentos", note),
+    movimentacoesTitulares: unavailableAuditDataset("public.movimentacoes", note),
+    movimentacoesAdmin: unavailableAuditDataset("public.movimentacoes", note),
+    assinaturas: unavailableAuditDataset("public.assinaturas", note),
+    pagamentosGateway: unavailableAuditDataset("public.financeiro_logs", note),
+    rebanho: unavailableAuditDataset("public.animais", note),
+    movimentacoesRebanho: unavailableAuditDataset("public.animal_movimentacoes", note),
+    dadosSensores: unavailableAuditDataset("public.animal_dados", note),
+    engorda: unavailableAuditDataset("public.engorda", note),
+    associacoesEngorda: unavailableAuditDataset("public.engorda_animais", note),
+    pastagens: unavailableAuditDataset("public.pastagens", note),
+    piquetes: unavailableAuditDataset("public.piquetes", note),
+    itensNutricao: unavailableAuditDataset("public.nutricao_itens", note),
+    aplicacoesNutricao: unavailableAuditDataset("public.nutricao_aplicacoes", note),
+    colaboradoresRTV: unavailableAuditDataset("public.rtv_colaboradores", note),
+    carteiraRTV: unavailableAuditDataset("public.rtv_carteira", note),
+    atribuicoesRTV: unavailableAuditDataset("public.rtv_atribuicoes_vendas", note),
+    comissoesRTV: unavailableAuditDataset("public.rtv_comissoes", note),
+    leadsCheckout: unavailableAuditDataset("public.leads_checkout_abandonado", note),
+  };
+}
+
+async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<NuraExecutiveAuditDetails> {
+  const [financeiroLancamentosTitulares, financeiroLancamentosAdmin,
+    movimentacoesTitulares, movimentacoesAdmin, assinaturas, pagamentosGateway, rebanho, engorda,
+    pastagens, piquetes, itensNutricao, aplicacoesNutricao, colaboradoresRTV, carteiraRTV,
+    comissoesRTV, leadsCheckout] = await Promise.all([
+    readAuditDataset(
+      db, "public.financeiro_lancamentos (titulares)",
+      "Lançamentos financeiros exclusivamente das contas de produtores, excluída a conta Admin Master; não representam escrituração corporativa.",
+      () => db.from("financeiro_lancamentos")
+        .select("id,user_id,data,tipo,valor,categoria,descricao,criado_em", { count: "exact" })
+        .neq("user_id", adminUserId)
+        .order("data", { ascending: false }).limit(30),
+      30,
+      row => ({
+        registro_ref: auditRef("lancamento", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        data: row.data ?? null,
+        tipo: row.tipo ?? null,
+        valor: toFiniteNumber(row.valor),
+        categoria: auditText(row.categoria, 100),
+        descricao: auditText(row.descricao, 180),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.financeiro_lancamentos (admin_master)",
+      "Lançamentos da conta Admin Master, separados dos lançamentos dos produtores. Só constituem escrituração corporativa após validação semântica da origem e finalidade de cada lançamento.",
+      () => db.from("financeiro_lancamentos")
+        .select("id,data,tipo,valor,categoria,descricao,criado_em", { count: "exact" })
+        .eq("user_id", adminUserId)
+        .order("data", { ascending: false }).limit(30),
+      30,
+      row => ({
+        registro_ref: auditRef("lancamento_admin", row.id),
+        escopo: "admin_master",
+        data: row.data ?? null,
+        tipo: row.tipo ?? null,
+        valor: toFiniteNumber(row.valor),
+        categoria: auditText(row.categoria, 100),
+        descricao: auditText(row.descricao, 180),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.movimentacoes (titulares)",
+      "Movimentações exclusivamente das contas dos produtores, excluída a conta Admin Master; não equivalem a conciliação bancária.",
+      () => db.from("movimentacoes")
+        .select("id,user_id,descricao,tipo,valor,categoria,data_lancamento,criado_em", { count: "exact" })
+        .neq("user_id", adminUserId)
+        .order("data_lancamento", { ascending: false }).limit(100),
+      100,
+      row => ({
+        movimentacao_ref: auditRef("movimentacao", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        data: row.data_lancamento ?? null,
+        tipo: row.tipo ?? null,
+        valor: toFiniteNumber(row.valor),
+        categoria: auditText(row.categoria, 100),
+        descricao: auditText(row.descricao, 180),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.movimentacoes (admin_master)",
+      "Movimentações exclusivamente da conta Admin Master, separadas das propriedades clientes; natureza corporativa não é inferida apenas pela titularidade.",
+      () => db.from("movimentacoes")
+        .select("id,descricao,tipo,valor,categoria,data_lancamento,criado_em", { count: "exact" })
+        .eq("user_id", adminUserId)
+        .order("data_lancamento", { ascending: false }).limit(100),
+      100,
+      row => ({
+        movimentacao_ref: auditRef("movimentacao_admin", row.id),
+        escopo: "admin_master",
+        data: row.data_lancamento ?? null,
+        tipo: row.tipo ?? null,
+        valor: toFiniteNumber(row.valor),
+        categoria: auditText(row.categoria, 100),
+        descricao: auditText(row.descricao, 180),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.assinaturas",
+      "Registros de assinatura e valor_pago armazenado; não substituem histórico de pagamentos nem conciliação.",
+      () => db.from("assinaturas")
+        .select("id,user_id,plano,status,valor_pago,data_inicio,data_fim,criado_em,atualizado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(40),
+      40,
+      row => ({
+        assinatura_ref: auditRef("assinatura", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        plano: row.plano ?? null,
+        status: row.status ?? null,
+        valor_pago_registrado: toFiniteNumber(row.valor_pago),
+        data_inicio: row.data_inicio ?? null,
+        data_fim: row.data_fim ?? null,
+        criado_em: row.criado_em ?? null,
+        atualizado_em: row.atualizado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.financeiro_logs",
+      "Eventos do gateway. O marcador validado não comprova sozinho liquidação, conciliação ou receita contábil.",
+      () => db.from("financeiro_logs")
+        .select("id,user_id,plano,periodo,valor,moeda,origem,evento,criado_em,validado,motivo_invalidacao", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(40),
+      40,
+      row => ({
+        evento_ref: auditRef("gateway", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        plano: row.plano ?? null,
+        periodo: row.periodo ?? null,
+        valor_registrado: toFiniteNumber(row.valor),
+        moeda: row.moeda ?? null,
+        origem: row.origem ?? null,
+        evento: row.evento ?? null,
+        criado_em: row.criado_em ?? null,
+        validado: row.validado ?? null,
+        motivo_invalidacao: auditText(row.motivo_invalidacao, 160),
+      })
+    ),
+    readAuditDataset(
+      db, "public.animais",
+      "Registros de animais; referências de titular e animal são pseudonimizadas para manter o vínculo entre fontes sem expor UUIDs.",
+      () => db.from("animais")
+        .select("id,user_id,brinco,lote,sexo,raca,peso_entrada,peso_atual,gmd,data_vacina,piquete_atual,criado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(5000),
+      40,
+      row => ({
+        animal_ref: auditRef("animal", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        brinco: auditText(row.brinco, 80),
+        lote: auditText(row.lote, 100),
+        sexo: row.sexo ?? null,
+        raca: auditText(row.raca, 100),
+        peso_entrada_kg: toFiniteNumber(row.peso_entrada),
+        peso_atual_kg: toFiniteNumber(row.peso_atual),
+        gmd_kg_dia: toFiniteNumber(row.gmd),
+        data_vacina: row.data_vacina ?? null,
+        piquete_atual: auditText(row.piquete_atual, 100),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.engorda",
+      "Lotes de Engorda com indicadores apenas quando registrados nas fontes.",
+      () => db.from("engorda")
+        .select("id,user_id,lote,peso_inicial,peso_final,gmd,duracao_dias,data_inicio,data_fim,tipo_racao,suplemento,silagem,nutriente_principal,consumo_diario,observacoes_nutricao,eficiencia_conversao,custo_alimentar_dia,criado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(5000),
+      50,
+      row => ({
+        lote_ref: auditRef("lote", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        lote: auditText(row.lote, 100),
+        peso_inicial_kg: toFiniteNumber(row.peso_inicial),
+        peso_final_kg: toFiniteNumber(row.peso_final),
+        gmd_kg_dia: toFiniteNumber(row.gmd),
+        duracao_dias: toFiniteNumber(row.duracao_dias),
+        data_inicio: row.data_inicio ?? null,
+        data_fim: row.data_fim ?? null,
+        tipo_racao: auditText(row.tipo_racao, 100),
+        suplemento: auditText(row.suplemento, 100),
+        silagem: auditText(row.silagem, 100),
+        nutriente_principal: auditText(row.nutriente_principal, 100),
+        consumo_diario: toFiniteNumber(row.consumo_diario),
+        eficiencia_conversao: toFiniteNumber(row.eficiencia_conversao),
+        custo_alimentar_dia: toFiniteNumber(row.custo_alimentar_dia),
+        observacoes_nutricao: auditText(row.observacoes_nutricao, 180),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.pastagens",
+      "Registros de pastagem por titular.",
+      () => db.from("pastagens")
+        .select("id,user_id,piquete,area_ha,lotacao_ua,forragem,ultimo_manejo,criado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(40),
+      40,
+      row => ({
+        pastagem_ref: auditRef("pastagem", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        piquete: auditText(row.piquete, 100),
+        area_ha: toFiniteNumber(row.area_ha),
+        lotacao_ua: toFiniteNumber(row.lotacao_ua),
+        forragem: toFiniteNumber(row.forragem),
+        ultimo_manejo: row.ultimo_manejo ?? null,
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.piquetes",
+      "Piquetes e relação com a pastagem de origem.",
+      () => db.from("piquetes")
+        .select("id,user_id,pastagem_id,nome,numero,area_ha,tipo_pasto,capacidade_ua,status,criado_em,atualizado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(40),
+      40,
+      row => ({
+        piquete_ref: auditRef("piquete", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        pastagem_ref: auditRef("pastagem", row.pastagem_id),
+        nome: auditText(row.nome, 100),
+        numero: row.numero ?? null,
+        area_ha: toFiniteNumber(row.area_ha),
+        tipo_pasto: auditText(row.tipo_pasto, 100),
+        capacidade_ua: toFiniteNumber(row.capacidade_ua),
+        status: row.status ?? null,
+        criado_em: row.criado_em ?? null,
+        atualizado_em: row.atualizado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.nutricao_itens",
+      "Catálogo de insumos nutricionais cadastrados; composição e custo são informados, não inferidos.",
+      () => db.from("nutricao_itens")
+        .select("id,owner_id,nome,tipo,marca,unidade_medida,custo_unitario_rs,pb_percent,ndt_percent,energia_mcal_kg,observacao,ativo,criado_em,atualizado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(40),
+      40,
+      row => ({
+        item_ref: auditRef("insumo", row.id),
+        titular_ref: auditRef("titular", row.owner_id),
+        nome: auditText(row.nome, 120),
+        tipo: row.tipo ?? null,
+        marca: auditText(row.marca, 80),
+        unidade_medida: row.unidade_medida ?? null,
+        custo_unitario_rs: toFiniteNumber(row.custo_unitario_rs),
+        pb_percent: toFiniteNumber(row.pb_percent),
+        ndt_percent: toFiniteNumber(row.ndt_percent),
+        energia_mcal_kg: toFiniteNumber(row.energia_mcal_kg),
+        observacao: auditText(row.observacao, 160),
+        ativo: row.ativo ?? null,
+        criado_em: row.criado_em ?? null,
+        atualizado_em: row.atualizado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.nutricao_aplicacoes",
+      "Aplicações nutricionais cadastradas; registro não comprova fornecimento físico do insumo.",
+      () => db.from("nutricao_aplicacoes")
+        .select("id,owner_id,item_id,animal_id,piquete_id,dose_dia,unidade_dose,data_inicio,data_fim,observacao,ativo,criado_em,atualizado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(40),
+      40,
+      row => ({
+        aplicacao_ref: auditRef("aplicacao", row.id),
+        titular_ref: auditRef("titular", row.owner_id),
+        item_ref: auditRef("insumo", row.item_id),
+        animal_ref: auditRef("animal", row.animal_id),
+        piquete_ref: auditRef("piquete", row.piquete_id),
+        dose_dia: toFiniteNumber(row.dose_dia),
+        unidade_dose: row.unidade_dose ?? null,
+        data_inicio: row.data_inicio ?? null,
+        data_fim: row.data_fim ?? null,
+        observacao: auditText(row.observacao, 160),
+        ativo: row.ativo ?? null,
+        criado_em: row.criado_em ?? null,
+        atualizado_em: row.atualizado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.rtv_colaboradores",
+      "Cadastro de colaboradores RTV; e-mails foram omitidos do contexto enviado à IA.",
+      () => db.from("rtv_colaboradores")
+        .select("id,user_id,nome,ativo,criado_em,atualizado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(30),
+      30,
+      row => ({
+        colaborador_ref: auditRef("colaborador", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        nome: auditText(row.nome, 120),
+        ativo: row.ativo ?? null,
+        criado_em: row.criado_em ?? null,
+        atualizado_em: row.atualizado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.rtv_carteira",
+      "Vínculos de carteira RTV e titular, com chaves pseudonimizadas.",
+      () => db.from("rtv_carteira")
+        .select("id,rtv_id,produtor_user_id,status,data_atribuicao,data_encerramento,motivo_encerramento,criado_em", { count: "exact" })
+        .order("data_atribuicao", { ascending: false }).limit(30),
+      30,
+      row => ({
+        vinculo_ref: auditRef("carteira", row.id),
+        rtv_ref: auditRef("rtv", row.rtv_id),
+        titular_ref: auditRef("titular", row.produtor_user_id),
+        status: row.status ?? null,
+        data_atribuicao: row.data_atribuicao ?? null,
+        data_encerramento: row.data_encerramento ?? null,
+        motivo_encerramento: auditText(row.motivo_encerramento, 160),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.rtv_comissoes",
+      "Comissões e situação de repasse registradas; identificadores de pagamento foram omitidos.",
+      () => db.from("rtv_comissoes")
+        .select("id,rtv_id,produtor_user_id,assinatura_id,valor_base,percentual,valor_comissao,status,pago_em,ocorrido_em,limite_comissao_em,situacao_repasse,liberado_em,observacao_pagamento,criado_em,atualizado_em", { count: "exact" })
+        .order("ocorrido_em", { ascending: false }).limit(30),
+      30,
+      row => ({
+        comissao_ref: auditRef("comissao", row.id),
+        rtv_ref: auditRef("rtv", row.rtv_id),
+        titular_ref: auditRef("titular", row.produtor_user_id),
+        assinatura_ref: auditRef("assinatura", row.assinatura_id),
+        valor_base: toFiniteNumber(row.valor_base),
+        percentual: toFiniteNumber(row.percentual),
+        valor_comissao: toFiniteNumber(row.valor_comissao),
+        status: row.status ?? null,
+        pago_em: row.pago_em ?? null,
+        ocorrido_em: row.ocorrido_em ?? null,
+        limite_comissao_em: row.limite_comissao_em ?? null,
+        situacao_repasse: row.situacao_repasse ?? null,
+        liberado_em: row.liberado_em ?? null,
+        observacao_pagamento: auditText(row.observacao_pagamento, 160),
+        criado_em: row.criado_em ?? null,
+        atualizado_em: row.atualizado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.leads_checkout_abandonado",
+      "Registros de checkout sem e-mail ou outro contato pessoal; não representam todos os leads comerciais.",
+      () => db.from("leads_checkout_abandonado")
+        .select("id,user_id,plano,periodo,criado_em,recuperado", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(30),
+      30,
+      row => ({
+        lead_ref: auditRef("lead", row.id),
+        titular_ref: auditRef("titular", row.user_id),
+        plano: row.plano ?? null,
+        periodo: row.periodo ?? null,
+        criado_em: row.criado_em ?? null,
+        recuperado: row.recuperado ?? null,
+      })
+    ),
+  ]);
+
+  const animalIds = rebanho.rows.map(row => row.id).filter(Boolean);
+  const animalById = new Map<string, any>(
+    rebanho.rows.map(row => [String(row.id), row])
+  );
+  const engordaIds = engorda.rows.map(row => row.id).filter(Boolean);
+
+  const [movimentacoesRebanho, dadosSensores, associacoesEngorda, atribuicoesRTV] = await Promise.all([
+    rebanho.dataset.status === "unavailable"
+      ? Promise.resolve({ dataset: unavailableAuditDataset("public.animal_movimentacoes", "A fonte de animais está indisponível; não foi possível validar os vínculos das movimentações."), rows: [], queryComplete: false })
+      : animalIds.length === 0
+        ? Promise.resolve({ dataset: emptyAuditDataset("public.animal_movimentacoes", "Não há animais cadastrados para consultar movimentações."), rows: [], queryComplete: true })
+        : readAuditDataset(
+            db, "public.animal_movimentacoes",
+            "Movimentações dos animais vinculados à base autorizada; a listagem é limitada aos eventos mais recentes.",
+            () => db.from("animal_movimentacoes")
+              .select("id,animal_id,tipo,local,data_entrada,data_saida,criado_em,observacao", { count: "exact" })
+              .in("animal_id", animalIds)
+              .order("criado_em", { ascending: false }).limit(50),
+            50,
+            row => {
+              const animal = animalById.get(String(row.animal_id));
+              return {
+                movimentacao_ref: auditRef("mov_animal", row.id),
+                animal_ref: auditRef("animal", row.animal_id),
+                titular_ref: auditRef("titular", animal?.user_id),
+                brinco: auditText(animal?.brinco, 80),
+                tipo: row.tipo ?? null,
+                local: auditText(row.local, 120),
+                data_entrada: row.data_entrada ?? null,
+                data_saida: row.data_saida ?? null,
+                criado_em: row.criado_em ?? null,
+                observacao: auditText(row.observacao, 160),
+              };
+            }
+          ),
+    rebanho.dataset.status === "unavailable"
+      ? Promise.resolve({ dataset: unavailableAuditDataset("public.animal_dados", "A fonte de animais está indisponível; não foi possível validar os vínculos das leituras."), rows: [], queryComplete: false })
+      : animalIds.length === 0
+        ? Promise.resolve({ dataset: emptyAuditDataset("public.animal_dados", "Não há animais cadastrados para consultar leituras eletrônicas."), rows: [], queryComplete: true })
+        : readAuditDataset(
+            db, "public.animal_dados",
+            "Leituras de sensores vinculadas aos animais consultados; não inferir medições ausentes.",
+            () => db.from("animal_dados")
+              .select("id,animal_id,tipo,valor_texto,valor_numero,valor_data,unidade,sensor_id,leitura_em,qualidade_dado,criado_em", { count: "exact" })
+              .in("animal_id", animalIds)
+              .order("leitura_em", { ascending: false }).limit(40),
+            40,
+            row => {
+              const animal = animalById.get(String(row.animal_id));
+              return {
+                leitura_ref: auditRef("leitura", row.id),
+                animal_ref: auditRef("animal", row.animal_id),
+                titular_ref: auditRef("titular", animal?.user_id),
+                brinco: auditText(animal?.brinco, 80),
+                tipo: row.tipo ?? null,
+                valor_texto: auditText(row.valor_texto, 120),
+                valor_numero: toFiniteNumber(row.valor_numero),
+                valor_data: row.valor_data ?? null,
+                unidade: row.unidade ?? null,
+                sensor_id: auditText(row.sensor_id, 80),
+                leitura_em: row.leitura_em ?? null,
+                qualidade_dado: toFiniteNumber(row.qualidade_dado),
+                criado_em: row.criado_em ?? null,
+              };
+            }
+          ),
+    engorda.dataset.status === "unavailable"
+      ? Promise.resolve({ dataset: unavailableAuditDataset("public.engorda_animais", "A fonte Engorda está indisponível; não foi possível validar os vínculos animal–lote."), rows: [], queryComplete: false })
+      : engordaIds.length === 0
+        ? Promise.resolve({ dataset: emptyAuditDataset("public.engorda_animais", "Não há lotes consultados para verificar associações animal–lote."), rows: [], queryComplete: true })
+        : readAuditDataset(
+            db, "public.engorda_animais",
+            "Associações temporais entre animais e lotes; vínculos são apresentados apenas quando registrados.",
+            () => db.from("engorda_animais")
+              .select("id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at", { count: "exact" })
+              .in("engorda_id", engordaIds)
+              .order("created_at", { ascending: false }).limit(50),
+            50,
+            row => {
+              const animal = animalById.get(String(row.animal_id));
+              return {
+                associacao_ref: auditRef("engorda_animal", row.id),
+                titular_ref: auditRef("titular", row.user_id),
+                lote_ref: auditRef("lote", row.engorda_id),
+                animal_ref: auditRef("animal", row.animal_id),
+                brinco: auditText(animal?.brinco, 80),
+                data_entrada: row.data_entrada ?? null,
+                data_saida: row.data_saida ?? null,
+                peso_entrada_kg: toFiniteNumber(row.peso_entrada_kg),
+                peso_saida_kg: toFiniteNumber(row.peso_saida_kg),
+                observacoes: auditText(row.observacoes, 160),
+                created_at: row.created_at ?? null,
+                updated_at: row.updated_at ?? null,
+              };
+            }
+          ),
+    Promise.resolve({
+      dataset: unavailableAuditDataset(
+        "public.rtv_atribuicoes_vendas",
+        "A fonte de atribuições RTV não foi localizada no esquema consultado; nenhuma tabela alternativa foi presumida."
+      ),
+      rows: [],
+      queryComplete: false,
+    }),
+  ]);
+
+  const partialAnimalScope = !rebanho.queryComplete;
+  const partialEngordaScope = !engorda.queryComplete;
+
+  const details: NuraExecutiveAuditDetails = {
+    financeiroLancamentosTitulares: financeiroLancamentosTitulares.dataset,
+    financeiroLancamentosAdmin: financeiroLancamentosAdmin.dataset,
+    movimentacoesTitulares: movimentacoesTitulares.dataset,
+    movimentacoesAdmin: movimentacoesAdmin.dataset,
+    assinaturas: assinaturas.dataset,
+    pagamentosGateway: pagamentosGateway.dataset,
+    rebanho: rebanho.dataset,
+    movimentacoesRebanho: partialAnimalScope
+      ? markAuditDatasetPartial(movimentacoesRebanho.dataset, "A amostra depende da lista de animais consultada, que não está completa.")
+      : movimentacoesRebanho.dataset,
+    dadosSensores: partialAnimalScope
+      ? markAuditDatasetPartial(dadosSensores.dataset, "A amostra depende da lista de animais consultada, que não está completa.")
+      : dadosSensores.dataset,
+    engorda: engorda.dataset,
+    associacoesEngorda: partialEngordaScope
+      ? markAuditDatasetPartial(associacoesEngorda.dataset, "A amostra depende da lista de lotes consultada, que não está completa.")
+      : associacoesEngorda.dataset,
+    pastagens: pastagens.dataset,
+    piquetes: piquetes.dataset,
+    itensNutricao: itensNutricao.dataset,
+    aplicacoesNutricao: aplicacoesNutricao.dataset,
+    colaboradoresRTV: colaboradoresRTV.dataset,
+    carteiraRTV: carteiraRTV.dataset,
+    atribuicoesRTV: atribuicoesRTV.dataset,
+    comissoesRTV: comissoesRTV.dataset,
+    leadsCheckout: leadsCheckout.dataset,
+  };
+
+  return compactExecutiveAuditDetails(details);
 }
 
 function emptyCount(source: string, status: SourceStatus = "unavailable", issue?: string): CountMetric {
@@ -644,6 +1341,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       authorized: true,
       generatedAt,
       scope: "aggregated_operational_snapshot",
+      auditoriaDetalhada: unavailableExecutiveAuditDetails(),
       aplicacao: getApplicationMetric(),
       assinaturas: {
         source: "public.assinaturas", status: "unavailable", totalRecords: null,
@@ -720,6 +1418,8 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
     });
     const db = supabase as any;
 
+    const auditoriaDetalhada = await readExecutiveAuditDetails(db, authorization.userId);
+
     const moduleSources = [
       ["rebanho", "animais"],
       ["engorda", "engorda"],
@@ -785,11 +1485,15 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       alertas.push("Os totais financeiros disponíveis pertencem aos titulares/propriedades clientes, não à contabilidade da PecuariaTech.");
     }
     alertas.push("Telemetria de erros, latência, navegação, sessões e falhas de autenticação ainda não está conectada.");
+    if (Object.values(auditoriaDetalhada).some(source => source.status === "partial" || source.status === "unavailable")) {
+      alertas.push("A auditoria detalhada contém fontes parciais ou indisponíveis; consulte status, totalRecords, includedRecords e note antes de concluir a análise.");
+    }
 
     return {
       authorized: true,
       generatedAt,
       scope: "aggregated_operational_snapshot",
+      auditoriaDetalhada,
       aplicacao: getApplicationMetric(),
       assinaturas,
       modulos,
