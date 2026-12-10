@@ -185,7 +185,7 @@ async function readLegacyMovements(db: any): Promise<{
   const totalRecords = results.reduce((sum, item) => sum + (item.totalRecords ?? 0), 0);
   const unavailable = results.some(item => item.status === "unavailable");
   return {
-    status: unavailable ? "partial" : totalRecords === 0 ? "empty" : "available",
+    status: unavailable ? "partial" : totalRecords === 0 ? "empty" : "partial",
     totalRecords,
     records: [],
     sources: results,
