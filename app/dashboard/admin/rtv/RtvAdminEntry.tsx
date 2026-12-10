@@ -68,7 +68,7 @@ export default function RtvAdminEntry() {
     : [];
 
   return (
-    <section className="rounded-3xl border border-[#dbe7de] bg-white p-8 shadow-sm">
+    <section className="rounded-3xl border border-[#b9cdbb] bg-[#dce7dc] p-8 shadow-sm">
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="text-xs font-black uppercase tracking-[0.18em] text-[#398052]">
@@ -107,7 +107,7 @@ export default function RtvAdminEntry() {
         {summary ? (
           <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {metrics.map((item) => (
-              <div key={item.label} className="rounded-2xl border border-[#dbe7de] bg-[#fbfdfb] p-4">
+              <div key={item.label} className="rounded-2xl border border-[#b9cdbb] bg-[#e3ece2] p-4">
                 <p className="text-[11px] font-bold uppercase tracking-wide text-[#557564]">{item.label}</p>
                 <p className="mt-2 text-xl font-black tabular-nums text-[#173222]">
                   {currency.format(Number(item.value) || 0)}
@@ -116,7 +116,7 @@ export default function RtvAdminEntry() {
             ))}
           </div>
         ) : (
-          <p className="mt-4 rounded-xl border border-[#e8eee9] bg-[#fbfdfb] px-4 py-3 text-sm text-[#557564]">
+          <p className="mt-4 rounded-xl border border-[#e8eee9] bg-[#e3ece2] px-4 py-3 text-sm text-[#557564]">
             {failed ? "Resumo de comissões indisponível no momento." : "Carregando resumo de comissões..."}
           </p>
         )}
