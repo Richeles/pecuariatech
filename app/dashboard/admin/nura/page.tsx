@@ -116,18 +116,66 @@ export default async function NuraDirectorPage() {
   }[assinatura.status];
 
   return (
-    <main className="min-h-screen bg-[#e9f2e2] px-4 py-8 sm:px-6">
-      <div className="mx-auto max-w-7xl space-y-8">
+    <main className="min-h-screen bg-[#edf3e9] px-3 py-4 sm:px-5 lg:px-8">
+      <div className="mx-auto grid max-w-[1720px] grid-cols-1 items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="hidden xl:sticky xl:top-5 xl:block">
+          <div className="overflow-hidden rounded-[28px] border border-[#284b39] bg-[#102c20] p-5 text-white shadow-2xl">
+            <p className="text-[9px] font-black uppercase tracking-[0.24em] text-emerald-300">PecuariaTech · Executive Office</p>
+            <div className="mt-5 flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-200/20 bg-emerald-300/10 text-lg font-black text-emerald-200">N</div>
+              <div>
+                <h2 className="text-xl font-black tracking-tight">NURA</h2>
+                <p className="text-[11px] text-emerald-100/65">Diretoria Executiva 360°</p>
+              </div>
+            </div>
+            <div className="mt-5 rounded-2xl border border-emerald-100/10 bg-white/5 p-3">
+              <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-emerald-200/70">Contexto atual</p>
+              <p className="mt-1 text-sm font-bold">Admin Master</p>
+              <p className="mt-1 text-[10px] text-emerald-100/60">Visão administrativa · leitura controlada</p>
+            </div>
+            <nav aria-label="Navegação da Diretoria NURA" className="mt-6 space-y-1">
+              <a href="#overview" className="block rounded-xl bg-emerald-300/10 px-3 py-2.5 text-sm font-bold text-emerald-100">Visão executiva</a>
+              <a href="#cadastros" className="block rounded-xl px-3 py-2.5 text-sm text-emerald-50/75 transition hover:bg-white/8 hover:text-white">Base própria · cadastros</a>
+              <a href="#governance" className="block rounded-xl px-3 py-2.5 text-sm text-emerald-50/75 transition hover:bg-white/8 hover:text-white">Governança SaaS</a>
+              <a href="#live-monitor" className="block rounded-xl px-3 py-2.5 text-sm text-emerald-50/75 transition hover:bg-white/8 hover:text-white">Observabilidade 360°</a>
+              <a href="#financial-ledger" className="block rounded-xl px-3 py-2.5 text-sm text-emerald-50/75 transition hover:bg-white/8 hover:text-white">Controladoria financeira</a>
+              <a href="#operations" className="block rounded-xl px-3 py-2.5 text-sm text-emerald-50/75 transition hover:bg-white/8 hover:text-white">Operação da plataforma</a>
+              <a href="#sources-audit" className="block rounded-xl px-3 py-2.5 text-sm text-emerald-50/75 transition hover:bg-white/8 hover:text-white">Auditoria das fontes</a>
+              <a href="#nura-chat" className="block rounded-xl px-3 py-2.5 text-sm text-emerald-50/75 transition hover:bg-white/8 hover:text-white">Consultoria NURA</a>
+              <a href="#authority" className="block rounded-xl px-3 py-2.5 text-sm text-emerald-50/75 transition hover:bg-white/8 hover:text-white">Protocolo de autoridade</a>
+            </nav>
+            <div className="mt-6 border-t border-white/10 pt-5">
+              <p className="text-[9px] font-black uppercase tracking-[0.18em] text-emerald-200/70">Acesso rápido</p>
+              <div className="mt-3 grid gap-2">
+                <Link href="/dashboard/rebanho/novo" className="rounded-xl bg-emerald-300 px-3 py-2.5 text-center text-xs font-black text-[#102c20] transition hover:bg-emerald-200">+ Registrar animal</Link>
+                <Link href="/dashboard/engorda/novo" className="rounded-xl border border-white/15 px-3 py-2.5 text-center text-xs font-bold text-emerald-50 transition hover:bg-white/8">+ Registrar lote</Link>
+                <Link href="/dashboard/pastagem/novo" className="rounded-xl border border-white/15 px-3 py-2.5 text-center text-xs font-bold text-emerald-50 transition hover:bg-white/8">+ Registrar pastagem</Link>
+                <Link href="/dashboard/pastagem/piquetes/novo" className="rounded-xl border border-white/15 px-3 py-2.5 text-center text-xs font-bold text-emerald-50 transition hover:bg-white/8">+ Registrar piquete</Link>
+              </div>
+            </div>
+            <p className="mt-5 text-[10px] leading-relaxed text-emerald-100/45">Dados próprios são vinculados à sessão autenticada. Dados de produtores permanecem segregados por titular.</p>
+          </div>
+        </aside>
 
-      <section className="overflow-hidden rounded-3xl border border-[#dbe7de] bg-[#f7faf2] shadow-sm">
+        <div className="min-w-0 space-y-6">
+          <nav aria-label="Atalhos executivos" className="flex gap-2 overflow-x-auto rounded-2xl border border-[#d6e3d5] bg-white/80 p-2 shadow-sm xl:hidden">
+            <a href="#overview" className="shrink-0 rounded-xl bg-[#153b2a] px-3 py-2 text-xs font-bold text-white">Visão geral</a>
+            <a href="#cadastros" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#315b45] hover:bg-[#e8f1e6]">Cadastros</a>
+            <a href="#live-monitor" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#315b45] hover:bg-[#e8f1e6]">Observabilidade</a>
+            <a href="#financial-ledger" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#315b45] hover:bg-[#e8f1e6]">Financeiro</a>
+            <a href="#operations" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#315b45] hover:bg-[#e8f1e6]">Operação</a>
+            <a href="#nura-chat" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#315b45] hover:bg-[#e8f1e6]">NURA</a>
+          </nav>
 
-        <div className="bg-gradient-to-r from-[#173222] via-[#204631] to-[#28553b] px-8 py-10 text-white">
+      <section id="overview" className="scroll-mt-6 overflow-hidden rounded-[28px] border border-[#d3e1d3] bg-[#f8fbf5] shadow-[0_18px_55px_-35px_rgba(16,44,32,0.45)]">
+
+        <div className="relative overflow-hidden bg-[radial-gradient(circle_at_85%_15%,rgba(73,145,101,0.45),transparent_34%),linear-gradient(120deg,#102b20_0%,#18452f_55%,#24583d_100%)] px-6 py-8 text-white sm:px-9 sm:py-10">
 
           <div className="text-xs font-black uppercase tracking-[0.2em] text-green-100">
             NURA • Diretoria Executiva
           </div>
 
-          <h1 className="mt-5 text-4xl font-black tracking-tight">
+          <h1 className="mt-4 text-3xl font-black tracking-tight sm:text-4xl lg:text-[2.7rem]">
             Inteligência Empresarial 360°
           </h1>
 
@@ -149,10 +197,48 @@ export default async function NuraDirectorPage() {
         </div>
       </section>
 
-      <section className="space-y-5">
+      <section id="cadastros" className="scroll-mt-6 overflow-hidden rounded-[28px] border border-[#d5e2d3] bg-white/90 p-5 shadow-sm sm:p-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#68836f]">Base própria · Admin Master</p>
+            <h2 className="mt-1 text-xl font-black tracking-tight text-[#163a29]">Cadastros pecuários e tecnológicos</h2>
+            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#637968]">A base própria começa vazia e permanece pronta para receber seus registros. Ao cadastrar, a aplicação utiliza sua sessão Admin Master como titular; os dados dos pecuaristas continuam separados.</p>
+          </div>
+          <span className="rounded-full border border-[#d5e4d5] bg-[#f1f7ee] px-3 py-1.5 text-[10px] font-bold text-[#315b45]">Estrutura preservada · pronta para uso</span>
+        </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+          <Link href="/dashboard/rebanho/novo" className="group rounded-2xl border border-[#dce7da] bg-[#f8fbf6] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e4f1e5] text-lg">🐄</span>
+            <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar animal</span>
+            <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Identificação, raça, peso e rastreabilidade.</span>
+            <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
+          </Link>
+          <Link href="/dashboard/engorda/novo" className="group rounded-2xl border border-[#dce7da] bg-[#f8fbf6] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e4f1e5] text-lg">⚖️</span>
+            <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar lote de engorda</span>
+            <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Pesos, ciclo, alimentação e desempenho.</span>
+            <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
+          </Link>
+          <Link href="/dashboard/pastagem/novo" className="group rounded-2xl border border-[#dce7da] bg-[#f8fbf6] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e4f1e5] text-lg">🌱</span>
+            <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar pastagem</span>
+            <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Área, forragem, manejo e capacidade de suporte.</span>
+            <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
+          </Link>
+          <Link href="/dashboard/pastagem/piquetes/novo" className="group rounded-2xl border border-[#dce7da] bg-[#f8fbf6] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#e4f1e5] text-lg">📍</span>
+            <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar piquete</span>
+            <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Divisão de área, capacidade e situação.</span>
+            <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
+          </Link>
+        </div>
+      </section>
+
+      <section id="governance" className="scroll-mt-6 space-y-5">
 
         <div>
-          <h2 className="text-xl font-black text-[#173222]">
+          <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[#668071]">Governança · Receita recorrente</p>
+          <h2 className="mt-1 text-xl font-black text-[#173222]">
             Governança SaaS — Assinaturas
           </h2>
 
@@ -271,9 +357,9 @@ export default async function NuraDirectorPage() {
         </div>
       </section>
 
-      <section className="space-y-5">
-        <NuraLiveMonitor />
-        <NuraFinancialLedger />
+      <section id="operations" className="scroll-mt-6 space-y-5">
+        <div id="live-monitor" className="scroll-mt-6"><NuraLiveMonitor /></div>
+        <div id="financial-ledger" className="scroll-mt-6"><NuraFinancialLedger /></div>
 
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -311,7 +397,7 @@ export default async function NuraDirectorPage() {
             <p className="mt-1 text-xs text-[#668071]">Fontes consultadas sem erro de leitura</p>
           </article>
           <article className="rounded-2xl border border-[#dbe7de] bg-[#f7faf2] p-5">
-            <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Contas com rebanho</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-[#668071]">Contas produtoras com rebanho</p>
             <p className="mt-2 text-2xl font-black text-[#173222]">{countText(report.produtores.accountsWithHerd)}</p>
             <p className="mt-1 text-xs text-[#668071]">{countText(report.produtores.animals)} animais · {statusText(report.produtores.status)}</p>
             {report.produtores.unresolvedOwners !== null && report.produtores.unresolvedOwners > 0 ? (
@@ -335,7 +421,8 @@ export default async function NuraDirectorPage() {
 
         <div className="grid gap-5 lg:grid-cols-2">
           <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
-            <h3 className="font-black text-[#173222]">Estado das fontes operacionais</h3>
+            <h3 className="font-black text-[#173222]">Estado das fontes da plataforma</h3>
+            <p className="mt-1 text-xs text-[#668071]">Indicadores consolidados por titular. Não representam a base própria do Admin Master.</p>
             <div className="mt-4 space-y-3">
               {moduleEntries.map(([key, metric]) => (
                 <div key={key} className="flex items-center justify-between gap-4 border-b border-[#edf2ee] pb-3 last:border-0">
@@ -417,7 +504,7 @@ export default async function NuraDirectorPage() {
             </article>
 
             <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
-              <h3 className="font-black text-[#173222]">Finanças agregadas dos titulares</h3>
+              <h3 className="font-black text-[#173222]">Finanças declaradas dos produtores</h3>
               <p className="mt-1 text-xs text-[#668071]">{report.financeiroTitulares.source}</p>
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <div>
@@ -460,7 +547,7 @@ export default async function NuraDirectorPage() {
           </div>
         </div>
 
-        <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
+        <article id="sources-audit" className="scroll-mt-6 rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-6 shadow-sm">
           <h3 className="font-black text-[#173222]">Auditoria detalhada das fontes</h3>
           <p className="mt-2 text-sm text-[#668071]">
             Cada origem conserva o próprio estado: disponível, sem registros, parcial ou indisponível. A amostra não substitui o total informado pela fonte.
@@ -528,7 +615,7 @@ export default async function NuraDirectorPage() {
         </article>
       </section>
 
-      <section className="grid gap-5 lg:grid-cols-2">
+      <section id="knowledge-runtime" className="scroll-mt-6 grid gap-5 lg:grid-cols-2">
 
         <article className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-7 shadow-sm">
           <h2 className="text-lg font-black text-[#173222]">
@@ -562,9 +649,9 @@ export default async function NuraDirectorPage() {
 
       </section>
 
-      <NuraDirectorChat />
+      <div id="nura-chat" className="scroll-mt-6"><NuraDirectorChat /></div>
 
-      <section className="rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-8">
+      <section id="authority" className="scroll-mt-6 rounded-3xl border border-[#dbe7de] bg-[#f7faf2] p-8">
 
         <h2 className="text-xl font-black text-[#173222]">
           Protocolo de autoridade
@@ -603,6 +690,7 @@ export default async function NuraDirectorPage() {
         Voltar ao Admin Master
       </Link>
 
+        </div>
       </div>
     </main>
   );
