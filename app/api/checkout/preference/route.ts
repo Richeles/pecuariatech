@@ -73,42 +73,66 @@ function n(value: unknown): number {
     : 0;
 }
 
-function safeOrigin(
-  req: NextRequest
-): string {
+function getVercelEnvironment(): "production" | "preview" | "development" {
+  const value = process.env.VERCEL_ENV;
+  return value === "production" || value === "preview" ? value : "development";
+}
+
+function validateCheckoutEnvironment(): string | null {
+  const environment = getVercelEnvironment();
+  const branch = process.env.VERCEL_GIT_COMMIT_REF ?? "";
+
+  // Preview com checkout só pode usar o ambiente isolado da branch de homologação.
+  if (environment === "preview" && branch !== "homologacao") {
+    return "preview_checkout_restricted_to_homologacao";
+  }
+
+  return null;
+}
+
+function safeOrigin(req: NextRequest): string {
+  const environment = getVercelEnvironment();
+
+  if (environment === "preview") {
+    const branch = process.env.VERCEL_GIT_COMMIT_REF ?? "";
+    const deploymentHost = process.env.VERCEL_URL;
+
+    if (branch !== "homologacao" || !deploymentHost) {
+      throw new Error("preview_origin_not_isolated");
+    }
+
+    return new URL(`https://${deploymentHost}`).origin;
+  }
+
+  if (environment === "development") {
+    return req.nextUrl.origin;
+  }
+
   const configured =
     process.env.NEXT_PUBLIC_SITE_URL ||
     process.env.NEXT_PUBLIC_APP_URL ||
-    req.headers.get("origin") ||
     "https://www.pecuariatech.com";
 
-  const fallback =
-    "https://www.pecuariatech.com";
-
-  try {
-    const url = new URL(configured);
-
-    if (
-      process.env.NODE_ENV ===
-        "production" &&
-      url.protocol !== "https:"
-    ) {
-      return fallback;
-    }
-
-    url.pathname =
-      url.pathname.replace(
-        /\/+$/,
-        ""
-      );
-
-    return (
-      url.origin +
-      (url.pathname || "")
-    );
-  } catch {
-    return fallback;
+  const url = new URL(configured);
+  if (url.protocol !== "https:") {
+    throw new Error("production_origin_must_use_https");
   }
+
+  return url.origin;
+}
+
+function getServerSupabaseUrl(): string | null {
+  return process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || null;
+}
+
+function getServerSupabaseKey(): string | null {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY || null;
+}
+
+function getMercadoPagoAccessToken(): string | null {
+  return getVercelEnvironment() === "production"
+    ? process.env.MERCADOPAGO_ACCESS_TOKEN || null
+    : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE || null;
 }
 
 /* =====================================================
@@ -123,13 +147,8 @@ async function getPriceFromDatabase(
     | "trimestral"
     | "anual"
 ): Promise<number> {
-  const supabaseUrl =
-    process.env
-      .NEXT_PUBLIC_SUPABASE_URL;
-
-  const serviceRoleKey =
-    process.env
-      .SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = getServerSupabaseUrl();
+  const serviceRoleKey = getServerSupabaseKey();
 
   if (
     !supabaseUrl ||
@@ -207,8 +226,8 @@ async function getActivePromotionFromDatabase(
   plano: string,
   periodo: string
 ): Promise<PromocaoCheckout | null> {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = getServerSupabaseUrl();
+  const serviceRoleKey = getServerSupabaseKey();
 
   if (!supabaseUrl || !serviceRoleKey) {
     throw new Error("supabase_env_missing");
@@ -288,13 +307,19 @@ export async function POST(
   req: NextRequest
 ) {
   try {
+    const environmentError = validateCheckoutEnvironment();
+    if (environmentError) {
+      return NextResponse.json(
+        { ok: false, error: environmentError },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     /* ==========================================
        AUTENTICAÇÃO SSR
     ========================================== */
 
-    const supabaseUrl =
-      process.env
-        .NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseUrl = getServerSupabaseUrl();
 
     const supabaseAnonKey =
       process.env
@@ -385,9 +410,7 @@ export async function POST(
        MERCADO PAGO
     ========================================== */
 
-    const MP_TOKEN =
-      process.env
-        .MERCADOPAGO_ACCESS_TOKEN;
+    const MP_TOKEN = getMercadoPagoAccessToken();
 
     if (!MP_TOKEN) {
       return NextResponse.json(
@@ -532,9 +555,26 @@ export async function POST(
       ).toString();
 
     const webhookUrl =
-      process.env
-        .WEBHOOK_PUBLIC_URL ||
+      process.env.WEBHOOK_PUBLIC_URL ||
       `${origin}/api/webhook/mercadopago`;
+
+    const parsedWebhookUrl = new URL(webhookUrl);
+    if (
+      parsedWebhookUrl.pathname.replace(/\/+$/, "") !==
+      "/api/webhook/mercadopago"
+    ) {
+      throw new Error("mercadopago_webhook_url_invalid");
+    }
+
+    if (process.env.VERCEL_ENV === "preview") {
+      const allowedHosts = [
+        process.env.VERCEL_URL,
+        process.env.VERCEL_BRANCH_URL,
+      ].filter((value): value is string => Boolean(value));
+      if (!allowedHosts.includes(parsedWebhookUrl.host)) {
+        throw new Error("preview_webhook_host_not_isolated");
+      }
+    }
 
     console.log(
       "[CHECKOUT_URLS]",
@@ -635,6 +675,14 @@ export async function POST(
   } catch (
     err: unknown
   ) {
+    Sentry.captureException(err, {
+      tags: {
+        integration: "mercadopago",
+        stage: "checkout_preference",
+        environment: process.env.VERCEL_ENV ?? "development",
+      },
+    });
+
     console.error(
       "[CHECKOUT_RUNTIME]",
       err

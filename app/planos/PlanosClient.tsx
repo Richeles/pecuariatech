@@ -605,7 +605,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
                   text-white
                 "
               >
-                {plano.nome}
+                {plano.catalogo.nome}
               </h3>
 
               <p

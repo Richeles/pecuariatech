@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import MercadoPagoConfig, { Payment } from "mercadopago";
 import { createClient } from "@supabase/supabase-js";
+import * as Sentry from "@sentry/nextjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -188,7 +189,20 @@ function isValidValue(esperado: number, recebido: number): boolean {
 // ============================================================
 
 export async function POST(req: NextRequest) {
-  const ambiente = process.env.VERCEL_ENV ?? "development";
+  const ambiente =
+    process.env.VERCEL_ENV === "production"
+      ? "production"
+      : process.env.VERCEL_ENV === "preview"
+        ? "preview"
+        : "development";
+  const branch = process.env.VERCEL_GIT_COMMIT_REF ?? "";
+
+  if (ambiente === "preview" && branch !== "homologacao") {
+    return NextResponse.json(
+      { ok: false, error: "preview_webhook_restricted_to_homologacao" },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
 
   const accessToken =
     ambiente === "production"
@@ -203,7 +217,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseUrl =
+    process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!supabaseUrl || !serviceRoleKey) {
@@ -243,7 +258,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, ignored: true });
     }
 
-    const webhookSecret = process.env.MERCADOPAGO_WEBHOOK_SECRET;
+    const webhookSecret =
+      ambiente === "production"
+        ? process.env.MERCADOPAGO_WEBHOOK_SECRET
+        : process.env.MERCADOPAGO_WEBHOOK_SECRET_TESTE;
 
     if (!webhookSecret) {
       console.error("[MP_WEBHOOK] Assinatura secreta não configurada.");
@@ -665,6 +683,14 @@ export async function POST(req: NextRequest) {
       data_fim: persistencia.data_fim,
     });
   } catch (error: unknown) {
+    Sentry.captureException(error, {
+      tags: {
+        integration: "mercadopago",
+        stage: "webhook_processing",
+        environment: ambiente,
+      },
+    });
+
     console.error("[MP_WEBHOOK] Falha no processamento:", error);
 
     // 500 sinaliza falha e permite que o provedor tente novamente.
