@@ -308,7 +308,10 @@ async function readLegacyMovements(db: any): Promise<{
   const expenses = records.reduce((sum, row) => sum + (row.type === "despesa" ? toNumber(row.value) : 0), 0);
   const totalRecords = results.reduce((sum, item) => sum + (item.result.totalRecords ?? 0), 0);
   const unavailable = results.some(item => item.result.status === "unavailable" || item.result.status === "partial");
-  const status: SourceStatus = unavailable ? "partial" : totalRecords === 0 ? "empty" : "available";
+  const unresolvedOwnership = records.some(row => row.ownerStatus === "profile_missing");
+  const status: SourceStatus = unavailable || unresolvedOwnership
+    ? "partial"
+    : totalRecords === 0 ? "empty" : "available";
 
   return {
     status,
@@ -324,7 +327,9 @@ async function readLegacyMovements(db: any): Promise<{
       includedRecords: item.result.records.length,
       note: item.result.note,
     })),
-    note: "Fontes legadas são mostradas à parte porque não fazem parte de public.financeiro_movimentos_unificados_view e não possuem vínculo de titularidade consistente. Valores não são incluídos no resultado oficial da PecuariaTech.",
+    note: unresolvedOwnership
+      ? "Fontes legadas são mostradas à parte porque não fazem parte de public.financeiro_movimentos_unificados_view. Há pelo menos um registro cujo perfil do titular não foi localizado. Valores não são incluídos no resultado oficial da PecuariaTech."
+      : "Fontes legadas são mostradas à parte porque não fazem parte de public.financeiro_movimentos_unificados_view e não possuem vínculo de titularidade consistente. Valores não são incluídos no resultado oficial da PecuariaTech.",
   };
 }
 
