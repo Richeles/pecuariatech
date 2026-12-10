@@ -274,16 +274,6 @@ async function readLegacyMovements(db: any): Promise<{
     }
   }));
 
-  const userIds = results.flatMap(item => item.result.records)
-    .map(row => row.holderRef)
-    .filter((value): value is string => Boolean(value));
-  // The public profile comparison is informational only; no personal identifiers leave the server.
-  let ownerProfileRows = 0;
-  if (userIds.length) {
-    const rawIds = results.flatMap(item => item.result.records).map((row: any) => row.holderRef).filter(Boolean);
-    void rawIds;
-  }
-
   const records = results.flatMap(item => item.result.records);
   const receipts = records.reduce((sum, row) => sum + (row.type === "receita" ? toNumber(row.value) : 0), 0);
   const expenses = records.reduce((sum, row) => sum + (row.type === "despesa" ? toNumber(row.value) : 0), 0);
@@ -427,7 +417,7 @@ export async function getNuraDirectorFinancialReport(options?: {
     const requestedSize = includeAllForNura ? Math.min(500, Math.max(totalRecords, 1)) : pageSize;
     const effectivePage = includeAllForNura ? 1 : page;
     const filterScope = includeAllForNura ? "all" : scope;
-    let movementQuery = db.from("financeiro_movimentos_unificados_view")
+    let movementQuery: any = db.from("financeiro_movimentos_unificados_view")
       .select("id,user_id,data,tipo,valor,categoria,descricao,criado_em,origem", { count: "exact" })
       .order("data", { ascending: false, nullsFirst: false })
       .order("criado_em", { ascending: false, nullsFirst: false })
@@ -487,10 +477,17 @@ export async function getNuraDirectorFinancialReport(options?: {
       }
     }
 
-    const legacyRecords = scope === "admin_master" || scope === "other_tenants" ? [] : legacy.records;
-    const gatewayEvents = scope === "legacy" ? gateway.records : gateway.records;
-    const officialStatus: SourceStatus = totalRecords === 0 ? "empty" : "available";
-    const officialComplete = includeAllForNura ? allOfficialRecords : pageRows.length <= requestedSize;
+    const legacyRecords = scope === "admin_master" || scope === "other_tenants"
+      ? []
+      : scope === "legacy"
+        ? legacy.records.slice((effectivePage - 1) * requestedSize, effectivePage * requestedSize)
+        : legacy.records;
+    const officialStatus: SourceStatus = typeof countResult.count !== "number"
+      ? "unavailable"
+      : totalRecords === 0 ? "empty" : "available";
+    const summaryComplete = typeof summaryResult.count === "number" && summaryResult.count === summaryRows.length;
+    const officialComplete = typeof countResult.count === "number" &&
+      (includeAllForNura ? allOfficialRecords : pageRows.length <= requestedSize);
 
     const coverage: SourceAudit[] = [
       {
@@ -523,7 +520,7 @@ export async function getNuraDirectorFinancialReport(options?: {
       authorized: true,
       generatedAt,
       scope,
-      complete: summaryResult.count !== null && (!includeAllForNura || officialComplete) &&
+      complete: summaryComplete && officialComplete &&
         legacy.status !== "partial" && gateway.status !== "unavailable",
       period: officialDateRange,
       page: {
@@ -535,7 +532,7 @@ export async function getNuraDirectorFinancialReport(options?: {
       officialLedger: {
         source: "public.financeiro_movimentos_unificados_view",
         status: officialStatus,
-        totalRecords,
+        totalRecords: typeof countResult.count === "number" ? totalRecords : null,
         pageRecords: scope === "legacy" ? 0 : pageRows.length,
         complete: officialComplete,
         records,
