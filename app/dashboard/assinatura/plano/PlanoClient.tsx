@@ -133,15 +133,6 @@ function formatarMoeda(valor: number): string {
   }).format(valor);
 }
 
-function extrairPreco(valor: unknown): number | null {
-  const numero = Number(valor);
-
-  if (!Number.isFinite(numero) || numero <= 0) {
-    return null;
-  }
-
-  return numero;
-}
 
 export default function PlanoClient() {
   const [loading, setLoading] = useState<string | null>(null);

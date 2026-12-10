@@ -19,6 +19,7 @@ import {
 import MercadoPagoConfig, {
   Preference,
 } from "mercadopago";
+import * as Sentry from "@sentry/nextjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -554,9 +555,12 @@ export async function POST(
         `${origin}/`
       ).toString();
 
+    const environment = getVercelEnvironment();
     const webhookUrl =
-      process.env.WEBHOOK_PUBLIC_URL ||
-      `${origin}/api/webhook/mercadopago`;
+      environment === "development"
+        ? `${origin}/api/webhook/mercadopago`
+        : process.env.WEBHOOK_PUBLIC_URL ||
+          `${origin}/api/webhook/mercadopago`;
 
     const parsedWebhookUrl = new URL(webhookUrl);
     if (
