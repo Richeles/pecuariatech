@@ -174,12 +174,12 @@ FORMATO DO RELATÓRIO OPERACIONAL 360°:
    Pastagem, Piquetes, Nutrição e movimentações dos titulares.
 3. Auditoria detalhada: para cada fonte relevante, apresentar status, totalRecords,
    includedRecords, complete e os registros que sustentam o achado; separar amostra de total.
-3. Financeiro: separar rigorosamente finanças dos titulares e finanças corporativas.
+4. Financeiro: separar rigorosamente finanças dos titulares e finanças corporativas.
    Se não houver fonte corporativa validada no snapshot, declarar isso sem estimar.
-4. Alertas: severidade, evidência, fonte, impacto possível e o que falta verificar.
-5. Diagnóstico: o que está normal, vazio, parcial ou indisponível, sem confundir estados.
-6. Recomendações priorizadas, sem executar mudanças.
-7. Limitações do monitoramento e decisões que dependem do CEO.
+5. Alertas: severidade, evidência, fonte, impacto possível e o que falta verificar.
+6. Diagnóstico: o que está normal, vazio, parcial ou indisponível, sem confundir estados.
+7. Recomendações priorizadas, sem executar mudanças.
+8. Limitações do monitoramento e decisões que dependem do CEO.
 
 Responda em português brasileiro, com linguagem executiva, valores em reais quando
 existirem e datas explícitas. Seja objetiva, mas não omita limitações relevantes.
