@@ -94,7 +94,7 @@ export default async function DashboardLayout({
   }
 
   const dashboardContent = (
-    <div className="flex min-h-screen bg-[#0F2A1A]">
+    <div className="pt-dashboard flex min-h-screen bg-[#0F2A1A]">
       <Sidebar
         lang={safeLang}
         initialIsRtv={isRtvOnly}
