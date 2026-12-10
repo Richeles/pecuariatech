@@ -15,6 +15,46 @@ import {
 import LanguageSwitcher
   from "@/app/components/i18n/LanguageSwitcher";
 
+function getSafeInternalNextUrl(value: string | null): string | null {
+  if (!value || !value.startsWith("/") || value.startsWith("//")) {
+    return null;
+  }
+
+  try {
+    const target = new URL(value, window.location.origin);
+
+    if (target.origin !== window.location.origin) return null;
+
+    if (["/login", "/pt/login", "/es/login"].includes(target.pathname)) {
+      return null;
+    }
+
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+function getSafeRtvNextUrl(
+  value: string | null,
+  locale: string
+): string | null {
+  const safeUrl = getSafeInternalNextUrl(value);
+  if (!safeUrl) return null;
+
+  try {
+    const target = new URL(safeUrl, window.location.origin);
+    const rtvRoot = `/${locale}/dashboard/rtv`;
+
+    return target.pathname === rtvRoot ||
+      target.pathname.startsWith(`${rtvRoot}/`)
+      ? safeUrl
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function LoginClient() {
   const router = useRouter();
 
@@ -210,28 +250,27 @@ export default function LoginClient() {
         status
       );
 
-      /* =========================================
-         RESPEITA NEXT URL
-      ========================================= */
+      // A identidade define quais destinos internos são permitidos.
+      // Admin Master tem precedência e não consulta o endpoint RTV.
+      const safeNextUrl = getSafeInternalNextUrl(nextUrl);
 
-      if (nextUrl) {
-        console.log(
-          "[LOGIN_NEXT_URL]",
-          nextUrl
+      if (status?.is_admin === true) {
+        if (safeNextUrl) {
+          window.location.href = safeNextUrl;
+          return;
+        }
+
+        router.push(
+          locale === "es"
+            ? "/es/dashboard"
+            : "/pt/dashboard"
         );
-
-        window.location.href =
-          nextUrl;
-
+        router.refresh();
         return;
       }
 
-      /* =========================================
-         USUÁRIO COM ASSINATURA ATIVA
-      ========================================= */
-
-// ESR_RTV_ROLE_CHECK
-      // Colaborador RTV ativo não depende de assinatura de produtor.
+      // RTV é classificado antes de aceitar o destino solicitado.
+      // Um next operacional não pode retirar o colaborador do Dashboard RTV.
       let rtvAuthorized = false;
 
       try {
@@ -254,24 +293,19 @@ export default function LoginClient() {
       }
 
       if (rtvAuthorized) {
+        const rtvNextUrl = getSafeRtvNextUrl(nextUrl, locale);
+
         window.location.href =
-          locale === "es"
+          rtvNextUrl ||
+          (locale === "es"
             ? "/es/dashboard/rtv"
-            : "/pt/dashboard/rtv";
+            : "/pt/dashboard/rtv");
 
         return;
       }
-      if (status?.ativo) {
-        router.push(
-          locale === "es"
-            ? "/es/dashboard"
-            : "/pt/dashboard"
-        );
-      } else {
-        /* =======================================
-           USUÁRIO SEM ASSINATURA ATIVA
-        ======================================= */
 
+      // Produtor sem plano ativo precisa primeiro regularizar o plano.
+      if (!status?.ativo) {
         console.warn(
           "[LOGIN] Usuário sem assinatura ativa"
         );
@@ -281,8 +315,24 @@ export default function LoginClient() {
             ? "/es/planos"
             : "/pt/planos"
         );
+        router.refresh();
+        return;
       }
 
+      if (safeNextUrl) {
+        console.log(
+          "[LOGIN_NEXT_URL]",
+          safeNextUrl
+        );
+        window.location.href = safeNextUrl;
+        return;
+      }
+
+      router.push(
+        locale === "es"
+          ? "/es/dashboard"
+          : "/pt/dashboard"
+      );
       router.refresh();
     } catch (err) {
       console.error(
