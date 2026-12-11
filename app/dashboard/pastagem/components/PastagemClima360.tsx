@@ -54,12 +54,16 @@ type ClimatePayload = {
     estado: string | null;
     latitude: number | null;
     longitude: number | null;
+    precision?: "property" | "municipality" | "regional";
     qualidade_solo: string | null;
     tipo_forragem: string | null;
   } | null;
   weather?: {
     status?: string;
     reason?: string | null;
+    location_precision?: "property" | "municipality" | "regional";
+    location_label?: string;
+    geocoding_source?: string | null;
     source_name?: string;
     source_url?: string;
     license_url?: string;
@@ -144,8 +148,6 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
   const [form, setForm] = useState({
     municipio: "",
     estado: "",
-    latitude: "",
-    longitude: "",
   });
 
   const pasture = useMemo(
@@ -165,8 +167,6 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
     setForm({
       municipio: pasture?.municipio ?? "",
       estado: pasture?.estado ?? "",
-      latitude: pasture?.latitude === null || pasture?.latitude === undefined ? "" : String(pasture.latitude),
-      longitude: pasture?.longitude === null || pasture?.longitude === undefined ? "" : String(pasture.longitude),
     });
     setSaved(false);
   }, [pasture?.id, pasture?.municipio, pasture?.estado, pasture?.latitude, pasture?.longitude]);
@@ -207,7 +207,7 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
     const controller = new AbortController();
     void loadClimate(pasture.id, controller.signal);
     return () => controller.abort();
-  }, [pasture?.id, pasture?.latitude, pasture?.longitude, pasture?.estado, loadClimate]);
+  }, [pasture?.id, pasture?.latitude, pasture?.longitude, pasture?.estado, pasture?.municipio, loadClimate]);
 
   function changeField(
     event: ChangeEvent<HTMLInputElement | HTMLSelectElement>
@@ -221,27 +221,6 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
     event.preventDefault();
     if (!pasture?.id) return;
 
-    const latitude = form.latitude.trim() ? Number(form.latitude) : null;
-    const longitude = form.longitude.trim() ? Number(form.longitude) : null;
-
-    if ((latitude === null) !== (longitude === null)) {
-      setError("Informe latitude e longitude juntas.");
-      return;
-    }
-    if (
-      latitude !== null &&
-      (longitude === null ||
-        !Number.isFinite(latitude) ||
-        !Number.isFinite(longitude) ||
-        latitude < -90 ||
-        latitude > 90 ||
-        longitude < -180 ||
-        longitude > 180)
-    ) {
-      setError("Confira as coordenadas. Latitude vai de -90 a 90 e longitude de -180 a 180.");
-      return;
-    }
-
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -254,8 +233,6 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
           id: pasture.id,
           municipio: form.municipio.trim() || null,
           estado: form.estado || null,
-          latitude,
-          longitude,
         }),
       });
       const data = await response.json().catch(() => null);
@@ -271,12 +248,6 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
       setSaving(false);
     }
   }
-
-  const coordinatesReady =
-    pasture?.latitude !== null &&
-    pasture?.latitude !== undefined &&
-    pasture?.longitude !== null &&
-    pasture?.longitude !== undefined;
 
   const searchText = [form.municipio, form.estado].filter(Boolean).join(", ");
   const mapUrl = searchText
@@ -294,7 +265,7 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
         </div>
         <h2 className="mt-3 text-xl font-bold">Clima e adaptação forrageira</h2>
         <p className="mt-2 text-sm text-[#A7F3D0]/65">
-          Cadastre primeiro a pastagem da propriedade para vincular município, UF e coordenadas reais.
+          Cadastre a pastagem e informe município e UF. A referência climática regional será identificada automaticamente.
         </p>
         <Link href="/dashboard/pastagem/novo" className="mt-4 inline-flex rounded-xl bg-[#34D399] px-4 py-3 text-sm font-bold text-[#0F2A1A]">
           Cadastrar pastagem
@@ -379,11 +350,7 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
           <p className="mt-3 text-sm font-bold text-white">
             {[pasture?.nome, pasture?.municipio, pasture?.estado].filter(Boolean).join(" · ")}
           </p>
-          {!coordinatesReady ? (
-            <p className="mt-2 text-sm text-amber-200">
-              Clima local pendente: informe as coordenadas reais da propriedade no cadastro abaixo.
-            </p>
-          ) : weather?.status === "available" && current ? (
+          {weather?.status === "available" && current ? (
             <>
               <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <Metric label="Temperatura" value={formatNumber(current.temperature_c) + " °C"} />
@@ -394,7 +361,7 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
                 <Metric label="Vento" value={formatNumber(current.wind_speed_kmh) + " km/h"} />
               </div>
               <p className="mt-3 text-[10px] text-[#A7F3D0]/50">
-                Previsão do modelo para {formatDate(current.time)} · {weather.source_name} · {weather.forecast_model}
+                {weather.location_precision === "municipality" ? "Referência municipal" : weather.location_precision === "property" ? "Referência da propriedade" : "Referência regional"} · {formatDate(current.time)} · {weather.source_name} · {weather.forecast_model}
               </p>
               {weather.source_date && <p className="text-[10px] text-[#A7F3D0]/45">Atualização da fonte: {formatDate(weather.source_date)}</p>}
               <a href={weather.source_url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-[#5BD7B2] underline">
@@ -404,7 +371,7 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
             </>
           ) : (
             <p className="mt-2 text-sm text-[#A7F3D0]/65">
-              {loading ? "Consultando a previsão local…" : "Previsão local indisponível nesta consulta. Nenhum clima genérico será usado como substituto."}
+              {loading ? "Consultando a referência climática…" : weather?.status === "pending_location" ? "Informe município e UF para ativar a referência climática regional. Não é necessário fornecer coordenadas." : "Previsão indisponível nesta consulta. Os indicadores regionais continuam separados de medições locais."}
             </p>
           )}
         </div>
@@ -456,7 +423,7 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
           <MapPin className="h-4 w-4 text-[#34D399]" /> Configurar localização da pastagem
         </div>
         <p className="mt-2 text-xs leading-relaxed text-[#A7F3D0]/55">
-          Use o ponto real da fazenda, não o centro do município. A localização é necessária para previsão meteorológica local.
+          Informe apenas município e UF. A PecuariaTech resolve automaticamente a referência municipal para o monitoramento climático regional. Coordenadas exatas são opcionais e podem ser adicionadas para aumentar a precisão.
         </p>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <Field label="Município">
@@ -468,12 +435,6 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
               {UF_OPTIONS.map(([uf, name]) => <option key={uf} value={uf}>{uf} — {name}</option>)}
             </select>
           </Field>
-          <Field label="Latitude (decimal)">
-            <input type="number" step="any" min="-90" max="90" name="latitude" value={form.latitude} onChange={changeField} className={inputClass} placeholder="-18.5432" />
-          </Field>
-          <Field label="Longitude (decimal)">
-            <input type="number" step="any" min="-180" max="180" name="longitude" value={form.longitude} onChange={changeField} className={inputClass} placeholder="-53.1274" />
-          </Field>
         </div>
         {mapUrl && (
           <a href={mapUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-[#5BD7B2] underline">
@@ -481,7 +442,7 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
           </a>
         )}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[10px] text-[#A7F3D0]/45">Coordenadas devem ser conferidas no ponto da propriedade antes de salvar.</p>
+          <p className="text-[10px] text-[#A7F3D0]/45">A previsão será identificada como municipal ou regional quando não houver coordenada exata da propriedade.</p>
           <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-[#34D399] px-4 py-2.5 text-sm font-black text-[#0F2A1A] disabled:opacity-50">
             <Save className="h-4 w-4" /> {saving ? "Salvando…" : "Salvar localização"}
           </button>
