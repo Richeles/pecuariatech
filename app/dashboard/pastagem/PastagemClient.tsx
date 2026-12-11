@@ -142,8 +142,12 @@ function safeText(v: any): string {
 
 function safeNumber(
   v: any,
-  fallback = 0
-): number {
+  fallback: number | null = null
+): number | null {
+
+  if (v === null || v === undefined || v === "") {
+    return fallback;
+  }
 
   const n = Number(v);
 
@@ -407,26 +411,47 @@ export default function PastagemClient() {
           return;
         }
 
-        setResumoRaw(
-          json?.resumo ?? null
-        );
+        const diagnosticoDisponivel =
+          runtimeJson.analysis_status === "available" &&
+          runtimeJson.diagnostico &&
+          typeof runtimeJson.diagnostico === "object";
+
+        const resumoComAnalise = diagnosticoDisponivel
+          ? {
+              ...(json?.resumo ?? {}),
+              pressao_pastagem_score:
+                runtimeJson.diagnostico?.score_estrutural ?? null,
+              risco_pastagem:
+                runtimeJson.diagnostico?.risco ?? "indeterminado",
+              decisao_recomendada:
+                Array.isArray(runtimeJson.diagnostico?.advisory)
+                  ? runtimeJson.diagnostico.advisory.join(" ")
+                  : json?.resumo?.decisao_recomendada ?? null,
+            }
+          : json?.resumo ?? null;
+
+        setResumoRaw(resumoComAnalise);
 
         setPiquetesRaw(
-          Array.isArray(
-            json?.piquetes
-          )
+          Array.isArray(json?.piquetes)
             ? json.piquetes
             : []
         );
 
-        setAlertasRaw(
-          Array.isArray(
-            json?.alertas
-          )
-            ? json.alertas
-            : []
-        );
+        const alertasApi = Array.isArray(json?.alertas)
+          ? json.alertas
+          : [];
+        const alertasMotor =
+          diagnosticoDisponivel &&
+          Array.isArray(runtimeJson.diagnostico?.alertas)
+            ? runtimeJson.diagnostico.alertas.map((detalhe) => ({
+                tipo: "info",
+                titulo: "Análise do Motor π",
+                detalhe,
+              }))
+            : [];
 
+        setAlertasRaw([...alertasApi, ...alertasMotor]);
         setRuntime(runtimeJson);
 
       } catch (e: any) {
