@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Save,
   Sprout,
-  ThermometerSun,
 } from "lucide-react";
 
 type Pasture = {
@@ -506,7 +505,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block text-xs font-bold text-[#A7F3D0]/70">
       {label}
