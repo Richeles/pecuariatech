@@ -1,0 +1,338 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import * as Sentry from "@sentry/nextjs";
+
+import { isCronRequestAuthorized } from "@/app/api/_lib/isCronRequestAuthorized";
+import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const CHECK_TIMEOUT_MS = 8_000;
+const NURA_TIMEOUT_MS = 8_000;
+
+// Health checks testam acesso ao schema e ao serviço. Não leem linhas de negócio.
+const SOURCE_TABLES = [
+  "profiles",
+  "assinaturas",
+  "animais",
+  "engorda",
+  "pastagem",
+  "piquetes",
+  "nutricao_itens",
+  "nutricao_aplicacoes",
+  "rtv_colaboradores",
+  "rtv_carteira",
+] as const;
+
+type CheckStatus = "ok" | "degraded";
+
+type SourceCheck = {
+  status: CheckStatus;
+  duration_ms: number;
+  reason?: string;
+};
+
+function elapsedSince(startedAt: number): number {
+  return Math.max(0, Date.now() - startedAt);
+}
+
+async function withTimeout<T>(
+  task: PromiseLike<T>,
+  timeoutMs: number,
+  reason: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      Promise.resolve(task),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(reason)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function authorizeRequest(request: Request): Promise<boolean> {
+  if (isCronRequestAuthorized(request)) return true;
+
+  const admin = await requireAdminMaster();
+  return admin.authorized;
+}
+
+async function checkSupabaseTable(
+  db: ReturnType<typeof createClient>,
+  table: (typeof SOURCE_TABLES)[number]
+): Promise<SourceCheck> {
+  const startedAt = Date.now();
+
+  try {
+    const { error } = await withTimeout(
+      db.from(table).select("id", { head: true }).limit(1),
+      CHECK_TIMEOUT_MS,
+      "source_query_timeout"
+    );
+
+    if (error) {
+      return {
+        status: "degraded",
+        duration_ms: elapsedSince(startedAt),
+        reason: error.code || "source_query_failed",
+      };
+    }
+
+    return {
+      status: "ok",
+      duration_ms: elapsedSince(startedAt),
+    };
+  } catch (error) {
+    return {
+      status: "degraded",
+      duration_ms: elapsedSince(startedAt),
+      reason: error instanceof Error ? error.message : "source_query_failed",
+    };
+  }
+}
+
+async function checkNuraRuntime(): Promise<{
+  check: SourceCheck;
+  metadata?: {
+    model: string | null;
+    rag_loaded: boolean | null;
+    web_search_available: boolean | null;
+    director_registered: boolean | null;
+  };
+}> {
+  const startedAt = Date.now();
+  const configuredUrl = process.env.NURA_PYTHON_URL?.trim();
+
+  if (!configuredUrl) {
+    return {
+      check: {
+        status: "degraded",
+        duration_ms: elapsedSince(startedAt),
+        reason: "nura_python_url_missing",
+      },
+    };
+  }
+
+  try {
+    const base = new URL(configuredUrl);
+    if (
+      base.protocol !== "https:" ||
+      base.pathname.replace(/\/+$/, "") !== "/nura" ||
+      base.search ||
+      base.hash
+    ) {
+      throw new Error("nura_python_url_invalid");
+    }
+
+    const healthUrl = new URL("/nura/health", base.origin);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), NURA_TIMEOUT_MS);
+
+    let response: Response;
+    try {
+      response = await fetch(healthUrl, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!response.ok) {
+      return {
+        check: {
+          status: "degraded",
+          duration_ms: elapsedSince(startedAt),
+          reason: `nura_health_http_${response.status}`,
+        },
+      };
+    }
+
+    const payload = (await response.json().catch(() => null)) as
+      | {
+          status?: unknown;
+          modelo?: unknown;
+          rag_carregado?: unknown;
+          busca_web_disponivel?: unknown;
+          diretor_executivo_registrado?: unknown;
+        }
+      | null;
+
+    if (payload?.status !== "ok") {
+      return {
+        check: {
+          status: "degraded",
+          duration_ms: elapsedSince(startedAt),
+          reason: "nura_health_payload_invalid",
+        },
+      };
+    }
+
+    return {
+      check: {
+        status: "ok",
+        duration_ms: elapsedSince(startedAt),
+      },
+      metadata: {
+        model: typeof payload.modelo === "string" ? payload.modelo : null,
+        rag_loaded:
+          typeof payload.rag_carregado === "boolean"
+            ? payload.rag_carregado
+            : null,
+        web_search_available:
+          typeof payload.busca_web_disponivel === "boolean"
+            ? payload.busca_web_disponivel
+            : null,
+        director_registered:
+          typeof payload.diretor_executivo_registrado === "boolean"
+            ? payload.diretor_executivo_registrado
+            : null,
+      },
+    };
+  } catch (error) {
+    return {
+      check: {
+        status: "degraded",
+        duration_ms: elapsedSince(startedAt),
+        reason:
+          error instanceof Error && error.name === "AbortError"
+            ? "nura_health_timeout"
+            : error instanceof Error
+              ? error.message
+              : "nura_health_unavailable",
+      },
+    };
+  }
+}
+
+export async function GET(request: Request) {
+  const authorized = await authorizeRequest(request);
+  if (!authorized) {
+    return NextResponse.json(
+      { ok: false, error: "admin_master_or_cron_authorization_required" },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const startedAt = Date.now();
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+
+  let supabaseStatus: CheckStatus = "ok";
+  let supabaseReason: string | undefined;
+  const sources: Record<string, SourceCheck> = {};
+
+  if (!supabaseUrl || !serviceRoleKey) {
+    supabaseStatus = "degraded";
+    supabaseReason = "supabase_server_configuration_missing";
+    for (const table of SOURCE_TABLES) {
+      sources[table] = {
+        status: "degraded",
+        duration_ms: 0,
+        reason: supabaseReason,
+      };
+    }
+  } else {
+    const db = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    });
+
+    const entries = await Promise.all(
+      SOURCE_TABLES.map(async (table) => [
+        table,
+        await checkSupabaseTable(db, table),
+      ] as const)
+    );
+
+    for (const [table, result] of entries) {
+      sources[table] = result;
+      if (result.status !== "ok") supabaseStatus = "degraded";
+    }
+  }
+
+  const nura = await checkNuraRuntime();
+  const overall: CheckStatus =
+    supabaseStatus === "ok" && nura.check.status === "ok"
+      ? "ok"
+      : "degraded";
+
+  const failedSources = Object.entries(sources)
+    .filter(([, result]) => result.status !== "ok")
+    .map(([source, result]) => ({
+      source,
+      reason: result.reason ?? "source_unavailable",
+    }));
+
+  if (overall === "degraded") {
+    // Evento técnico sem IDs, valores financeiros, tokens ou dados dos produtores.
+    Sentry.captureMessage(
+      "PecuariaTech scheduled health check detected a degraded integration",
+      {
+        level: "error",
+        tags: {
+          area: "scheduled_health_check",
+          environment: process.env.VERCEL_ENV ?? "unknown",
+        },
+        extra: {
+          supabase_status: supabaseStatus,
+          failed_sources: failedSources,
+          nura_status: nura.check.status,
+          nura_reason: nura.check.reason ?? null,
+        },
+      }
+    );
+  }
+
+  return NextResponse.json(
+    {
+      ok: overall === "ok",
+      status: overall,
+      checked_at: new Date().toISOString(),
+      duration_ms: elapsedSince(startedAt),
+      checks: {
+        supabase: {
+          status: supabaseStatus,
+          reason: supabaseReason ?? null,
+          sources,
+        },
+        nura_runtime: {
+          ...nura.check,
+          metadata: nura.metadata ?? null,
+        },
+        rag: {
+          status:
+            nura.metadata?.rag_loaded === true
+              ? "loaded"
+              : nura.metadata?.rag_loaded === false
+                ? "disabled_or_not_loaded"
+                : "unknown",
+          note:
+            "RAG desativado não derruba a disponibilidade do runtime; é uma limitação funcional informativa.",
+        },
+      },
+      automation_policy: {
+        mode: "read_only",
+        automatic_repairs: false,
+        business_data_writes: false,
+        alert_channel: overall === "degraded" ? "sentry" : "none",
+        zero_records_are_not_failures: true,
+      },
+    },
+    {
+      status: overall === "ok" ? 200 : 503,
+      headers: { "Cache-Control": "no-store" },
+    }
+  );
+}
