@@ -11,6 +11,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,15 @@ function parseLimit(v: string | null) {
 
 export async function GET(req: Request) {
   try {
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { error: operationalAccess.reason },
+        { status: operationalAccess.status, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
     // 1) token obrigatório
     const token = getBearerToken(req);
     if (!token) {
@@ -60,16 +70,15 @@ export async function GET(req: Request) {
 
     if (userErr || !userData?.user) {
       return NextResponse.json(
-        {
-          error: "Unauthorized: invalid token",
-          details: userErr?.message ?? null,
-          debug: {
-            tokenLength: token.length,
-            tokenPrefix: token.slice(0, 18),
-            supabaseUrlPrefix: url.slice(0, 35),
-          },
-        },
+        { error: "Unauthorized: invalid token" },
         { status: 401 }
+      );
+    }
+
+    if (operationalAccess.userId !== userData.user.id) {
+      return NextResponse.json(
+        { error: "Sessão e token não correspondem." },
+        { status: 403, headers: { "Cache-Control": "private, no-store" } }
       );
     }
 

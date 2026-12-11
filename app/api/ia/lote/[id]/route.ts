@@ -130,6 +130,24 @@ export async function GET(
 
     const user = authData.user;
 
+    // Esta rota usa Bearer JWT (não cookie SSR): consultar diretamente o vínculo RTV.
+    const { data: rtvProfile, error: rtvProfileError } = await supabaseAdmin
+      .from("rtv_colaboradores")
+      .select("id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (rtvProfileError) {
+      console.error("[IA_LOTE][RTV_PROFILE]", rtvProfileError.code);
+      return NextResponse.json({ error: "Falha ao validar perfil RTV" }, { status: 503 });
+    }
+    if (rtvProfile) {
+      return NextResponse.json(
+        { error: "rtv_operational_access_denied" },
+        { status: 403, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
     // ======================================
     // VALIDAR ASSINATURA
     // ======================================
@@ -196,7 +214,8 @@ export async function GET(
         ganho_medio_dia,
         custo_medio
       `)
-      .eq("lote_id", id);
+      .eq("lote_id", id)
+      .eq("user_id", user.id);
 
     if (
       animaisError ||

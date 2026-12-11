@@ -11,6 +11,11 @@ import { createClient } from "@supabase/supabase-js";
 
 import { createSupabaseServer } from "@/app/lib/supabase-server";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+import {
+  normalizarPlanoNivel,
+  permissoesDoPlano,
+  type Permissoes,
+} from "@/app/lib/planos/permissoes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,41 +76,21 @@ function diasRestantes(expiracao: string | null): number {
   return Math.ceil((dataFim - agora) / (1000 * 60 * 60 * 24));
 }
 
-function beneficiosDoNivel(nivel: number) {
-  if (nivel >= 999) {
-    return {
-      all: true,
-      rebanho: true,
-      pastagem: true,
-      financeiro: true,
-      financeiro_profissional: true,
-      financeiro_ultra: true,
-      cfo: true,
-      cfo_ultra: true,
-      motor_pi: true,
-      engorda_base: true,
-      engorda_ultra: true,
-      multiusuario: true,
-      esg: true,
-    };
-  }
-
+function beneficiosInativos(): Permissoes {
   return {
     all: false,
-    rebanho: true,
-    pastagem: true,
-    engorda_base: nivel >= 2,
-    // Financeiro essencial integra todos os planos ativos.
-    // Profundidade profissional e ultra permanece diferenciada por nível.
-    financeiro: nivel >= 1,
-    financeiro_profissional: nivel >= 2,
-    financeiro_ultra: nivel >= 3,
-    cfo: nivel >= 3,
-    cfo_ultra: nivel >= 3,
-    motor_pi: nivel >= 3,
-    engorda_ultra: nivel >= 3,
-    multiusuario: nivel >= 4,
-    esg: nivel >= 3,
+    rebanho: false,
+    pastagem: false,
+    engorda_base: false,
+    engorda_ultra: false,
+    financeiro: false,
+    financeiro_profissional: false,
+    financeiro_ultra: false,
+    cfo: false,
+    cfo_ultra: false,
+    motor_pi: false,
+    esg: false,
+    multiusuario: false,
   };
 }
 
@@ -117,21 +102,7 @@ function respostaInativa(reason: string, status = 200) {
       nivel: 0,
       expires_at: null,
       dias_restantes: 0,
-      beneficios: {
-        all: false,
-        rebanho: false,
-        pastagem: false,
-        financeiro: false,
-        financeiro_profissional: false,
-        financeiro_ultra: false,
-        cfo: false,
-        cfo_ultra: false,
-        motor_pi: false,
-        engorda_base: false,
-        engorda_ultra: false,
-        multiusuario: false,
-        esg: false,
-      },
+      beneficios: beneficiosInativos(),
       is_admin: false,
       assinatura_paga_ativa: false,
       origem: null,
@@ -148,12 +119,17 @@ function respostaAtiva(
   entitlement: Entitlement,
   assinaturaPagaAtiva: boolean
 ) {
+  const planoNivel = normalizarPlanoNivel(plano);
+  if (!planoNivel) {
+    return respostaInativa("plan_feature_matrix_missing", 503);
+  }
+
   return NextResponse.json(
     {
       ativo: true,
-      plano,
+      plano: planoNivel,
       nivel,
-      beneficios: beneficiosDoNivel(nivel),
+      beneficios: permissoesDoPlano(planoNivel),
       is_admin: false,
       assinatura_paga_ativa: assinaturaPagaAtiva,
       expires_at: entitlement.expires_at,
@@ -172,7 +148,22 @@ function respostaMaster() {
       ativo: true,
       plano: "master",
       nivel: 999,
-      beneficios: beneficiosDoNivel(999),
+      beneficios: {
+        ...beneficiosInativos(),
+        all: true,
+        rebanho: true,
+        pastagem: true,
+        engorda_base: true,
+        engorda_ultra: true,
+        financeiro: true,
+        financeiro_profissional: true,
+        financeiro_ultra: true,
+        cfo: true,
+        cfo_ultra: true,
+        motor_pi: true,
+        esg: true,
+        multiusuario: true,
+      },
       is_admin: true,
       assinatura_paga_ativa: false,
       expires_at: null,

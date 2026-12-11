@@ -38,6 +38,27 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Usuário inválido" }, { status: 401 });
     }
 
+    const { data: rtvProfile, error: rtvProfileError } = await supabaseAdmin
+      .from("rtv_colaboradores")
+      .select("id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (rtvProfileError) {
+      console.error("[IA_ALERTAS][RTV_PROFILE]", rtvProfileError.code);
+      return NextResponse.json(
+        { error: "Falha ao validar perfil RTV" },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
+    if (rtvProfile) {
+      return NextResponse.json(
+        { error: "rtv_operational_access_denied" },
+        { status: 403, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
     // ===============================
     // VERIFICAR PLANO
     // ===============================

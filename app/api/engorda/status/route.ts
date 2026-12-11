@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
 import { cookies } from "next/headers";
 
@@ -37,6 +38,18 @@ export async function GET(
 ) {
 
   try {
+
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { ativo: false, reason: operationalAccess.reason },
+        {
+          status: operationalAccess.status,
+          headers: { "Cache-Control": "private, no-store" },
+        }
+      );
+    }
 
     /* =====================================================
        ENV

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { createSupabaseServer } from "../../lib/supabase-server";
 import { requireBenefitSSR } from "../../lib/getStatusPlanoSSR";
 
@@ -11,6 +12,16 @@ export async function POST(req: NextRequest) {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
+    // RTV colaborador não acessa a NURA Nutrição. Admin Master mantém precedência.
+    const operationalAccess = await requireNonRtvOperationalAccess();
+
+    if (operationalAccess.allowed === false) {
+      return NextResponse.json(
+        { error: operationalAccess.reason },
+        { status: operationalAccess.status, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
     // Identidade autenticada pela sessão SSR existente.
     const supabase = await createSupabaseServer();
 
@@ -23,6 +34,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Usuário não autenticado." },
         { status: 401 }
+      );
+    }
+
+    if (user.id !== operationalAccess.userId) {
+      return NextResponse.json(
+        { error: "Sessão operacional divergente." },
+        { status: 403, headers: { "Cache-Control": "private, no-store" } }
       );
     }
 
