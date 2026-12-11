@@ -1,12 +1,47 @@
-export async function GET() {
-  try {
-    const resp = await fetch(
-      "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml",
-      { cache: "no-store" }
-    );
+const NOAA_ENSO_URL =
+  "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml";
 
-    const html = await resp.text();
-    const lower = html.toLowerCase();
+const SOURCE_TIMEOUT_MS = 8_000;
+
+function unavailable(reason: string, upstreamStatus?: number) {
+  return Response.json(
+    {
+      clima: "indisponivel",
+      status: "unavailable",
+      error: reason,
+      ...(typeof upstreamStatus === "number" ? { upstreamStatus } : {}),
+    },
+    {
+      status: 503,
+      headers: { "Cache-Control": "no-store" },
+    }
+  );
+}
+
+export async function GET() {
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(),
+    SOURCE_TIMEOUT_MS
+  );
+
+  try {
+    const response = await fetch(NOAA_ENSO_URL, {
+      cache: "no-store",
+      headers: { Accept: "text/html" },
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      return unavailable("climate_source_http_error", response.status);
+    }
+
+    const html = await response.text();
+    if (!html.trim()) {
+      return unavailable("climate_source_empty_response");
+    }
+
+    const lower = html.toLocaleLowerCase("pt-BR");
 
     let clima = "normal";
 
@@ -16,8 +51,17 @@ export async function GET() {
       clima = "la_nina";
     }
 
-    return Response.json({ clima });
-  } catch (e) {
-    return Response.json({ clima: "normal" });
+    return Response.json(
+      { clima },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    return unavailable(
+      error instanceof Error && error.name === "AbortError"
+        ? "climate_source_timeout"
+        : "climate_source_unavailable"
+    );
+  } finally {
+    clearTimeout(timeout);
   }
 }
