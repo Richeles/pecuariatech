@@ -300,23 +300,31 @@ export async function GET(request: Request) {
     }));
 
   if (overall === "degraded") {
-    // Evento técnico sem IDs, valores financeiros, tokens ou dados dos produtores.
-    Sentry.captureMessage(
-      "PecuariaTech scheduled health check detected a degraded integration",
-      {
-        level: "error",
-        tags: {
-          area: "scheduled_health_check",
-          environment: process.env.VERCEL_ENV ?? "unknown",
-        },
-        extra: {
-          supabase_status: supabaseStatus,
-          failed_sources: failedSources,
-          nura_status: nura.check.status,
-          nura_reason: nura.check.reason ?? null,
-        },
-      }
-    );
+    // Este evento é técnico: não deve carregar identidade nem contexto HTTP da chamada.
+    Sentry.withScope((scope) => {
+      scope.addEventProcessor((event) => {
+        delete event.user;
+        delete event.request;
+        return event;
+      });
+
+      Sentry.captureMessage(
+        "PecuariaTech scheduled health check detected a degraded integration",
+        {
+          level: "error",
+          tags: {
+            area: "scheduled_health_check",
+            environment: process.env.VERCEL_ENV ?? "unknown",
+          },
+          extra: {
+            supabase_status: supabaseStatus,
+            failed_sources: failedSources,
+            nura_status: nura.check.status,
+            nura_reason: nura.check.reason ?? null,
+          },
+        }
+      );
+    });
     // Garante que o evento seja descarregado antes do encerramento da função serverless.
     await Sentry.flush(1_500).catch(() => false);
   }
