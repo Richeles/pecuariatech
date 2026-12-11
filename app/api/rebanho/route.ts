@@ -566,6 +566,23 @@ export async function POST(req: NextRequest) {
       if (!tipo || !descricao) {
         return NextResponse.json({ ok: false, error: "Informe o tipo e a descrição do registro." }, { status: 400 });
       }
+
+      const tipoNormalizado = tipo.toLocaleLowerCase("pt-BR");
+      const tiposPermitidos = isSanitaryEvent
+        ? ["vacinacao", "vermifugacao", "exame", "tratamento", "mortalidade"]
+        : ["vacina", "medicamento", "manejo"];
+
+      if (!tiposPermitidos.includes(tipoNormalizado)) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Tipo de registro não permitido.",
+            allowed_types: tiposPermitidos,
+          },
+          { status: 400 }
+        );
+      }
+
       if (!isValidDateOnly(dataRegistro)) {
         return NextResponse.json({ ok: false, error: "Data do registro inválida." }, { status: 400 });
       }
@@ -594,7 +611,7 @@ export async function POST(req: NextRequest) {
           .from("eventos_sanitarios")
           .insert({
             animal_id: ownedAnimal.id,
-            tipo,
+            tipo: tipoNormalizado,
             descricao,
             data_evento: dataRegistro,
           })
@@ -612,7 +629,7 @@ export async function POST(req: NextRequest) {
         .from("animal_tratamentos")
         .insert({
           animal_id: ownedAnimal.id,
-          tipo,
+          tipo: tipoNormalizado,
           descricao,
           data_aplicacao: dataRegistro,
         })
