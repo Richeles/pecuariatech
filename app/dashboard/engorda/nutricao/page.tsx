@@ -409,11 +409,79 @@ export default function NutricaoDashboard() {
   }
 
   return (
-    <main className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-8">
+    <main className="min-h-screen bg-[#e3ece4] px-3 py-4 sm:px-5 lg:px-8">
+      <div className="mx-auto grid max-w-[1720px] grid-cols-1 items-start gap-5 xl:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="hidden xl:sticky xl:top-5 xl:block">
+          <div className="overflow-hidden rounded-[28px] border border-[#284b39] bg-[#102c20] p-5 text-white shadow-2xl">
+            <p className="text-[9px] font-black uppercase tracking-[0.24em] text-[#a8e7bd]">
+              PecuariaTech · Nutrition Office
+            </p>
+            <div className="mt-5 flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-200/30 bg-emerald-300/10 text-lg font-black text-white">
+                N
+              </div>
+              <div>
+                <h2 className="text-xl font-black tracking-tight text-white">NURA</h2>
+                <p className="text-[11px] text-[#d8eee0]">Nutrição · Engorda</p>
+              </div>
+            </div>
+
+            <div className="mt-5 rounded-2xl border border-white/15 bg-white/8 p-3">
+              <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#c5e7ce]">
+                Contexto atual
+              </p>
+              <p className="mt-1 text-sm font-bold text-white">Fazenda autenticada</p>
+              <p className="mt-1 text-[10px] leading-relaxed text-[#d8eee0]">
+                Catálogo, aplicações e custos nutricionais da propriedade.
+              </p>
+            </div>
+
+            <nav aria-label="Navegação NURA Nutrição" className="mt-6 space-y-1">
+              <a href="#nura-nutricao-overview" className="block rounded-xl bg-emerald-300/15 px-3 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-300/20">
+                Visão geral
+              </a>
+              <a href="#nura-nutricao-costs" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
+                Indicadores e custos
+              </a>
+              <a href="#nura-nutricao-catalog" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
+                Catálogo nutricional
+              </a>
+              <a href="#nura-nutricao-applications" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
+                Aplicações
+              </a>
+              <a href="#nura-nutricao-assistant" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
+                Assistente NURA
+              </a>
+            </nav>
+
+            <div className="mt-6 border-t border-white/15 pt-5">
+              <a
+                href="/dashboard/engorda"
+                className="flex min-h-11 items-center justify-center rounded-xl border border-white/20 px-3 py-2.5 text-center text-xs font-black text-white transition hover:bg-white/10"
+              >
+                ← Voltar à Engorda
+              </a>
+            </div>
+
+            <p className="mt-5 text-[10px] leading-relaxed text-[#cfe5d5]">
+              Orientações da NURA utilizam registros disponíveis e não substituem avaliação zootécnica ou veterinária.
+            </p>
+          </div>
+        </aside>
+
+        <div className="min-w-0 space-y-5">
+          <nav aria-label="Atalhos NURA Nutrição" className="flex gap-2 overflow-x-auto rounded-2xl border border-[#c4d7c8] bg-[#edf4ee] p-2 shadow-sm xl:hidden">
+            <a href="#nura-nutricao-overview" className="shrink-0 rounded-xl bg-[#153b2a] px-3 py-2 text-xs font-bold text-white">Visão geral</a>
+            <a href="#nura-nutricao-costs" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">Indicadores</a>
+            <a href="#nura-nutricao-catalog" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">Catálogo</a>
+            <a href="#nura-nutricao-applications" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">Aplicações</a>
+            <a href="#nura-nutricao-assistant" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">NURA</a>
+          </nav>
+
       {/* CABEÇALHO */}
 
-      <section className="overflow-hidden rounded-3xl border border-[#dbe7de] bg-white shadow-sm">
-        <div className="bg-gradient-to-r from-[#173222] via-[#204631] to-[#28553b] px-6 py-9 text-white sm:px-10">
+      <section id="nura-nutricao-overview" className="scroll-mt-6 overflow-hidden rounded-[28px] border border-[#527b60] shadow-[0_18px_55px_-35px_rgba(16,44,32,0.65)]">
+        <div className="relative overflow-hidden bg-[radial-gradient(circle_at_85%_15%,rgba(73,145,101,0.45),transparent_34%),linear-gradient(120deg,#102b20_0%,#18452f_55%,#24583d_100%)] px-6 py-8 text-white sm:px-9 sm:py-9">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="inline-flex rounded-full border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold uppercase tracking-widest">
@@ -472,7 +540,7 @@ export default function NutricaoDashboard() {
       {carregando && (
         <section
           role="status"
-          className="rounded-2xl border border-[#dbe7de] bg-white p-6 text-sm text-[#557564]"
+          className="rounded-2xl border border-[#c5d8c9] bg-[#eaf2eb] p-6 text-sm text-[#405c48]"
         >
           Consultando os registros nutricionais da propriedade...
         </section>
@@ -480,7 +548,7 @@ export default function NutricaoDashboard() {
 
       {/* INDICADORES */}
 
-      <section className="grid gap-5 md:grid-cols-3">
+      <section id="nura-nutricao-costs" className="scroll-mt-6 grid gap-5 md:grid-cols-3">
         <KpiCard
           title="Itens nutricionais"
           value={carregando ? "—" : itens.length}
@@ -507,7 +575,7 @@ export default function NutricaoDashboard() {
       {/* CUSTO PARCIAL E PENDÊNCIAS */}
 
       {!carregando && !erro && semAplicacoes && (
-        <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+        <section className="rounded-2xl border border-[#c5d8c9] bg-[#eaf2eb] p-6">
           <h2 className="font-bold text-[#173222]">
             Nenhuma aplicação nutricional ativa
           </h2>
@@ -570,7 +638,7 @@ export default function NutricaoDashboard() {
 
       {/* CATÁLOGO */}
 
-      <section className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm sm:p-8">
+      <section id="nura-nutricao-catalog" className="scroll-mt-6 rounded-3xl border border-[#c5d8c9] bg-[#dce7dc] p-6 shadow-sm sm:p-8">
         <div>
           <h2 className="text-xl font-black text-[#173222]">
             Catálogo Nutricional
@@ -643,7 +711,7 @@ export default function NutricaoDashboard() {
 
       {/* APLICAÇÕES */}
 
-      <section className="rounded-3xl border border-[#dbe7de] bg-white p-6 shadow-sm sm:p-8">
+      <section id="nura-nutricao-applications" className="scroll-mt-6 rounded-3xl border border-[#c5d8c9] bg-[#dce7dc] p-6 shadow-sm sm:p-8">
         <div>
           <h2 className="text-xl font-black text-[#173222]">
             Aplicações Nutricionais
@@ -719,10 +787,10 @@ export default function NutricaoDashboard() {
       {/* RESPONSABILIDADE TÉCNICA */}
 
       {/* ASSISTENTE NURA — MOTOR EXISTENTE */}
-      <section className="rounded-3xl border border-[#b9d9c2] bg-white p-6 shadow-sm sm:p-8">
+      <section id="nura-nutricao-assistant" className="scroll-mt-6 rounded-3xl border border-[#c5d8c9] bg-[#dce7dc] p-6 shadow-sm sm:p-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-800">
+            <span className="inline-flex rounded-full border border-[#a8e7bd] bg-[#dff3e5] px-3 py-1 text-xs font-bold uppercase tracking-wider text-[#17613a]">
               Inteligência nutricional
             </span>
 
@@ -767,7 +835,7 @@ export default function NutricaoDashboard() {
               type="button"
               onClick={() => void consultarNura()}
               disabled={consultandoNura || !perguntaNura.trim()}
-              className="rounded-xl bg-[#1d7048] px-6 py-3 text-sm font-bold text-white transition hover:bg-[#165738] disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-xl bg-[#5BD7B2] px-6 py-3 text-sm font-black text-[#102c20] transition hover:bg-[#a8e7bd] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {consultandoNura ? "Consultando NURA..." : "Consultar assistente"}
             </button>
@@ -792,7 +860,7 @@ export default function NutricaoDashboard() {
           )}
 
           {respostaNura && (
-            <article className="rounded-2xl border border-[#b9d9c2] bg-[#f5faf6] p-5">
+            <article className="rounded-2xl border border-[#c5d8c9] bg-[#eaf2eb] p-5">
               <h3 className="font-bold text-[#173222]">
                 Orientação do NURA
               </h3>
@@ -826,7 +894,7 @@ export default function NutricaoDashboard() {
                       <strong className="font-bold text-[#173222]" {...props} />
                     ),
                     blockquote: ({ node: _node, ...props }) => (
-                      <blockquote className="my-4 border-l-4 border-[#34a879] bg-[#eaf5ed] px-4 py-3 italic" {...props} />
+                      <blockquote className="my-4 border-l-4 border-[#5BD7B2] bg-[#eaf2eb] px-4 py-3 italic" {...props} />
                     ),
                     hr: () => <hr className="my-5 border-[#dbe7de]" />,
                     table: ({ node: _node, ...props }) => (
@@ -841,7 +909,7 @@ export default function NutricaoDashboard() {
                       <td className="border-b border-[#e5eee7] px-4 py-3 align-top" {...props} />
                     ),
                     a: ({ node: _node, ...props }) => (
-                      <a className="font-semibold text-[#16734b] underline" {...props} />
+                      <a className="font-semibold text-[#28553b] underline" {...props} />
                     )
                   }}
                 >
@@ -861,12 +929,14 @@ export default function NutricaoDashboard() {
           )}
         </div>
       </section>
-      <footer className="rounded-3xl border border-[#dbe7de] bg-white p-6 text-xs leading-relaxed text-[#557564] shadow-sm">
+      <footer className="rounded-3xl border border-[#c5d8c9] bg-[#dce7dc] p-6 text-xs leading-relaxed text-[#405c48] shadow-sm">
         O PecuariaTech apresenta informações operacionais e econômicas
         calculadas a partir dos registros disponíveis. Os resultados dependem
         da qualidade e da completude dos dados cadastrados. As informações
         não substituem prescrição veterinária ou zootécnica.
       </footer>
+        </div>
+      </div>
     </main>
   );
 }
@@ -885,7 +955,7 @@ function KpiCard({
   insight: string;
 }) {
   return (
-    <section className="rounded-3xl border border-[#dbe7de] bg-white p-7 shadow-sm">
+    <section className="rounded-3xl border border-[#c5d8c9] bg-[#dce7dc] p-7 shadow-sm">
       <p className="text-sm text-[#557564]">{title}</p>
 
       <p className="mt-4 break-words text-2xl font-black text-[#173222] sm:text-3xl">
