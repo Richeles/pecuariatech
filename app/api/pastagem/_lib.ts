@@ -175,8 +175,8 @@ export async function getPastagemSnapshot(
     detailsComplete &&
     piquetes.every((piquete) => piquete.status !== null);
 
-  const occupiedPiquetes = piquetes.filter((piquete) =>
-    normalizeStatus(piquete.status).includes("ocupado")
+  const occupiedPiquetes = piquetes.filter(
+    (piquete) => normalizeStatus(piquete.status) === "ocupado"
   );
 
   const areaPiquetesHa = numberOrNull(summary?.area_piquetes_ha);
