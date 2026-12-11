@@ -162,20 +162,30 @@ function MetricCard({
   value,
   note,
   locked = false,
+  loading = false,
 }: {
   title: string;
   value: string;
   note: string;
   locked?: boolean;
+  loading?: boolean;
 }) {
+  const isLocked = !loading && locked;
+
   return (
     <article className="rounded-2xl border border-[#34D399]/15 bg-[#153A27]/80 p-4 shadow-sm">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-[#A7F3D0]/65">{title}</p>
-        {locked && <span className="text-[10px] text-amber-300">BLOQUEADO NO PLANO</span>}
+        {loading ? (
+          <span className="text-[10px] text-[#A7F3D0]/50">VALIDANDO</span>
+        ) : isLocked ? (
+          <span className="text-[10px] text-amber-300">BLOQUEADO NO PLANO</span>
+        ) : null}
       </div>
-      <p className="mt-2 text-2xl font-black tracking-tight text-white">{locked ? "—" : value}</p>
-      <p className="mt-1 text-[11px] text-[#A7F3D0]/45">{note}</p>
+      <p className="mt-2 text-2xl font-black tracking-tight text-white">{loading || isLocked ? "—" : value}</p>
+      <p className="mt-1 text-[11px] text-[#A7F3D0]/45">
+        {loading ? "Validando assinatura e benefício do módulo…" : note}
+      </p>
     </article>
   );
 }
@@ -664,17 +674,20 @@ export default function PlanilhaOperacionalHub() {
                 <span
                   key={item.key}
                   className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold ${
-                    included
-                      ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
-                      : "border-white/10 bg-white/5 text-white/40"
+                    state.loading
+                      ? "border-white/10 bg-white/5 text-white/50"
+                      : included
+                        ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
+                        : "border-white/10 bg-white/5 text-white/40"
                   }`}
                 >
-                  {included ? "✓" : "🔒"} {item.label}
+                  {state.loading ? "◌" : included ? "✓" : "🔒"} {item.label}
+                  {state.loading ? " · verificando" : ""}
                 </span>
               );
             })}
             <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] text-[#A7F3D0]/55">
-              {enabledCount}/4 eixos incluídos
+              {state.loading ? "Validando benefícios…" : `${enabledCount}/4 eixos incluídos`}
             </span>
           </div>
         </header>
@@ -704,30 +717,35 @@ export default function PlanilhaOperacionalHub() {
               title="Animais cadastrados"
               value={state.benefits.rebanho ? state.animals.length.toLocaleString("pt-BR") : "—"}
               note={state.errors.animals || (state.animals.length ? "Fonte: /api/rebanho" : "Nenhum animal registrado nesta conta")}
+              loading={state.loading}
               locked={!state.benefits.rebanho}
             />
             <MetricCard
               title="Peso médio registrado"
               value={state.benefits.rebanho && animalWeights.average !== null ? `${formatNumber(animalWeights.average, 1)} kg` : "—"}
               note={state.benefits.rebanho ? `${animalWeights.count} animal(is) com peso válido` : "Requer benefício Rebanho"}
+              loading={state.loading}
               locked={!state.benefits.rebanho}
             />
             <MetricCard
               title="Piquetes cadastrados"
               value={state.benefits.pastagem ? state.piquetes.length.toLocaleString("pt-BR") : "—"}
               note={state.errors.paddocks || (state.piquetes.length ? "Fonte: /api/pastagem/piquetes" : "Nenhum piquete registrado nesta conta")}
+              loading={state.loading}
               locked={!state.benefits.pastagem}
             />
             <MetricCard
               title="Área total de pastagem"
               value={state.benefits.pastagem && pastureArea !== null ? `${formatNumber(pastureArea, 2)} ha` : "—"}
               note={state.benefits.pastagem ? "Área consolidada da fonte Pastagem" : "Requer benefício Pastagem"}
+              loading={state.loading}
               locked={!state.benefits.pastagem}
             />
             <MetricCard
               title="Lotes de engorda"
               value={state.benefits.engorda_base ? state.lots.length.toLocaleString("pt-BR") : "—"}
               note={state.errors.lots || (state.lots.length ? "Fonte: /api/engorda" : "Nenhum lote registrado nesta conta")}
+              loading={state.loading}
               locked={!state.benefits.engorda_base}
             />
             <MetricCard
@@ -740,24 +758,28 @@ export default function PlanilhaOperacionalHub() {
                   )} kg/dia`
                 : "—"}
               note={state.benefits.engorda_base ? "Calculado somente sobre GMD informado" : "Requer benefício Engorda"}
+              loading={state.loading}
               locked={!state.benefits.engorda_base}
             />
             <MetricCard
               title="Receita bruta registrada"
               value={state.benefits.financeiro && revenue !== null ? formatCurrency(revenue) : "—"}
               note={state.errors.finance || (financeHasData ? "Consolidado da fonte vw_financeiro_resumo" : "Sem lançamentos financeiros nesta conta")}
+              loading={state.loading}
               locked={!state.benefits.financeiro}
             />
             <MetricCard
               title="Despesas registradas"
               value={state.benefits.financeiro && expenses !== null ? formatCurrency(expenses) : "—"}
               note={state.benefits.financeiro ? "Consolidado da fonte financeira" : "Requer benefício Financeiro"}
+              loading={state.loading}
               locked={!state.benefits.financeiro}
             />
             <MetricCard
               title="Resultado registrado"
               value={state.benefits.financeiro && operatingResult !== null ? formatCurrency(operatingResult) : "—"}
               note={state.benefits.financeiro ? "Receitas menos despesas registradas; não é conciliação bancária" : "Requer benefício Financeiro"}
+              loading={state.loading}
               locked={!state.benefits.financeiro}
             />
           </div>
