@@ -206,9 +206,9 @@ export default function UltraBiologicoPastagem({
                 "
               >
                 Plataforma biológica operacional integrada
-                ao Triângulo 360 com runtime cognitivo,
-                cofatores triangulares e leitura contínua
-                de pressão de pastagem em tempo real.
+                ao Triângulo 360 e ao Motor π. Indicadores de
+                pressão são apresentados somente quando as
+                fontes de lotação, clima e recuperação estão validadas.
               </p>
 
               {/* =====================================================
