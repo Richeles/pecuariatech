@@ -28,7 +28,7 @@ export default function RtvAdminEntry() {
         </div>
 
         <Link
-          href={`/${lang}/dashboard/admin/rtv`}
+          href={`/dashboard/admin/rtv?lang=${lang}`}
           className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#102c20] px-5 py-3 text-sm font-black text-white shadow-sm transition hover:bg-[#1d4931] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f7950] focus-visible:ring-offset-2"
         >
           Abrir painel RTV <span aria-hidden="true">→</span>
