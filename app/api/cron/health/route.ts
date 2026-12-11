@@ -68,11 +68,17 @@ async function withTimeout<T>(
 async function authorizeRequest(request: Request): Promise<boolean> {
   if (isCronRequestAuthorized(request)) return true;
 
-  // Cron e chamadas máquina-a-máquina não possuem sessão de navegador.
-  // Não consultar Supabase Auth nesses casos evita AuthSessionMissingError
-  // esperado e mantém a autorização administrativa baseada na sessão existente.
-  const hasBrowserSession = Boolean(request.headers.get("cookie")?.trim());
-  if (!hasBrowserSession) return false;
+  // A proteção da Vercel também pode inserir cookies. Só consultar o Admin
+  // Master quando houver o cookie de sessão emitido pelo Supabase SSR.
+  // Cookies de proteção/compartilhamento da Vercel não autenticam usuários da aplicação.
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  const hasSupabaseAuthCookie = cookieHeader
+    .split(";")
+    .some((cookie) =>
+      /^sb-[a-z0-9-]+-auth-token(?:\.\d+)?=/i.test(cookie.trim())
+    );
+
+  if (!hasSupabaseAuthCookie) return false;
 
   const admin = await requireAdminMaster();
   return admin.authorized;
