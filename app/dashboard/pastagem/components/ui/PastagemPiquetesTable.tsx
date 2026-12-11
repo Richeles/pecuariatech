@@ -47,6 +47,10 @@ function safe(v: any) {
 
 function fmtNum(v: any) {
 
+  if (v === null || v === undefined || v === "") {
+    return "-";
+  }
+
   const n =
     Number(v);
 
