@@ -294,16 +294,16 @@ function topicPalette(accent: Topic["accent"], selected: boolean) {
       bar: "bg-[#36A65F]",
     },
     lime: {
-      icon: "bg-[#EFF6D7] text-[#6B8E23]",
-      ring: "border-[#9FBF4A]",
-      count: "bg-[#F1F7DF] text-[#68851F]",
-      bar: "bg-[#91B83C]",
+      icon: "bg-[#DFF3E5] text-[#17613A]",
+      ring: "border-[#54B77A]",
+      count: "bg-[#E5F5E9] text-[#27824B]",
+      bar: "bg-[#36A65F]",
     },
     blue: {
-      icon: "bg-[#DDEFFA] text-[#2776A8]",
-      ring: "border-[#70AED7]",
-      count: "bg-[#E6F2FA] text-[#2776A8]",
-      bar: "bg-[#4E9ACD]",
+      icon: "bg-[#D7F3EE] text-[#087F72]",
+      ring: "border-[#40BFB0]",
+      count: "bg-[#E0F5F1] text-[#087F72]",
+      bar: "bg-[#20A99B]",
     },
     amber: {
       icon: "bg-[#FFF0D5] text-[#A86A10]",
@@ -534,9 +534,9 @@ export default function CentroCognitivoRebanho({
   }
 
   return (
-    <section className="overflow-hidden rounded-[26px] border border-[#284B3A] bg-[#0D251B] shadow-[0_20px_65px_rgba(4,35,22,0.18)]">
+    <section id="nura-rebanho-overview" className="scroll-mt-6 overflow-hidden rounded-[26px] border border-[#284B3A] bg-[#0D251B] shadow-[0_20px_65px_rgba(4,35,22,0.18)]">
       {/* Clean, reference-inspired header */}
-      <header className="relative overflow-hidden bg-[linear-gradient(112deg,#2C6E3F_0%,#377F45_54%,#609B43_100%)] px-5 py-5 text-white md:px-7 md:py-6">
+      <header className="relative overflow-hidden bg-[radial-gradient(circle_at_85%_15%,rgba(73,145,101,0.45),transparent_34%),linear-gradient(120deg,#102b20_0%,#18452f_55%,#24583d_100%)] px-5 py-5 text-white md:px-7 md:py-6">
         <div className="pointer-events-none absolute -right-12 -top-24 h-64 w-64 rounded-full bg-[#153A2A]/10 blur-3xl" />
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -587,6 +587,7 @@ export default function CentroCognitivoRebanho({
             return (
               <button
                 key={topic.id}
+                id={`nura-rebanho-${topic.id}`}
                 type="button"
                 aria-pressed={selected}
                 onClick={() => selectTopic(topic.id)}
@@ -624,7 +625,8 @@ export default function CentroCognitivoRebanho({
         {/* Selected topic: content appears only after click. */}
         {selectedTopic && (
           <section
-            className="mt-5 overflow-hidden rounded-2xl border border-[#355C46] bg-[#153A2A] shadow-sm"
+            id="nura-rebanho-detail"
+            className="scroll-mt-6 mt-5 overflow-hidden rounded-2xl border border-[#355C46] bg-[#153A2A] shadow-sm"
             aria-live="polite"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#31523F] bg-[#183D2C] px-4 py-3 md:px-5">

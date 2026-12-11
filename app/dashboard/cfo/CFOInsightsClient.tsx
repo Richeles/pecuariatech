@@ -71,8 +71,20 @@ function formatCFOCurrency(value: number | null): string {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+function formatCFOFixed(value: unknown, fractionDigits: number, suffix = ""): string {
+  const numericValue =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim() !== ""
+        ? Number(value)
+        : null;
+
+  if (numericValue === null || !Number.isFinite(numericValue)) return "—";
+  return `${numericValue.toFixed(fractionDigits)}${suffix}`;
+}
+
 function formatCFOPercent(value: number | null): string {
-  return value === null || !Number.isFinite(value) ? "—" : `${value.toFixed(2)}%`;
+  return formatCFOFixed(value, 2, "%");
 }
 
 function cfoDataStatusLabel(status: CFOIntelligenceResponse["data_status"]): string {
@@ -279,7 +291,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Resultado / receita</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoROI}</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{roi === null ? "—" : `${roi.toFixed(1)}%`}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{formatCFOFixed(roi, 1, "%")}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaROI}</div>
         </div>
 
@@ -289,7 +301,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Margem</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoMargem}</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{margem === null ? "—" : `${margem.toFixed(1)}%`}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{formatCFOFixed(margem, 1, "%")}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaMargem}</div>
         </div>
 
@@ -309,7 +321,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Score π</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoScore}</span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{scorePi === null ? "—" : scorePi.toFixed(1)}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{formatCFOFixed(scorePi, 1)}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaScore}</div>
         </div>
 
@@ -319,7 +331,7 @@ export default function CFOInsightsClient() {
             <span className="text-sm text-slate-500">Capital Score</span>
             <span className="text-xs font-bold text-emerald-600">{interpretacaoCapital}</span>
           </div>
-          <div className="text-3xl font-black text-emerald-700 mt-1">{capitalScore === null ? "—" : capitalScore.toFixed(1)}</div>
+          <div className="text-3xl font-black text-emerald-700 mt-1">{formatCFOFixed(capitalScore, 1)}</div>
           <div className="text-xs text-slate-500 mt-1">Índice consolidado</div>
         </div>
 
@@ -359,7 +371,7 @@ export default function CFOInsightsClient() {
               {gmd === null ? "SEM DADOS" : gmd > 1.2 ? "DESEMPENHO SUPERIOR" : gmd > 0.8 ? "MODERADO" : "ATENÇÃO"}
             </span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{gmd === null ? "—" : gmd.toFixed(3)}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{formatCFOFixed(gmd, 3)}</div>
           <div className="text-xs text-emerald-500 mt-1">{tendenciaGMD}</div>
         </div>
         <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
@@ -369,7 +381,7 @@ export default function CFOInsightsClient() {
               INDICADOR OPERACIONAL
             </span>
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{lotacao === null ? "—" : lotacao.toFixed(2)}</div>
+          <div className="text-3xl font-black text-slate-900 mt-1">{formatCFOFixed(lotacao, 2)}</div>
           <div className="text-xs text-slate-500 mt-1">Sem série histórica</div>
         </div>
       </div>
@@ -598,7 +610,7 @@ export default function CFOInsightsClient() {
         </p>
         <div className="mt-4 flex flex-wrap gap-4 text-xs text-[#A7F3D0]/80">
           <span className="flex items-center gap-1">
-            <span className="text-[#34D399]">✅</span> Resultado/receita: {roi === null ? "—" : `${roi.toFixed(1)}%`}
+            <span className="text-[#34D399]">✅</span> Resultado/receita: {formatCFOFixed(roi, 1, "%")}
           </span>
           <span className="flex items-center gap-1">
             <span className="text-[#34D399]">✅</span> EBITDA: {ebitda === null ? "—" : `R$ ${ebitda.toLocaleString()}`}
@@ -607,7 +619,7 @@ export default function CFOInsightsClient() {
             <span className="text-[#34D399]">✅</span> Risco: {risco}
           </span>
           <span className="flex items-center gap-1">
-            <span className="text-[#34D399]">✅</span> Score π: {scorePi === null ? "—" : scorePi.toFixed(1)}
+            <span className="text-[#34D399]">✅</span> Score π: {formatCFOFixed(scorePi, 1)}
           </span>
         </div>
 

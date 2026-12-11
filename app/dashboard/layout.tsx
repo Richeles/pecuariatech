@@ -1,3 +1,5 @@
+import { DashboardProvider } from "./DashboardContext";
+
 export const dynamic = 'force-dynamic';
 
 export default function DashboardLayout({
@@ -5,5 +7,9 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <div className="pt-dashboard min-h-screen">{children}</div>;
+  return (
+    <DashboardProvider>
+      <div className="pt-dashboard min-h-screen">{children}</div>
+    </DashboardProvider>
+  );
 }
