@@ -53,6 +53,7 @@ type NuraPreventiva = {
       data_available?: boolean;
       source_name?: string | null;
       source_url?: string | null;
+      source_date?: string | null;
       license_url?: string | null;
       attribution_text?: string | null;
       forecast_model?: string | null;
@@ -804,6 +805,11 @@ export default function CentroCognitivoRebanho({
                       ? "Previsão meteorológica obtida para as coordenadas da propriedade. O horário e o modelo de previsão acompanham a fonte."
                       : "O painel ainda não recebeu uma previsão local validada. Confira as coordenadas da pastagem e a identificação pública exigida pelo provedor; não usamos um clima genérico como substituto."}
                   </p>
+                  {records?.climate?.source_date && (
+                    <p className="mt-2 text-[10px] text-[#A9C5B5]">
+                      Atualizado pela fonte em {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Campo_Grande" }).format(new Date(records.climate.source_date))}
+                    </p>
+                  )}
                 </div>
                 {records?.climate?.locations?.length ? (
                   <div className="space-y-2">
