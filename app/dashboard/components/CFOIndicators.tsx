@@ -6,10 +6,25 @@
 import { useEffect, useState } from "react";
 
 type KPI = {
-  ebitda: number;
-  margem: number;
+  ebitda: number | null;
+  margem: number | null;
   tendencia: "alta" | "estavel" | "queda";
 };
+
+function finiteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatKpi(value: number | null, fractionDigits: number): string {
+  return value === null
+    ? "—"
+    : value.toLocaleString("pt-BR", {
+        minimumFractionDigits: fractionDigits,
+        maximumFractionDigits: fractionDigits,
+      });
+}
 
 export default function CFOIndicators() {
   const [kpi, setKpi] = useState<KPI | null>(null);
@@ -29,10 +44,15 @@ export default function CFOIndicators() {
         const tendenciaJson = await tendenciaRes.json();
 
         setKpi({
-          ebitda: ebitdaJson.ebitda ?? 0,
-          margem: ebitdaJson.margem_percentual ?? 0,
-          tendencia: tendenciaJson.tendencia ?? "estavel",
+          ebitda: finiteNumber(ebitdaJson?.ebitda),
+          margem: finiteNumber(ebitdaJson?.margem_percentual),
+          tendencia:
+            tendenciaJson?.tendencia === "alta" || tendenciaJson?.tendencia === "queda"
+              ? tendenciaJson.tendencia
+              : "estavel",
         });
+      } catch {
+        setKpi(null);
       } finally {
         setLoading(false);
       }
@@ -51,8 +71,14 @@ export default function CFOIndicators() {
 
   return (
     <section className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-      <Card titulo="EBITDA" valor={`R$ ${kpi.ebitda.toFixed(2)}`} />
-      <Card titulo="Margem Operacional" valor={`${kpi.margem.toFixed(1)}%`} />
+      <Card
+        titulo="EBITDA"
+        valor={kpi.ebitda === null ? "—" : `R$ ${formatKpi(kpi.ebitda, 2)}`}
+      />
+      <Card
+        titulo="Margem Operacional"
+        valor={kpi.margem === null ? "—" : `${formatKpi(kpi.margem, 1)}%`}
+      />
       <Card
         titulo="Tendência"
         valor={
