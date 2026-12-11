@@ -43,6 +43,11 @@ export async function GET() {
 
     const lower = html.toLocaleLowerCase("pt-BR");
 
+    // Uma página HTTP 200 de proxy/erro não pode ser interpretada como clima normal.
+    if (!lower.includes("enso diagnostic discussion")) {
+      return unavailable("climate_source_payload_invalid");
+    }
+
     let clima = "normal";
 
     if (lower.includes("el niño") || lower.includes("el nino")) {
