@@ -98,8 +98,8 @@ export default async function AdminPage() {
         className="
           overflow-hidden
           rounded-3xl
-          border border-[#dbe7de]
-          bg-white
+          border border-[#b9cdbb]
+          bg-[#dce7dc]
           shadow-sm
         "
       >
@@ -288,8 +288,8 @@ export default async function AdminPage() {
       <section
         className="
           rounded-3xl
-          border border-[#dbe7de]
-          bg-white
+          border border-[#b9cdbb]
+          bg-[#dce7dc]
           p-8
           shadow-sm
         "
@@ -368,8 +368,8 @@ function Card({
     <div
       className="
         rounded-3xl
-        border border-[#dbe7de]
-        bg-white
+        border border-[#b9cdbb]
+        bg-[#dce7dc]
         p-7
         shadow-sm
       "
