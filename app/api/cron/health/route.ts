@@ -235,8 +235,8 @@ export async function GET(request: Request) {
   if (!supabaseUrl || !serviceRoleKey) {
     supabaseStatus = "degraded";
     supabaseReason = "supabase_server_configuration_missing";
-    for (const table of SOURCE_TABLES) {
-      sources[table] = {
+    for (const { name } of SOURCE_TABLES) {
+      sources[name] = {
         status: "degraded",
         duration_ms: 0,
         reason: supabaseReason,
