@@ -675,7 +675,12 @@ export async function POST(req: NextRequest) {
       data_nascimento: dataNascimento,
     };
 
-    const { data, error } = await supabase
+    // A sessão e o plano já foram validados acima. Como a tabela
+    // permite leitura via RLS mas não possui política INSERT para authenticated,
+    // a gravação usa Service Role somente no servidor, com user_id fixado
+    // pela identidade autenticada (nunca pelo payload do navegador).
+    const adminDb = createAdminDataClient();
+    const { data, error } = await adminDb
       .from("animais")
       .insert([payload])
       .select(
