@@ -112,6 +112,7 @@ async function checkNuraRuntime(): Promise<{
     rag_loaded: boolean | null;
     web_search_available: boolean | null;
     director_registered: boolean | null;
+    internal_token_configured: boolean | null;
   };
 }> {
   const startedAt = Date.now();
@@ -171,15 +172,26 @@ async function checkNuraRuntime(): Promise<{
           rag_carregado?: unknown;
           busca_web_disponivel?: unknown;
           diretor_executivo_registrado?: unknown;
+          token_interno_configurado?: unknown;
         }
       | null;
 
-    if (payload?.status !== "ok") {
+    if (!payload || payload.status !== "ok") {
       return {
         check: {
           status: "degraded",
           duration_ms: elapsedSince(startedAt),
           reason: "nura_health_payload_invalid",
+        },
+      };
+    }
+
+    if (payload.token_interno_configurado !== true) {
+      return {
+        check: {
+          status: "degraded",
+          duration_ms: elapsedSince(startedAt),
+          reason: "nura_internal_token_not_configured",
         },
       };
     }
@@ -202,6 +214,10 @@ async function checkNuraRuntime(): Promise<{
         director_registered:
           typeof payload.diretor_executivo_registrado === "boolean"
             ? payload.diretor_executivo_registrado
+            : null,
+        internal_token_configured:
+          typeof payload.token_interno_configurado === "boolean"
+            ? payload.token_interno_configurado
             : null,
       },
     };
