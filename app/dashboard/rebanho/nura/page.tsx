@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createSupabaseServer } from "@/app/lib/supabase-server";
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
-import NuraRebanhoDashboardClient from "@/app/dashboard/rebanho/components/cognitivo/NuraRebanhoDashboardClient";
+import NuraRebanhoDashboardClient from "@/app/dashboard/rebanho/components/NuraRebanhoDashboardClient";
 
 export const dynamic = "force-dynamic";
 
