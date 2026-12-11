@@ -53,11 +53,10 @@ export default function PastagemAIInsights() {
               text-[#b7d6c2]
             "
           >
-            Motor operacional integrado ao runtime Python
-            com inteligência biológica aplicada,
-            leitura executiva de pressão de pastagem,
-            rastreabilidade operacional e governança
-            cognitiva contínua.
+            Motor operacional integrado ao Motor π,
+            com leitura executiva baseada nos registros
+            disponíveis, rastreabilidade operacional e
+            governança cognitiva sem estimar dados ausentes.
           </div>
 
         </div>
