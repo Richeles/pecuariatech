@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -210,14 +210,14 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
   }, [pasture?.id, pasture?.latitude, pasture?.longitude, pasture?.estado, loadClimate]);
 
   function changeField(
-    event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+    event: ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
     setSaved(false);
   }
 
-  async function saveLocation(event: React.FormEvent<HTMLFormElement>) {
+  async function saveLocation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!pasture?.id) return;
 
