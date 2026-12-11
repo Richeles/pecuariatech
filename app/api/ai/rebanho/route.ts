@@ -652,7 +652,7 @@ export async function GET(request: NextRequest) {
     // operacionais para reduzir consultas idênticas e respeitar os termos.
     const weatherUserAgent =
       process.env.METNORWAY_USER_AGENT?.trim() ||
-      "pecuariatech.com pecuariatech.br@gmail.com";
+      "PecuariaTech/1.0 https://github.com/Richeles/pecuariatech/issues";
     const contactAt = weatherUserAgent?.indexOf("@") ?? -1;
     const contactDomain = contactAt > 0
       ? weatherUserAgent?.slice(contactAt + 1) ?? ""
