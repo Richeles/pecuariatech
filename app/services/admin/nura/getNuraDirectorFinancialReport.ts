@@ -419,8 +419,11 @@ export async function getNuraDirectorFinancialReport(options?: {
       authorized: true,
       generatedAt,
       scope,
-      complete: summaryComplete && officialComplete &&
-        legacy.status !== "partial" && gateway.status !== "unavailable",
+      complete: summaryComplete &&
+        officialStatus !== "unavailable" &&
+        officialComplete &&
+        legacy.status === "empty" &&
+        (gateway.status === "available" || gateway.status === "empty"),
       period: officialDateRange,
       page: {
         current: effectivePage,
