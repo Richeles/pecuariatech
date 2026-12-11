@@ -50,6 +50,26 @@ type NutricaoCustoLinha = {
   custo_nutricao_rs_dia: number | string | null;
 };
 
+type EngordaRegistro = {
+  lote?: string | null;
+  peso_inicial?: number | string | null;
+  peso_final?: number | string | null;
+  gmd?: number | string | null;
+  duracao_dias?: number | null;
+  data_inicio?: string | null;
+  data_fim?: string | null;
+  tipo_racao?: string | null;
+  suplemento?: string | null;
+  silagem?: string | null;
+  nutriente_principal?: string | null;
+  consumo_diario?: number | string | null;
+  eficiencia_conversao?: number | string | null;
+  custo_alimentar_dia?: number | string | null;
+  observacoes_nutricao?: string | null;
+};
+
+type EngordaSourceStatus = "available" | "empty" | "locked" | "unavailable";
+
 type NutricaoResumo = {
   total?: number | string | null;
   custo_nutricao_rs_dia?: number | string | null;
@@ -192,6 +212,8 @@ export default function NutricaoDashboard() {
   const [itens, setItens] = useState<NutricaoItem[]>([]);
   const [aplicacoes, setAplicacoes] = useState<NutricaoAplicacao[]>([]);
   const [custoDia, setCustoDia] = useState<NutricaoResumo>({});
+  const [lotesEngorda, setLotesEngorda] = useState<EngordaRegistro[]>([]);
+  const [engordaStatus, setEngordaStatus] = useState<EngordaSourceStatus>("unavailable");
 
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -214,7 +236,7 @@ export default function NutricaoDashboard() {
       setErro(null);
 
       try {
-        const [itensApi, aplicacoesApi, custoApi] = await Promise.all([
+        const [itensApi, aplicacoesApi, custoApi, engordaResponse] = await Promise.all([
           buscarApi<NutricaoItem[]>(
             "/api/nutricao/itens?ativo=true",
             controller.signal
@@ -227,7 +249,34 @@ export default function NutricaoDashboard() {
             "/api/nutricao/custo-dia",
             controller.signal
           ),
+          // Reutiliza a API oficial da Engorda; falha nesta fonte não bloqueia Nutrição.
+          fetch("/api/engorda", {
+            method: "GET",
+            cache: "no-store",
+            credentials: "include",
+            signal: controller.signal,
+          }).catch(() => null),
         ]);
+
+        const engordaBody = engordaResponse
+          ? await engordaResponse.json().catch(() => null)
+          : null;
+        const engordaRows =
+          engordaResponse?.ok === true &&
+          engordaBody?.ok === true &&
+          Array.isArray(engordaBody.rows)
+            ? (engordaBody.rows as EngordaRegistro[])
+            : [];
+        const nextEngordaStatus: EngordaSourceStatus =
+          !engordaResponse
+            ? "unavailable"
+            : engordaResponse.status === 403
+              ? "locked"
+              : engordaResponse.ok !== true || engordaBody?.ok !== true || !Array.isArray(engordaBody.rows)
+                ? "unavailable"
+                : engordaRows.length > 0
+                  ? "available"
+                  : "empty";
 
         if (!Array.isArray(itensApi)) {
           throw new Error("A API de itens não retornou uma lista válida.");
@@ -242,6 +291,8 @@ export default function NutricaoDashboard() {
         setItens(itensApi);
         setAplicacoes(aplicacoesApi);
         setCustoDia(custoApi || {});
+        setLotesEngorda(engordaRows);
+        setEngordaStatus(nextEngordaStatus);
       } catch (erroConsulta) {
         if (
           erroConsulta instanceof DOMException &&
@@ -315,8 +366,8 @@ export default function NutricaoDashboard() {
       // pelas APIs atuais de Nutrição.
       const contexto = {
         catalogo_total: itens.length,
-        catalogo_consultado: itens.length,
-        itens: itens.slice(0, 60).map((item) => ({
+        catalogo_consultado: Math.min(itens.length, 10),
+        itens: itens.slice(0, 10).map((item) => ({
           nome: item.nome,
           tipo: item.tipo,
           marca: item.marca ?? null,
@@ -328,8 +379,8 @@ export default function NutricaoDashboard() {
         })),
 
         aplicacoes_total: aplicacoes.length,
-        aplicacoes_consultadas: Math.min(aplicacoes.length, 60),
-        aplicacoes: aplicacoes.slice(0, 60).map((aplicacao) => ({
+        aplicacoes_consultadas: Math.min(aplicacoes.length, 10),
+        aplicacoes: aplicacoes.slice(0, 10).map((aplicacao) => ({
           item: aplicacao.item_nome ?? "Não identificado",
           alvo: aplicacao.animal_id
             ? "Animal"
@@ -349,10 +400,36 @@ export default function NutricaoDashboard() {
           aplicacoes_total: custoDia.aplicacoes_total ?? aplicacoes.length,
           aplicacoes_pendentes: custoDia.aplicacoes_pendentes ?? null,
         },
+
+        engorda: {
+          fonte_status: engordaStatus,
+          total_lotes: lotesEngorda.length,
+          lotes_consultados: Math.min(lotesEngorda.length, 10),
+          lotes: lotesEngorda.slice(0, 10).map((lote) => ({
+            lote: lote.lote?.slice(0, 120) ?? null,
+            peso_inicial_kg: lote.peso_inicial ?? null,
+            peso_final_kg: lote.peso_final ?? null,
+            gmd_kg_dia: lote.gmd ?? null,
+            duracao_dias: lote.duracao_dias ?? null,
+            data_inicio: lote.data_inicio ?? null,
+            data_fim: lote.data_fim ?? null,
+            tipo_racao: lote.tipo_racao?.slice(0, 120) ?? null,
+            suplemento: lote.suplemento?.slice(0, 120) ?? null,
+            silagem: lote.silagem?.slice(0, 120) ?? null,
+            nutriente_principal: lote.nutriente_principal?.slice(0, 120) ?? null,
+            consumo_diario: lote.consumo_diario ?? null,
+            eficiencia_conversao: lote.eficiencia_conversao ?? null,
+            custo_alimentar_dia: lote.custo_alimentar_dia ?? null,
+            observacoes_nutricao:
+              typeof lote.observacoes_nutricao === "string"
+                ? lote.observacoes_nutricao.slice(0, 300)
+                : null,
+          })),
+        },
       };
 
       const contextoTexto = [
-        "CONTEXTO OPERACIONAL DA NUTRIÇÃO PECUARIATECH:",
+        "CONTEXTO OPERACIONAL DA NUTRIÇÃO E ENGORDA PECUARIATECH:",
         JSON.stringify(contexto),
 
         "INSTRUÇÕES TÉCNICAS:",
@@ -360,7 +437,9 @@ export default function NutricaoDashboard() {
         "Use os registros fornecidos como contexto, sem presumir que estejam completos.",
         "Diferencie dados registrados, hipóteses e sugestões.",
         "Não invente peso, GMD, consumo, composição de alimentos ou custos.",
-        "A página não fornece automaticamente peso, GMD ou análise bromatológica completa dos lotes.",
+        "Use peso, GMD, consumo, conversão e custo alimentar somente quando estiverem registrados nos lotes enviados; campos ausentes não equivalem a zero.",
+        "Observe engorda.fonte_status: empty significa consulta válida sem lotes; locked e unavailable não significam ausência de lotes.",
+        "Cruze informações de Engorda e Nutrição somente quando houver vínculo e dados suficientes; declare quando não houver vínculo comprovado entre lote, animal e aplicação.",
         "Não prescreva dosagens de medicamentos, tratamentos, diagnósticos ou suplementação individual como se fosse profissional habilitado.",
         "Não indique quantidades exatas de minerais ou suplementos sem dados suficientes e avaliação técnica.",
         "Quando faltarem dados, diga quais informações precisam ser cadastradas ou medidas.",
@@ -760,7 +839,7 @@ export default function NutricaoDashboard() {
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-[#718579]">
-              Contexto enviado: {itens.length} itens e {aplicacoes.length} aplicações.
+              Contexto enviado: {itens.length} itens, {aplicacoes.length} aplicações e {lotesEngorda.length} lotes de Engorda. Fonte Engorda: {engordaStatus}.
             </p>
 
             <button
