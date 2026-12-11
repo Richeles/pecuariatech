@@ -1,23 +1,524 @@
-export async function GET() {
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const NOAA_URL =
+  "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.html";
+const MET_URL =
+  "https://api.met.no/weatherapi/locationforecast/2.0/compact";
+const WEATHER_TIMEOUT_MS = 8_000;
+const VALID_UFS = new Set([
+  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
+  "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC",
+  "SP", "SE", "TO",
+]);
+
+type PastureLocation = {
+  id: string;
+  nome: string;
+  estado: string | null;
+  municipio: string | null;
+  latitude: number | string | null;
+  longitude: number | string | null;
+  qualidade_solo: string | null;
+  tipo_forragem: string | null;
+};
+
+type ForageRow = {
+  nome: string;
+  tipo: string;
+  efeitos: string;
+  clima_preferencial: string;
+  efeito_el_nino: string | null;
+  efeito_la_nina: string | null;
+  indicacao_racas: string | null;
+};
+
+function json(data: Record<string, unknown>, status = 200) {
+  return NextResponse.json(data, {
+    status,
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
+
+function finiteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function normalizeText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = WEATHER_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(
-      "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml",
-      { cache: "no-store" }
-    );
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
-    const html = await resp.text();
-    const lower = html.toLowerCase();
+async function getEnsoContext() {
+  try {
+    const response = await fetch(NOAA_URL, {
+      headers: { Accept: "text/html" },
+      next: { revalidate: 21_600 },
+    });
 
-    let clima = "normal";
-
-    if (lower.includes("el niño") || lower.includes("el nino")) {
-      clima = "el_nino";
-    } else if (lower.includes("la niña") || lower.includes("la nina")) {
-      clima = "la_nina";
+    if (!response.ok) {
+      return {
+        status: "unavailable",
+        clima: "indeterminado",
+        issued_at: null,
+        synopsis: null,
+        error: "noaa_http_" + response.status,
+        source_name: "NOAA Climate Prediction Center",
+        source_url: NOAA_URL,
+      };
     }
 
-    return Response.json({ clima });
-  } catch (e) {
-    return Response.json({ clima: "normal" });
+    const html = await response.text();
+    const text = html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:p|div|h[1-6]|li)>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;|&#160;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&ntilde;/gi, "ñ")
+      .replace(/&Ntilde;/g, "Ñ")
+      .replace(/&deg;/gi, "°")
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&quot;/gi, '"')
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n\s*/g, "\n")
+      .trim();
+
+    const statusLine =
+      text.match(/ENSO Alert System Status\s*:\s*([^\n]{2,100})/i)?.[1]?.trim() ??
+      "";
+    const lowerStatus = normalizeText(statusLine);
+    const clima = lowerStatus.includes("el nino")
+      ? "el_nino"
+      : lowerStatus.includes("la nina")
+        ? "la_nina"
+        : lowerStatus.includes("neutral")
+          ? "normal"
+          : "indeterminado";
+
+    const synopsisIndex = text.toLowerCase().indexOf("synopsis:");
+    let synopsis: string | null = null;
+    if (synopsisIndex >= 0) {
+      const after = text.slice(synopsisIndex + "synopsis:".length).trim();
+      synopsis =
+        after
+          .split(/\n\s*During\s+[A-Z]/i)[0]
+          .split(/\n{2,}/)[0]
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 900) || null;
+    }
+
+    const issuedIndex = text.toLowerCase().indexOf("issued by");
+    const issuedAt =
+      issuedIndex >= 0
+        ? text
+            .slice(issuedIndex, issuedIndex + 240)
+            .match(/\b\d{1,2}\s+[A-Za-z]+\s+\d{4}\b/)?.[0] ?? null
+        : null;
+
+    return {
+      status: statusLine || "not_reported",
+      clima,
+      issued_at: issuedAt,
+      synopsis,
+      error: null,
+      source_name: "NOAA Climate Prediction Center",
+      source_url: NOAA_URL,
+    };
+  } catch {
+    return {
+      status: "unavailable",
+      clima: "indeterminado",
+      issued_at: null,
+      synopsis: null,
+      error: "noaa_unreachable",
+      source_name: "NOAA Climate Prediction Center",
+      source_url: NOAA_URL,
+    };
+  }
+}
+
+async function getLocalForecast(latitude: number | null, longitude: number | null) {
+  if (
+    latitude === null ||
+    longitude === null ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    return {
+      status: "pending_location",
+      reason: "pasture_coordinates_missing",
+      source_name: "MET Norway — Locationforecast 2.0",
+      source_url: "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+      license_url: "https://creativecommons.org/licenses/by/4.0/",
+      source_date: null,
+      forecast_model: "ECMWF",
+      current_weather: null,
+      daily_forecast: [],
+    };
+  }
+
+  const userAgent =
+    process.env.METNORWAY_USER_AGENT?.trim() ||
+    "PecuariaTech/1.0 https://github.com/Richeles/pecuariatech/issues";
+
+  try {
+    const url = new URL(MET_URL);
+    url.searchParams.set("lat", latitude.toFixed(4));
+    url.searchParams.set("lon", longitude.toFixed(4));
+
+    const response = await fetchWithTimeout(
+      url.toString(),
+      {
+        method: "GET",
+        headers: {
+          Accept: "application/json",
+          "User-Agent": userAgent,
+        },
+        next: { revalidate: 10_800 },
+      }
+    );
+
+    if (!response.ok) {
+      return {
+        status: "unavailable",
+        reason: "met_norway_http_" + response.status,
+        source_name: "MET Norway — Locationforecast 2.0",
+        source_url: "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+        license_url: "https://creativecommons.org/licenses/by/4.0/",
+        source_date: null,
+        forecast_model: "ECMWF",
+        current_weather: null,
+        daily_forecast: [],
+      };
+    }
+
+    const payload = await response.json();
+    const series = Array.isArray(payload?.properties?.timeseries)
+      ? payload.properties.timeseries
+      : [];
+    const first = series[0];
+    const details = first?.data?.instant?.details ?? {};
+    const temperature = finiteNumber(details.air_temperature);
+    const humidity = finiteNumber(details.relative_humidity);
+    const dewPoint = finiteNumber(details.dew_point_temperature);
+    const validDewPoint =
+      temperature !== null &&
+      dewPoint !== null &&
+      dewPoint >= -90 &&
+      dewPoint <= temperature &&
+      temperature <= 70;
+    const thi =
+      validDewPoint && temperature !== null && dewPoint !== null
+        ? Number((temperature + 0.36 * dewPoint + 41.5).toFixed(1))
+        : null;
+
+    if (
+      typeof first?.time !== "string" ||
+      temperature === null ||
+      humidity === null ||
+      humidity < 0 ||
+      humidity > 100
+    ) {
+      return {
+        status: "partial",
+        reason: "met_norway_payload_incomplete",
+        source_name: "MET Norway — Locationforecast 2.0",
+        source_url: "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+        license_url: "https://creativecommons.org/licenses/by/4.0/",
+        source_date: payload?.properties?.meta?.updated_at ?? null,
+        forecast_model: "ECMWF",
+        current_weather: null,
+        daily_forecast: [],
+      };
+    }
+
+    const byDate = new Map<
+      string,
+      {
+        temperatures: number[];
+        maxima: number[];
+        minima: number[];
+        precipitation: number[];
+      }
+    >();
+
+    for (const point of series) {
+      if (typeof point?.time !== "string") continue;
+      const date = point.time.slice(0, 10);
+      const pointDetails = point?.data?.instant?.details ?? {};
+      const next6 = point?.data?.next_6_hours?.details ?? {};
+      const next1 = point?.data?.next_1_hours?.details ?? {};
+      const daily = byDate.get(date) ?? {
+        temperatures: [],
+        maxima: [],
+        minima: [],
+        precipitation: [],
+      };
+      const pointTemp = finiteNumber(pointDetails.air_temperature);
+      const max = finiteNumber(next6.air_temperature_max);
+      const min = finiteNumber(next6.air_temperature_min);
+      const precipitation = finiteNumber(next1.precipitation_amount);
+      if (pointTemp !== null) daily.temperatures.push(pointTemp);
+      if (max !== null) daily.maxima.push(max);
+      if (min !== null) daily.minima.push(min);
+      if (precipitation !== null) daily.precipitation.push(precipitation);
+      byDate.set(date, daily);
+    }
+
+    const dailyForecast = Array.from(byDate.entries())
+      .slice(0, 3)
+      .map(([date, value]) => {
+        const maxValues = value.maxima.length ? value.maxima : value.temperatures;
+        const minValues = value.minima.length ? value.minima : value.temperatures;
+        return {
+          date,
+          temperature_max: maxValues.length ? Number(Math.max(...maxValues).toFixed(1)) : null,
+          temperature_min: minValues.length ? Number(Math.min(...minValues).toFixed(1)) : null,
+          precipitation_mm: value.precipitation.length
+            ? Number(value.precipitation.reduce((sum, item) => sum + item, 0).toFixed(1))
+            : null,
+        };
+      });
+
+    return {
+      status: "available",
+      reason: thi === null ? "dew_point_missing_for_thi" : null,
+      source_name: "MET Norway — Locationforecast 2.0",
+      source_url: "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+      license_url: "https://creativecommons.org/licenses/by/4.0/",
+      attribution_text: "MET Norway — Locationforecast 2.0 (CC BY 4.0)",
+      source_date: payload?.properties?.meta?.updated_at ?? null,
+      forecast_model: "ECMWF",
+      current_weather: {
+        time: first.time,
+        temperature_c: temperature,
+        relative_humidity: humidity,
+        dew_point_c: dewPoint,
+        thi,
+        apparent_temperature_c: finiteNumber(details.apparent_air_temperature),
+        precipitation_mm: finiteNumber(first?.data?.next_1_hours?.details?.precipitation_amount),
+        wind_speed_kmh:
+          finiteNumber(details.wind_speed) === null
+            ? null
+            : Number((Number(details.wind_speed) * 3.6).toFixed(1)),
+        reading_type: "forecast",
+      },
+      daily_forecast: dailyForecast,
+    };
+  } catch (error) {
+    return {
+      status: "unavailable",
+      reason:
+        error instanceof Error && error.name === "AbortError"
+          ? "met_norway_timeout"
+          : "met_norway_unreachable",
+      source_name: "MET Norway — Locationforecast 2.0",
+      source_url: "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+      license_url: "https://creativecommons.org/licenses/by/4.0/",
+      source_date: null,
+      forecast_model: "ECMWF",
+      current_weather: null,
+      daily_forecast: [],
+    };
+  }
+}
+
+function buildForageShortlist(
+  state: { pastagens_recomendadas: string } | null,
+  plants: ForageRow[],
+  climate: string
+) {
+  if (!state) {
+    return {
+      status: "pending_state",
+      regional_reference: null,
+      candidates: [],
+      note: "Informe a UF da propriedade para consultar a referência regional cadastrada.",
+    };
+  }
+
+  const regionalNames = state.pastagens_recomendadas
+    .split(/[,+;]/)
+    .map((item) => normalizeText(item))
+    .filter((item) => item.length > 1);
+
+  const candidates = plants
+    .filter((plant) => {
+      const name = normalizeText(plant.nome);
+      return regionalNames.some((item) => name.includes(item) || item.includes(name));
+    })
+    .map((plant) => ({
+      nome: plant.nome,
+      tipo: plant.tipo,
+      clima_preferencial: plant.clima_preferencial,
+      caracteristicas: plant.efeitos,
+      contexto_enso:
+        climate === "el_nino"
+          ? plant.efeito_el_nino
+          : climate === "la_nina"
+            ? plant.efeito_la_nina
+            : null,
+      indicacao_racas: plant.indicacao_racas,
+      referencia: "Base interna de forrageiras da PecuariaTech",
+    }));
+
+  return {
+    status: "internal_reference",
+    regional_reference: state.pastagens_recomendadas,
+    candidates,
+    note:
+      "Lista preliminar da base interna. A compatibilidade final depende de análise de solo, drenagem, fertilidade, cultivar, manejo e avaliação do responsável técnico.",
+  };
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const access = await requireNonRtvOperationalAccess();
+    if (access.allowed === false) {
+      return json({ ok: false, error: access.reason }, access.status);
+    }
+
+    const planGate = await requireBenefitSSR("pastagem", request);
+    if (!planGate.allowed) {
+      return json({ ok: false, error: planGate.reason }, planGate.httpStatus);
+    }
+
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!supabaseUrl || !serviceRoleKey) {
+      return json({ ok: false, error: "climate_data_source_unavailable" }, 503);
+    }
+
+    const db = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUrl: false,
+      },
+    });
+
+    const params = request.nextUrl.searchParams;
+    const requestedPastureId = params.get("pastagem_id");
+    const requestedUserId = params.get("user_id");
+    const targetUserId =
+      access.actor === "admin_master" && requestedUserId
+        ? requestedUserId
+        : access.userId;
+
+    let pastureQuery = db
+      .from("pastagem")
+      .select("id,nome,estado,municipio,latitude,longitude,qualidade_solo,tipo_forragem")
+      .eq("user_id", targetUserId);
+
+    if (requestedPastureId) {
+      pastureQuery = pastureQuery.eq("id", requestedPastureId);
+    } else {
+      pastureQuery = pastureQuery.order("criado_em", { ascending: true }).limit(1);
+    }
+
+    const [pastureResult, enso] = await Promise.all([
+      pastureQuery.maybeSingle(),
+      getEnsoContext(),
+    ]);
+
+    if (pastureResult.error) {
+      console.error("[CLIMA][PASTAGEM]", pastureResult.error.code);
+      return json({ ok: false, error: "pasture_source_unavailable" }, 500);
+    }
+
+    const pasture = (pastureResult.data ?? null) as PastureLocation | null;
+    if (requestedPastureId && !pasture) {
+      return json({ ok: false, error: "pasture_not_found" }, 404);
+    }
+
+    const state = pasture?.estado?.trim().toUpperCase() ?? null;
+    const validState = state && VALID_UFS.has(state) ? state : null;
+    const latitude = finiteNumber(pasture?.latitude);
+    const longitude = finiteNumber(pasture?.longitude);
+
+    const [weather, regionResult, plantsResult] = await Promise.all([
+      getLocalForecast(latitude, longitude),
+      validState
+        ? db
+            .from("regioes_pastagem")
+            .select("pastagens_recomendadas")
+            .eq("estado", validState)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      db
+        .from("plantas_forrageiras")
+        .select("nome,tipo,efeitos,clima_preferencial,efeito_el_nino,efeito_la_nina,indicacao_racas")
+        .order("nome", { ascending: true }),
+    ]);
+
+    if (regionResult.error || plantsResult.error) {
+      console.error(
+        "[CLIMA][FORRAGEIRAS]",
+        regionResult.error?.code ?? plantsResult.error?.code
+      );
+    }
+
+    const regional = buildForageShortlist(
+      regionResult.data ?? null,
+      (plantsResult.data ?? []) as ForageRow[],
+      enso.clima
+    );
+
+    return json({
+      ok: true,
+      clima: enso.clima,
+      enso,
+      location: pasture
+        ? {
+            id: pasture.id,
+            nome: pasture.nome,
+            municipio: pasture.municipio,
+            estado: validState,
+            latitude,
+            longitude,
+            qualidade_solo: pasture.qualidade_solo,
+            tipo_forragem: pasture.tipo_forragem,
+          }
+        : null,
+      weather,
+      regional,
+      generated_at: new Date().toISOString(),
+      disclaimer:
+        "ENSO é um indicador climático global, não uma previsão local de chuva. A previsão MET Norway cobre o curto prazo; a shortlist regional é uma referência interna e não substitui análise de solo ou avaliação agronômica.",
+    });
+  } catch (error) {
+    console.error("[CLIMA][GET]", error);
+    return json({ ok: false, error: "climate_request_failed" }, 500);
   }
 }
