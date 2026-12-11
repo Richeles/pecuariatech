@@ -245,7 +245,8 @@ async function resolveMunicipalityCenter(municipio: string | null, estado: strin
     );
     if (!geometryResponse.ok) return null;
     const feature = await geometryResponse.json();
-    const center = municipalGeometryCentroid(feature?.geometry);
+    const geometry = feature?.geometry ?? feature?.features?.[0]?.geometry ?? feature?.features?.[0] ?? feature;
+    const center = municipalGeometryCentroid(geometry);
     return center ? { ...center, municipalityCode: String(match.id), municipalityName: match.nome } : null;
   } catch {
     return null;
