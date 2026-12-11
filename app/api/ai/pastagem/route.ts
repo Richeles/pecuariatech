@@ -1,182 +1,203 @@
-// =========================================================
-// PecuariaTech
-// Pastagem AI Runtime API
-// Ultra Premium Cognitive Runtime
-// =========================================================
+import { NextRequest, NextResponse } from "next/server";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
+import { getPastagemSnapshot } from "@/app/api/pastagem/_lib";
 
-import { NextResponse }
-from "next/server";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-import {
-  runtimePost,
-  runtimeHealth,
+const privateHeaders = {
+  "Cache-Control": "private, no-store",
+};
+
+function getMotorPiBaseUrl(): string {
+  const configured = process.env.PYTHON_API_URL?.trim();
+
+  if (!configured) {
+    throw new Error("PYTHON_API_URL não configurada.");
+  }
+
+  const url = new URL(configured);
+
+  if (url.search || url.hash || url.pathname !== "/") {
+    throw new Error("PYTHON_API_URL deve apontar para a raiz do Motor π.");
+  }
+
+  if (process.env.NODE_ENV === "production" && url.protocol !== "https:") {
+    throw new Error("Motor π exige HTTPS em Produção.");
+  }
+
+  return url.origin;
 }
-from "@/app/lib/runtime";
 
-// =========================================================
-// RUNTIME
-// =========================================================
-
-export const runtime =
-  "nodejs";
-
-export const dynamic =
-  "force-dynamic";
-
-// =========================================================
-// GET
-// =========================================================
-
-export async function GET() {
+async function fetchJsonWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<{ response: Response; payload: any }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    const response = await fetch(url, {
+      ...init,
+      cache: "no-store",
+      signal: controller.signal,
+    });
 
-    // =====================================================
-    // HEALTH CHECK
-    // =====================================================
+    const payload = await response.json().catch(() => null);
+    return { response, payload };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
-    const health =
-      await runtimeHealth();
+function degradedResponse(
+  runtimeOnline: boolean,
+  analysisStatus: string,
+  advisory: string[],
+  diagnostic: unknown = null
+) {
+  return NextResponse.json(
+    {
+      ok: true,
+      runtime_online: runtimeOnline,
+      runtime_status: runtimeOnline ? "DEGRADED" : "OFFLINE",
+      analysis_status: analysisStatus,
+      engine: "PASTAGEM_COGNITIVE_ENGINE",
+      diagnostico: diagnostic,
+      advisory,
+    },
+    { headers: privateHeaders }
+  );
+}
 
-    // =====================================================
-    // PAYLOAD
-    // =====================================================
+export async function GET(request: NextRequest) {
+  const authorization = await requireNonRtvOperationalAccess();
 
+  if (!authorization.allowed) {
+    return NextResponse.json(
+      { ok: false, error: authorization.reason },
+      { status: authorization.status, headers: privateHeaders }
+    );
+  }
+
+  const planGate = await requireBenefitSSR("pastagem", request);
+
+  if (!planGate.allowed) {
+    return NextResponse.json(
+      { ok: false, error: planGate.reason },
+      { status: planGate.httpStatus, headers: privateHeaders }
+    );
+  }
+
+  try {
+    const snapshot = await getPastagemSnapshot(authorization.userId);
+    const baseUrl = getMotorPiBaseUrl();
+
+    const health = await fetchJsonWithTimeout(
+      new URL("/health", baseUrl).toString(),
+      { method: "GET" },
+      8000
+    );
+
+    if (!health.response.ok || health.payload?.status !== "healthy") {
+      return degradedResponse(
+        false,
+        "runtime_unavailable",
+        [
+          "Os dados oficiais da propriedade foram consultados.",
+          "O Motor π está indisponível; nenhuma pontuação ou classificação foi presumida.",
+        ]
+      );
+    }
+
+    // A capacidade suportada vem da view por titular.
+    // UA atual, chuva e recuperação permanecem null até existir fonte vinculada e validada.
     const payload = {
-
-      lotacao_atual: 3.2,
-
-      capacidade_suporte: 2.4,
-
-      dias_sem_chuva: 24,
-
-      umidade_solo: 31,
-
-      risco_fogo: "medio",
-
-      previsao_chuva_mm: 12,
-
-      triangulo_360: {
-
-        operacional:
-          "pressao_pasto",
-
-        tatico:
-          "rotacao",
-
-        executivo:
-          "risco_estrutural",
-      },
-
-      cofatores: {
-
-        biologico: 1.33,
-
-        operacional:
-          "pressao_alta",
-
-        climatico:
-          "seca_transicao",
+      ua_por_ha: snapshot.resumo.ua_por_ha_atual,
+      capacidade_suporte: snapshot.resumo.ua_por_ha_suportada,
+      chuva_mm: null,
+      dias_sem_chuva: null,
+      recuperacao_pasto: null,
+      contexto: {
+        data_status: snapshot.data_status,
+        total_piquetes: snapshot.resumo.qtd_piquetes,
+        area_piquetes_ha: snapshot.kpis.area_total_ha,
       },
     };
 
-    // =====================================================
-    // RUNTIME POST
-    // =====================================================
+    const analysis = await fetchJsonWithTimeout(
+      new URL("/pastagem/analisar", baseUrl).toString(),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      12000
+    );
 
-    const runtime =
-      await runtimePost(
-        "http://127.0.0.1:8000/pastagem/analisar",
-        payload
+    if (!analysis.response.ok || !analysis.payload) {
+      return degradedResponse(
+        true,
+        "analysis_unavailable",
+        [
+          "O Motor π está conectado, mas não concluiu a análise da pastagem.",
+          "Os indicadores ausentes continuam indisponíveis; nenhum score de fallback foi apresentado.",
+        ]
       );
-
-    // =====================================================
-    // DEGRADED MODE
-    // =====================================================
-
-    if (!runtime?.ok) {
-
-      return NextResponse.json({
-
-        ok: false,
-
-        degraded: true,
-
-        runtime_online:
-          health?.ok || false,
-
-        advisory: [
-
-          "Runtime cognitivo operando em modo degradado.",
-
-          "Fallback estrutural ativado.",
-
-          "Monitorar symbiosis Python.",
-        ],
-
-        error:
-          runtime?.error ||
-          "runtime_degraded",
-      });
     }
 
-    // =====================================================
-    // SUCCESS
-    // =====================================================
-
-    return NextResponse.json({
-
-      ok: true,
-
-      runtime_online:
+    // Só aceita o contrato novo, que diferencia dados insuficientes de risco baixo.
+    // Respostas de um runtime antigo não podem voltar a expor os scores sintéticos anteriores.
+    if (
+      analysis.payload.data_status !== "available" &&
+      analysis.payload.data_status !== "insufficient_data"
+    ) {
+      return degradedResponse(
         true,
+        "runtime_contract_outdated",
+        [
+          "O Motor π está conectado, mas ainda não confirmou o contrato de análise com validação de dados.",
+          "Nenhuma pontuação ou classificação da resposta legada foi utilizada.",
+        ]
+      );
+    }
 
-      engine:
-        "PASTAGEM_COGNITIVE_ENGINE",
-
-      governance:
-        "TRIANGULAR_COGNITIVE_RUNTIME",
-
-      symbiosis:
-        "PYTHON_ACTIVE",
-
-      ...runtime,
-    });
-
-  } catch (error: any) {
-
-    // =====================================================
-    // FAIL SAFE
-    // =====================================================
+    const analysisStatus = analysis.payload.data_status;
+    const advisory = Array.isArray(analysis.payload.advisory)
+      ? analysis.payload.advisory.filter(
+          (item: unknown): item is string => typeof item === "string"
+        )
+      : [];
 
     return NextResponse.json(
-
       {
-
-        ok: false,
-
-        degraded: true,
-
-        runtime_online:
-          false,
-
-        advisory: [
-
-          "Runtime indisponível.",
-
-          "Entrando em fallback institucional.",
-
-          "Governança cognitiva preservada.",
-        ],
-
-        error:
-          error?.message ||
-          "internal_runtime_error",
+        ok: true,
+        runtime_online: true,
+        runtime_status: analysisStatus === "available" ? "ONLINE" : "DEGRADED",
+        analysis_status: analysisStatus,
+        engine: "PASTAGEM_COGNITIVE_ENGINE",
+        governance: "TRIANGULAR_COGNITIVE_RUNTIME",
+        symbiosis: "PYTHON_ACTIVE",
+        diagnostico: analysis.payload,
+        advisory,
       },
+      { headers: privateHeaders }
+    );
+  } catch (error) {
+    console.error(
+      "[PASTAGEM][MOTOR_PI] Falha na integração:",
+      error instanceof Error ? error.message : "unknown_error"
+    );
 
-      {
-        status: 200,
-      }
+    return degradedResponse(
+      false,
+      "runtime_unavailable",
+      [
+        "A fonte de dados da propriedade permaneceu protegida.",
+        "A análise cognitiva está indisponível; nenhum valor sintético foi exibido.",
+      ]
     );
   }
 }
