@@ -534,7 +534,8 @@ export async function POST(req: NextRequest) {
         .from("animal_tratamentos")
         .insert({
           animal_id: ownedAnimal.id,
-          tipo: "vacinacao",
+          // Contrato do banco: animal_tratamentos.tipo aceita "vacina".
+          tipo: "vacina",
           descricao,
           data_aplicacao: dataAplicacao,
           imunogeno,
