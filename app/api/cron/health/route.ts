@@ -293,6 +293,8 @@ export async function GET(request: Request) {
         },
       }
     );
+    // Garante que o evento seja descarregado antes do encerramento da função serverless.
+    await Sentry.flush(1_500).catch(() => false);
   }
 
   return NextResponse.json(
