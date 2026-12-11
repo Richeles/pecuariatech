@@ -182,9 +182,15 @@ export async function getPastagemSnapshot(
       ? capacidadeSuporteUa / areaPiquetesHa
       : null;
 
-  const areaAtivaHa = detailsComplete
+  const areaAtivaDisponivel =
+    detailsComplete &&
+    piquetes.every(
+      (piquete) => piquete.status !== null && piquete.area_ha !== null
+    );
+
+  const areaAtivaHa = areaAtivaDisponivel
     ? occupiedPiquetes.reduce(
-        (total, piquete) => total + (piquete.area_ha ?? 0),
+        (total, piquete) => total + (piquete.area_ha as number),
         0
       )
     : null;
