@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import CentroCognitivoRebanho from "./CentroCognitivoRebanho";
+import CentroCognitivoRebanho from "./cognitivo/CentroCognitivoRebanho";
 
 type RuntimeAI = {
   ok?: boolean;
