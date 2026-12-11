@@ -15,6 +15,8 @@ export default function NovoPiquete() {
     tipo_forragem: "",
     area: "",
     data_plantio: new Date().toISOString().split("T")[0],
+    municipio: "",
+    estado: "",
     nutriente_indicado: "",
     tipo_manejo: "",
     irrigacao: "",
@@ -40,6 +42,8 @@ export default function NovoPiquete() {
         body: JSON.stringify({
           ...form,
           area: parseFloat(form.area),
+          municipio: form.municipio.trim() || null,
+          estado: form.estado || null,
           produtividade_estimada: form.produtividade_estimada ? parseFloat(form.produtividade_estimada) : null,
           capacidade_suporte: form.capacidade_suporte ? parseFloat(form.capacidade_suporte) : null,
         }),
@@ -73,6 +77,24 @@ export default function NovoPiquete() {
               <div><label className="text-sm text-[#A7F3D0]/80">Área (ha) *</label><input type="number" name="area" value={form.area} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white focus:ring-2 focus:ring-[#34D399]/60" placeholder="25" step="0.1" required /></div>
               <div><label className="text-sm text-[#A7F3D0]/80">Tipo de Forragem</label><input type="text" name="tipo_forragem" value={form.tipo_forragem} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="Brachiaria" /></div>
               <div><label className="text-sm text-[#A7F3D0]/80">Data Plantio</label><input type="date" name="data_plantio" value={form.data_plantio} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white focus:ring-2 focus:ring-[#34D399]/60" /></div>
+              <div className="md:col-span-2 rounded-2xl border border-[#34D399]/20 bg-[#0F2A1A]/40 p-4">
+                <div className="mb-1 flex items-center gap-2 text-sm font-bold text-white"><MapPin className="h-4 w-4 text-[#34D399]" /> Localização para clima e adaptação regional</div>
+                <p className="mb-4 text-xs leading-relaxed text-[#A7F3D0]/60">Informe município e UF. A PecuariaTech identifica automaticamente a referência climática municipal; coordenadas exatas são opcionais.</p>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div>
+                    <label className="text-sm text-[#A7F3D0]/80">Município</label>
+                    <input type="text" name="municipio" value={form.municipio} onChange={handleChange} maxLength={120} className="w-full rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/70 px-4 py-3 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="Ex.: Costa Rica" />
+                  </div>
+                  <div>
+                    <label className="text-sm text-[#A7F3D0]/80">UF</label>
+                    <select name="estado" value={form.estado} onChange={handleChange} className="w-full rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/70 px-4 py-3 text-white focus:ring-2 focus:ring-[#34D399]/60">
+                      <option value="">Selecione a UF</option>
+                      {["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"].map((uf) => <option key={uf} value={uf}>{uf}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <p className="mt-3 text-[11px] text-[#A7F3D0]/50">A localização climática começa pela região do município. Se desejar maior precisão, a localização do dispositivo poderá ser usada posteriormente, mediante autorização.</p>
+              </div>
               <div><label className="text-sm text-[#A7F3D0]/80">Nutriente Indicado</label><input type="text" name="nutriente_indicado" value={form.nutriente_indicado} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="Nitrogênio" /></div>
               <div><label className="text-sm text-[#A7F3D0]/80">Tipo de Manejo</label><select name="tipo_manejo" value={form.tipo_manejo} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white focus:ring-2 focus:ring-[#34D399]/60"><option value="">Selecione</option><option value="Rotacionado">Rotacionado</option><option value="Contínuo">Contínuo</option><option value="Intensivo">Intensivo</option></select></div>
               <div><label className="text-sm text-[#A7F3D0]/80">Irrigação</label><input type="text" name="irrigacao" value={form.irrigacao} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="Aspersão" /></div>

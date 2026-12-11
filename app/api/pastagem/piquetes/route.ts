@@ -93,7 +93,7 @@ export async function GET(req: NextRequest) {
     const pastagensResult = await readAll(() =>
       context.db
         .from("pastagem")
-        .select("id,nome")
+        .select("id,nome,tipo_forragem,area,latitude,longitude,estado,municipio,qualidade_solo,capacidade_suporte")
         .eq("user_id", context.userId)
         .order("nome", { ascending: true })
         .order("id", { ascending: true })

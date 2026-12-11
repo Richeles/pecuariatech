@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useDashboard } from "../../DashboardContext";
 import PastagemPiquetesTable from "./PastagemPiquetesTable";
 import PastagemTriangulo360 from "./PastagemTriangulo360";
+import PastagemClima360 from "./PastagemClima360";
 
 type Piquete = {
   id: string;
@@ -20,6 +21,14 @@ type Piquete = {
 type Pastagem = {
   id: string;
   nome: string;
+  tipo_forragem?: string | null;
+  area?: number | string | null;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+  estado?: string | null;
+  municipio?: string | null;
+  qualidade_solo?: string | null;
+  capacidade_suporte?: number | string | null;
 };
 
 function num(value: unknown): number {
@@ -282,6 +291,9 @@ export default function PastagemClient() {
             </button>
           </div>
         )}
+
+        {/* INTELIGÊNCIA CLIMÁTICA E ADAPTAÇÃO FORRAGEIRA */}
+        <PastagemClima360 pastagens={pastagens} onRefresh={refresh} />
 
         {/* TABELA OPERACIONAL */}
         <PastagemPiquetesTable
