@@ -128,9 +128,13 @@ export async function GET(request: Request) {
       };
     });
 
-    const totalRows = count ?? rows.length;
-    const truncated = totalRows > rows.length;
-    const complete = pending === 0 && !truncated;
+    const countAvailable = typeof count === "number";
+    const totalRows = countAvailable ? count : rows.length;
+    const truncated = countAvailable && totalRows > rows.length;
+    const complete =
+      countAvailable &&
+      totalRows === rows.length &&
+      pending === 0;
 
     const partial = round2(partialTotal);
 
@@ -142,6 +146,7 @@ export async function GET(request: Request) {
         total_parcial_calculado: partial,
         calculo_completo: complete,
         aplicacoes_total: totalRows,
+        contagem_disponivel: countAvailable,
         aplicacoes_calculadas: calculated,
         aplicacoes_pendentes: pending + (truncated ? totalRows - rows.length : 0),
         limite_atingido: truncated,
