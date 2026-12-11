@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NOAA_URL =
-  "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.html";
+  "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml";
 const MET_URL =
   "https://api.met.no/weatherapi/locationforecast/2.0/compact";
 const WEATHER_TIMEOUT_MS = 8_000;
