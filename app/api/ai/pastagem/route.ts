@@ -148,11 +148,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const diagnostic =
+      analysis.payload?.diagnostico &&
+      typeof analysis.payload.diagnostico === "object"
+        ? analysis.payload.diagnostico
+        : analysis.payload;
+
     // Só aceita o contrato novo, que diferencia dados insuficientes de risco baixo.
     // Respostas de um runtime antigo não podem voltar a expor os scores sintéticos anteriores.
     if (
-      analysis.payload.data_status !== "available" &&
-      analysis.payload.data_status !== "insufficient_data"
+      diagnostic?.data_status !== "available" &&
+      diagnostic?.data_status !== "insufficient_data"
     ) {
       return degradedResponse(
         true,
@@ -164,9 +170,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const analysisStatus = analysis.payload.data_status;
-    const advisory = Array.isArray(analysis.payload.advisory)
-      ? analysis.payload.advisory.filter(
+    const analysisStatus = diagnostic.data_status;
+    const advisorySource = Array.isArray(diagnostic.advisory)
+      ? diagnostic.advisory
+      : analysis.payload.advisory;
+    const advisory = Array.isArray(advisorySource)
+      ? advisorySource.filter(
           (item: unknown): item is string => typeof item === "string"
         )
       : [];
@@ -180,7 +189,7 @@ export async function GET(request: NextRequest) {
         engine: "PASTAGEM_COGNITIVE_ENGINE",
         governance: "TRIANGULAR_COGNITIVE_RUNTIME",
         symbiosis: "PYTHON_ACTIVE",
-        diagnostico: analysis.payload,
+        diagnostico: diagnostic,
         advisory,
       },
       { headers: privateHeaders }
