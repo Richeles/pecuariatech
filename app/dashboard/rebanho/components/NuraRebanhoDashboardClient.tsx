@@ -142,7 +142,7 @@ export default function NuraRebanhoDashboardClient() {
     <div className="space-y-4">
       <section
         id="nura-rebanho-overview"
-        className="overflow-hidden rounded-[28px] border border-[#527b60] bg-[radial-gradient(circle_at_85%_15%,rgba(73,145,101,0.36),transparent_34%),linear-gradient(120deg,#102b20_0%,#18452f_55%,#24583d_100%)] px-6 py-7 text-white shadow-sm sm:px-8"
+        className="overflow-hidden rounded-[28px] border border-[#527b60] bg-[radial-gradient(circle_at_85%_15%,rgba(73,145,101,0.45),transparent_34%),linear-gradient(120deg,#102b20_0%,#18452f_55%,#24583d_100%)] px-6 py-7 text-white shadow-sm sm:px-8"
       >
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div>
