@@ -79,6 +79,8 @@ type WeatherCurrent = {
   time: string | null;
   temperature_2m: number | null;
   relative_humidity_2m: number | null;
+  dew_point_temperature: number | null;
+  temperature_humidity_index: number | null;
   apparent_temperature: number | null;
   precipitation: number | null;
   wind_speed_10m: number | null;
@@ -625,11 +627,20 @@ export async function GET(request: NextRequest) {
           : "pasture_coordinates_missing") as string | null,
         source_name: null as string | null,
         source_url: null as string | null,
+        source_date: null as string | null,
         license_url: null as string | null,
         attribution_text: null as string | null,
         forecast_model: null as string | null,
         current_weather: null as WeatherCurrent | null,
         daily_forecast: [] as WeatherDay[],
+        readings: [] as Array<{
+          pasture_name: string;
+          temperature_c: number;
+          dew_point_c: number;
+          thi: number;
+          reading_type: "forecast";
+          forecast_time: string;
+        }>,
         location_name: null as string | null,
       },
     };
@@ -639,7 +650,9 @@ export async function GET(request: NextRequest) {
     // uma URL pública com dados de contato, conforme os termos do provedor.
     // Cache de 3h e coordenadas truncadas em 4 casas decimais são requisitos
     // operacionais para reduzir consultas idênticas e respeitar os termos.
-    const weatherUserAgent = process.env.METNORWAY_USER_AGENT?.trim();
+    const weatherUserAgent =
+      process.env.METNORWAY_USER_AGENT?.trim() ||
+      "PecuariaTech/1.0 https://github.com/Richeles/pecuariatech/issues";
     const contactAt = weatherUserAgent?.indexOf("@") ?? -1;
     const contactDomain = contactAt > 0
       ? weatherUserAgent?.slice(contactAt + 1) ?? ""
@@ -697,22 +710,44 @@ export async function GET(request: NextRequest) {
           const firstDetails = first?.data?.instant?.details;
           const temperature = finiteNumber(firstDetails?.air_temperature);
           const humidity = finiteNumber(firstDetails?.relative_humidity);
+          const dewPoint = finiteNumber(firstDetails?.dew_point_temperature);
           const windMps = finiteNumber(firstDetails?.wind_speed);
+          const sourceDate =
+            typeof weatherPayload?.properties?.meta?.updated_at === "string"
+              ? weatherPayload.properties.meta.updated_at
+              : null;
+          const validDewPoint =
+            temperature !== null &&
+            dewPoint !== null &&
+            dewPoint >= -90 &&
+            dewPoint <= temperature &&
+            temperature <= 70;
+          const thermalIndex =
+            validDewPoint && temperature !== null && dewPoint !== null
+              ? Number((temperature + 0.36 * dewPoint + 41.5).toFixed(1))
+              : null;
 
           if (
             weatherResponse.ok &&
             typeof first?.time === "string" &&
             temperature !== null &&
-            humidity !== null
+            humidity !== null &&
+            humidity >= 0 &&
+            humidity <= 100
           ) {
             const nextHour = first?.data?.next_1_hours;
             const nextSixHours = first?.data?.next_6_hours;
             preventiveContext.climate.data_available = true;
-            preventiveContext.climate.reason = null;
+            preventiveContext.climate.source_date = sourceDate;
+            preventiveContext.climate.reason = thermalIndex === null
+              ? "weather_dew_point_missing_for_thi"
+              : null;
             preventiveContext.climate.current_weather = {
               time: first.time,
               temperature_2m: temperature,
               relative_humidity_2m: humidity,
+              dew_point_temperature: dewPoint,
+              temperature_humidity_index: thermalIndex,
               apparent_temperature: finiteNumber(
                 firstDetails?.apparent_air_temperature
               ),
@@ -722,6 +757,21 @@ export async function GET(request: NextRequest) {
               wind_speed_10m:
                 windMps === null ? null : Number((windMps * 3.6).toFixed(1)),
             };
+
+            // A engine NURA Preventiva já consome climate.readings.
+            // O contrato da rota passa a alimentar a engine sem criar API paralela.
+            // THI = temperatura do ar + 0,36 × ponto de orvalho + 41,5 (Embrapa, Doc. 187).
+            // É uma previsão ambiental da coordenada-base, não medição no animal.
+            if (thermalIndex !== null && dewPoint !== null) {
+              preventiveContext.climate.readings = [{
+                pasture_name: weatherLocation.nome,
+                temperature_c: temperature,
+                dew_point_c: dewPoint,
+                thi: thermalIndex,
+                reading_type: "forecast",
+                forecast_time: first.time,
+              }];
+            }
 
             const byDate = new Map<
               string,
@@ -941,6 +991,10 @@ export async function GET(request: NextRequest) {
                   data_available: preventiveContext.climate.data_available,
                   source_name: preventiveContext.climate.source_name,
                   source_url: preventiveContext.climate.source_url,
+                  source_date: preventiveContext.climate.source_date,
+                  license_url: preventiveContext.climate.license_url,
+                  attribution_text: preventiveContext.climate.attribution_text,
+                  forecast_model: preventiveContext.climate.forecast_model,
                   reason: preventiveContext.climate.reason,
                   location_name: preventiveContext.climate.location_name,
                   current_weather: preventiveContext.climate.current_weather,

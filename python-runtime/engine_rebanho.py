@@ -519,27 +519,75 @@ def gerar_nura_preventiva(contexto):
     # CLIMA — exige coordenadas de propriedade e fonte própria
     # -----------------------------------------------------
     if climate.get("data_available") is True:
-        # Reservado para integração meteorológica validada e contratada.
         weather = climate.get("readings") or []
+        valid_readings = 0
+
         for index, reading in enumerate(weather):
+            if not isinstance(reading, dict):
+                continue
+
             thi = _numero_opcional(reading.get("thi"))
             temperatura = _numero_opcional(reading.get("temperature_c"))
             nome = reading.get("pasture_name") or "Pastagem cadastrada"
             if thi is None or temperatura is None:
                 continue
+
+            valid_readings += 1
+            if reading.get("reading_type") == "forecast":
+                forecast_time = reading.get("forecast_time")
+                time_label = (
+                    f"Previsão do modelo para {forecast_time}"
+                    if isinstance(forecast_time, str) and forecast_time
+                    else "Previsão do modelo"
+                )
+            else:
+                time_label = "Leitura ambiental registrada"
+
+            dew_point = _numero_opcional(reading.get("dew_point_c"))
+            dew_point_text = (
+                f" Ponto de orvalho: {dew_point:.1f} °C."
+                if dew_point is not None
+                else ""
+            )
+
             alertas.append(
                 _alerta(
                     f"clima-thi-{index + 1}",
                     "info",
                     f"Monitoramento climático — {nome}",
                     (
-                        f"Leitura atual: {temperatura:.1f} °C; THI calculado: "
-                        f"{thi:.1f}. O THI utiliza temperatura do ar e ponto "
-                        "de orvalho; não classifica sozinho estresse térmico. "
-                        "Radiação, vento, sombra, água, raça e resposta individual "
-                        "também influenciam o conforto."
+                        f"{time_label}: temperatura do ar {temperatura:.1f} °C;"
+                        f"{dew_point_text} THI calculado: {thi:.1f}. "
+                        "O índice combina temperatura do ar e ponto de orvalho; "
+                        "não classifica sozinho estresse térmico. Radiação, vento, "
+                        "sombra, água, raça e resposta individual também influenciam "
+                        "o conforto."
                     ),
-                    "Observe os animais nos horários quentes e assegure sombra e água.",
+                    "Acompanhe a previsão local, observe os animais e assegure sombra e água.",
+                    "thermal_comfort",
+                    "partial",
+                    referencia_override={
+                        "name": climate.get("source_name"),
+                        "url": climate.get("source_url"),
+                        "date": climate.get("source_date"),
+                    },
+                )
+            )
+
+        if valid_readings == 0:
+            pendencias.append("ponto de orvalho válido para cálculo do índice THI")
+            alertas.append(
+                _alerta(
+                    "clima-thi-indisponivel",
+                    "info",
+                    "Índice térmico não calculado",
+                    (
+                        "A previsão local foi recebida, mas não trouxe todas as "
+                        "variáveis necessárias para calcular o THI. A temperatura "
+                        "e a umidade permanecem disponíveis; nenhum índice ou nível "
+                        "de estresse térmico foi presumido."
+                    ),
+                    "Confira a atualização da fonte meteorológica e mantenha o acompanhamento ambiental.",
                     "thermal_comfort",
                     "partial",
                     referencia_override={
