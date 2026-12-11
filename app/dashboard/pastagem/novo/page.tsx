@@ -17,8 +17,6 @@ export default function NovoPiquete() {
     data_plantio: new Date().toISOString().split("T")[0],
     municipio: "",
     estado: "",
-    latitude: "",
-    longitude: "",
     nutriente_indicado: "",
     tipo_manejo: "",
     irrigacao: "",
@@ -46,8 +44,6 @@ export default function NovoPiquete() {
           area: parseFloat(form.area),
           municipio: form.municipio.trim() || null,
           estado: form.estado || null,
-          latitude: form.latitude.trim() ? Number(form.latitude) : null,
-          longitude: form.longitude.trim() ? Number(form.longitude) : null,
           produtividade_estimada: form.produtividade_estimada ? parseFloat(form.produtividade_estimada) : null,
           capacidade_suporte: form.capacidade_suporte ? parseFloat(form.capacidade_suporte) : null,
         }),
@@ -83,7 +79,7 @@ export default function NovoPiquete() {
               <div><label className="text-sm text-[#A7F3D0]/80">Data Plantio</label><input type="date" name="data_plantio" value={form.data_plantio} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white focus:ring-2 focus:ring-[#34D399]/60" /></div>
               <div className="md:col-span-2 rounded-2xl border border-[#34D399]/20 bg-[#0F2A1A]/40 p-4">
                 <div className="mb-1 flex items-center gap-2 text-sm font-bold text-white"><MapPin className="h-4 w-4 text-[#34D399]" /> Localização para clima e adaptação regional</div>
-                <p className="mb-4 text-xs leading-relaxed text-[#A7F3D0]/60">Informe a localização real da propriedade. A previsão local depende de latitude e longitude corretas; não usamos a localização estimada do navegador.</p>
+                <p className="mb-4 text-xs leading-relaxed text-[#A7F3D0]/60">Informe município e UF. A PecuariaTech identifica automaticamente a referência climática municipal; coordenadas exatas são opcionais.</p>
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   <div>
                     <label className="text-sm text-[#A7F3D0]/80">Município</label>
@@ -96,16 +92,8 @@ export default function NovoPiquete() {
                       {["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"].map((uf) => <option key={uf} value={uf}>{uf}</option>)}
                     </select>
                   </div>
-                  <div>
-                    <label className="text-sm text-[#A7F3D0]/80">Latitude (decimal)</label>
-                    <input type="number" step="any" min="-90" max="90" name="latitude" value={form.latitude} onChange={handleChange} className="w-full rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/70 px-4 py-3 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="-18.5432" />
-                  </div>
-                  <div>
-                    <label className="text-sm text-[#A7F3D0]/80">Longitude (decimal)</label>
-                    <input type="number" step="any" min="-180" max="180" name="longitude" value={form.longitude} onChange={handleChange} className="w-full rounded-xl border border-[#34D399]/20 bg-[#0F2A1A]/70 px-4 py-3 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="-53.1274" />
-                  </div>
                 </div>
-                <p className="mt-3 text-[11px] text-[#A7F3D0]/50">Latitude e longitude devem ser obtidas no ponto real da fazenda. É possível consultar as coordenadas no Google Maps.</p>
+                <p className="mt-3 text-[11px] text-[#A7F3D0]/50">A localização climática começa pela região do município. Se desejar maior precisão, a localização do dispositivo poderá ser usada posteriormente, mediante autorização.</p>
               </div>
               <div><label className="text-sm text-[#A7F3D0]/80">Nutriente Indicado</label><input type="text" name="nutriente_indicado" value={form.nutriente_indicado} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white placeholder-[#A7F3D0]/40 focus:ring-2 focus:ring-[#34D399]/60" placeholder="Nitrogênio" /></div>
               <div><label className="text-sm text-[#A7F3D0]/80">Tipo de Manejo</label><select name="tipo_manejo" value={form.tipo_manejo} onChange={handleChange} className="w-full bg-[#0F2A1A]/70 border border-[#34D399]/20 rounded-xl py-3 px-4 text-white focus:ring-2 focus:ring-[#34D399]/60"><option value="">Selecione</option><option value="Rotacionado">Rotacionado</option><option value="Contínuo">Contínuo</option><option value="Intensivo">Intensivo</option></select></div>
