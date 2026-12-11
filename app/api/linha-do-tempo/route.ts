@@ -9,7 +9,8 @@ export const revalidate = 0;
 
 const HEADERS = { "Cache-Control": "private, no-store, no-cache, must-revalidate" };
 
-type ModuleKey = "financeiro" | "rebanho" | "pastagem" | "engorda";
+type CoreModuleKey = "financeiro" | "rebanho" | "pastagem" | "engorda";
+type ModuleKey = CoreModuleKey | "nutricao" | "sensores";
 type TimelineEvent = {
   id: string;
   occurredAt: string;
@@ -157,32 +158,40 @@ export async function GET(request: NextRequest) {
     const db = adminDb();
     if (!db) return fail("supabase_server_config_missing", 503);
 
-    const gates: Record<ModuleKey, boolean> = {
+    const gates: Record<CoreModuleKey, boolean> = {
       financeiro: isAdmin,
       rebanho: isAdmin,
       pastagem: isAdmin,
       engorda: isAdmin,
     };
+    let nutritionAllowed = isAdmin;
 
     if (!isAdmin) {
-      const checks = await Promise.all([
-        requireBenefitSSR("financeiro", request),
-        requireBenefitSSR("rebanho", request),
-        requireBenefitSSR("pastagem", request),
-        requireBenefitSSR("engorda_base", request),
+      const [checks, nutritionCheck] = await Promise.all([
+        Promise.all([
+          requireBenefitSSR("financeiro", request),
+          requireBenefitSSR("rebanho", request),
+          requireBenefitSSR("pastagem", request),
+          requireBenefitSSR("engorda_base", request),
+        ]),
+        requireBenefitSSR("engorda_ultra", request),
       ]);
-      const keys: ModuleKey[] = ["financeiro", "rebanho", "pastagem", "engorda"];
+      const keys: CoreModuleKey[] = ["financeiro", "rebanho", "pastagem", "engorda"];
       checks.forEach((check, index) => {
         if (check.allowed === false && check.httpStatus === 503) {
           throw new Error("subscription_status_unavailable");
         }
         gates[keys[index]] = check.allowed;
       });
+      if (nutritionCheck.allowed === false && nutritionCheck.httpStatus === 503) {
+        throw new Error("subscription_status_unavailable");
+      }
+      nutritionAllowed = nutritionCheck.allowed;
     }
 
     const events: TimelineEvent[] = [];
     const sources: Record<string, any> = {};
-    const rows: Record<ModuleKey, any[]> = {
+    const rows: Record<CoreModuleKey, any[]> = {
       financeiro: [], rebanho: [], pastagem: [], engorda: [],
     };
 
@@ -328,6 +337,69 @@ export async function GET(request: NextRequest) {
       }
     } else if (gates.rebanho) {
       sources.movimentacao_rebanho = { status: "empty", records: 0, note: "Sem animais vinculados para associar movimentações." };
+    }
+
+    // Telemetria: animalIds foi construído somente após validar a titularidade dos animais.
+    if (gates.rebanho && animalIds.length) {
+      const sensorResult = await allPages<any>((from, to) =>
+        db.from("animal_dados")
+          .select("id,animal_id,tipo,valor_texto,valor_numero,unidade,sensor_id,leitura_em,qualidade_dado")
+          .in("animal_id", animalIds)
+          .in("tipo", ["chip_rfid", "peso", "temperatura", "gps", "heartbeat"])
+          .not("leitura_em", "is", null)
+          .order("leitura_em", { ascending: false })
+          .range(from, to)
+      );
+
+      if (sensorResult.error) {
+        sources.sensores = { status: "unavailable", records: null, note: "Falha ao consultar as leituras eletrônicas dos animais." };
+      } else {
+        addSource(sources, "sensores", sensorResult.rows.length, "Leituras RFID e de sensores vinculadas aos animais autorizados.");
+        if (isAdmin) {
+          const owners = new Map(rows.rebanho.map(row => [String(row.id), String(row.user_id || "")]));
+          groupRecords(
+            events,
+            sensorResult.rows.map(row => ({ criado_em: row.leitura_em, user_id: owners.get(String(row.animal_id)) })),
+            "sensores",
+            "sensor_reading",
+            "leitura(s) eletrônica(s)"
+          );
+        } else {
+          const labels: Record<string, string> = {
+            chip_rfid: "Chip RFID",
+            peso: "Peso por sensor",
+            temperatura: "Temperatura",
+            gps: "Localização GPS",
+            heartbeat: "Sinal de atividade do dispositivo",
+          };
+          for (const row of sensorResult.rows) {
+            const type = String(row.tipo || "sensor");
+            const measurement = row.valor_numero !== null && row.valor_numero !== undefined
+              ? `${row.valor_numero}${row.unidade ? ` ${row.unidade}` : ""}`
+              : row.valor_texto || null;
+            pushCreated(events, {
+              id: `sensor-reading:${row.id}`, at: row.leitura_em,
+              module: "sensores", kind: type,
+              title: labels[type] ?? "Leitura eletrônica recebida",
+              description: [
+                animalNames.get(String(row.animal_id)) ?? "Animal vinculado",
+                measurement,
+                row.sensor_id ? `Sensor: ${row.sensor_id}` : null,
+                row.qualidade_dado !== null && row.qualidade_dado !== undefined
+                  ? `Qualidade informada: ${row.qualidade_dado}`
+                  : null,
+              ].filter(Boolean).join(" • "),
+              scope,
+            });
+          }
+        }
+      }
+    } else if (gates.rebanho) {
+      sources.sensores = sources.rebanho?.status === "unavailable"
+        ? { status: "unavailable", records: null, note: "Não foi possível identificar os animais para consultar sensores." }
+        : { status: "empty", records: 0, note: "Nenhum animal disponível para associar leituras eletrônicas." };
+    } else {
+      sources.sensores = { status: "locked", records: null, note: "Benefício Rebanho não incluído no plano." };
     }
 
     // Pastagem e Piquetes: propriedade do piquete é inferida apenas pela pastagem do mesmo produtor.
@@ -491,6 +563,156 @@ export async function GET(request: NextRequest) {
       sources.engorda = { status: "locked", records: null, note: "Benefício Engorda não incluído no plano." };
     }
 
+    // Associação temporal animal–lote: consulta apenas lotes já validados para a conta.
+    if (gates.engorda && engordaIds.length) {
+      const associations = await allPages<any>((from, to) => {
+        let query = db.from("engorda_animais")
+          .select("id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,created_at")
+          .in("engorda_id", engordaIds)
+          .order("created_at", { ascending: false })
+          .range(from, to);
+        if (!isAdmin) query = query.eq("user_id", userId);
+        return query;
+      });
+
+      if (associations.error) {
+        sources.engorda_animais = { status: "unavailable", records: null, note: "Falha ao consultar vínculos temporais entre animais e lotes." };
+      } else {
+        addSource(sources, "engorda_animais", associations.rows.length, "Vínculos animal–lote consultados pelos IDs de Engorda já autorizados.");
+        if (isAdmin) {
+          groupRecords(
+            events,
+            associations.rows.map(row => ({ criado_em: row.created_at, user_id: row.user_id })),
+            "engorda",
+            "animal_lot_association",
+            "associação(ões) animal–lote"
+          );
+        } else {
+          const lotNames = new Map(rows.engorda.map(row => [String(row.id), String(row.lote || "Lote")]));
+          for (const row of associations.rows) {
+            const animal = animalNames.get(String(row.animal_id)) ?? "Animal";
+            const lot = lotNames.get(String(row.engorda_id)) ?? "Lote";
+            const context = [
+              animal,
+              lot,
+              amount(row.peso_entrada_kg) !== null ? `Peso de entrada: ${amount(row.peso_entrada_kg)} kg` : null,
+            ].filter(Boolean).join(" • ");
+            pushCreated(events, {
+              id: `engorda-animal-link:${row.id}`, at: row.created_at,
+              module: "engorda", kind: "animal_associated",
+              title: "Animal associado a lote de engorda",
+              description: context, scope,
+            });
+            pushCreated(events, {
+              id: `engorda-animal-entry:${row.id}`, at: row.data_entrada,
+              module: "engorda", kind: "animal_entered_lot",
+              title: "Entrada do animal na etapa de engorda",
+              description: context, scope,
+            });
+            pushCreated(events, {
+              id: `engorda-animal-exit:${row.id}`, at: row.data_saida,
+              module: "engorda", kind: "animal_left_lot",
+              title: "Saída do animal da etapa de engorda",
+              description: [
+                animal, lot,
+                amount(row.peso_saida_kg) !== null ? `Peso de saída: ${amount(row.peso_saida_kg)} kg` : null,
+              ].filter(Boolean).join(" • "), scope,
+            });
+          }
+        }
+      }
+    } else if (gates.engorda) {
+      sources.engorda_animais = { status: "empty", records: 0, note: "Nenhuma associação animal–lote registrada para os lotes consultados." };
+    } else {
+      sources.engorda_animais = { status: "locked", records: null, note: "Benefício Engorda não incluído no plano." };
+    }
+
+    // NURA Nutrição: eventos representam cadastros e períodos informados, não prova de fornecimento físico.
+    if (nutritionAllowed) {
+      const nutritionResult = await allPages<any>((from, to) => {
+        let query = db.from("nutricao_aplicacoes")
+          .select(isAdmin
+            ? "id,owner_id,criado_em"
+            : "id,owner_id,item_id,animal_id,piquete_id,data_inicio,data_fim,criado_em,dose_dia,unidade_dose,ativo")
+          .order("criado_em", { ascending: false })
+          .range(from, to);
+        if (!isAdmin) query = query.eq("owner_id", userId);
+        return query;
+      });
+
+      if (nutritionResult.error) {
+        sources.nutricao = { status: "unavailable", records: null, note: "Falha ao consultar os registros de aplicação nutricional." };
+      } else {
+        addSource(
+          sources,
+          "nutricao",
+          nutritionResult.rows.length,
+          isAdmin
+            ? "Contagem agregada da plataforma; sem dados individuais de produtores."
+            : "Aplicações registradas no módulo Nutrição; não representam confirmação automática de fornecimento."
+        );
+
+        if (isAdmin) {
+          groupRecords(
+            events,
+            nutritionResult.rows.map(row => ({ criado_em: row.criado_em, user_id: row.owner_id })),
+            "nutricao",
+            "nutrition_plan",
+            "plano(s) de aplicação nutricional"
+          );
+        } else if (nutritionResult.rows.length) {
+          const itemIds = Array.from(new Set(nutritionResult.rows.map(row => String(row.item_id)).filter(Boolean)));
+          const itemNames = new Map<string, string>();
+          if (itemIds.length) {
+            const { data: itemRows, error: itemError } = await db.from("nutricao_itens")
+              .select("id,nome")
+              .eq("owner_id", userId)
+              .in("id", itemIds);
+            if (!itemError) {
+              for (const item of itemRows ?? []) itemNames.set(String(item.id), String(item.nome || "Item nutricional"));
+            }
+          }
+
+          for (const row of nutritionResult.rows) {
+            const target = row.animal_id
+              ? animalNames.get(String(row.animal_id)) ?? "Animal"
+              : row.piquete_id
+                ? "Piquete vinculado"
+                : "Alvo não informado";
+            const description = [
+              itemNames.get(String(row.item_id)) ?? "Item nutricional",
+              target,
+              row.dose_dia !== null && row.dose_dia !== undefined
+                ? `Dose registrada: ${row.dose_dia} ${row.unidade_dose || ""}`.trim()
+                : null,
+              row.ativo === false ? "Inativa" : "Ativa",
+            ].filter(Boolean).join(" • ");
+
+            pushCreated(events, {
+              id: `nutrition-created:${row.id}`, at: row.criado_em,
+              module: "nutricao", kind: "nutrition_plan_created",
+              title: "Aplicação nutricional cadastrada",
+              description, scope,
+            });
+            pushCreated(events, {
+              id: `nutrition-start:${row.id}`, at: row.data_inicio,
+              module: "nutricao", kind: "nutrition_period_start",
+              title: "Início da aplicação informado",
+              description, scope,
+            });
+            pushCreated(events, {
+              id: `nutrition-end:${row.id}`, at: row.data_fim,
+              module: "nutricao", kind: "nutrition_period_end",
+              title: "Término da aplicação informado",
+              description, scope,
+            });
+          }
+        }
+      }
+    } else {
+      sources.nutricao = { status: "locked", records: null, note: "Benefício Nutrição/Engorda Ultra não incluído no plano." };
+    }
+
     // Sanitary table lacks user_id; only follow already identified animal/lot IDs.
     const linkedIds = [...animalIds, ...engordaIds];
     if (linkedIds.length && (gates.rebanho || gates.engorda)) {
@@ -605,6 +827,8 @@ export async function GET(request: NextRequest) {
         rebanho: events.filter(item => item.module === "rebanho").length,
         pastagem: events.filter(item => item.module === "pastagem").length,
         engorda: events.filter(item => item.module === "engorda").length,
+        nutricao: events.filter(item => item.module === "nutricao").length,
+        sensores: events.filter(item => item.module === "sensores").length,
         icbc: events.filter(item => item.module === "icbc").length,
       },
     };
