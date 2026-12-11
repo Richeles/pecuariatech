@@ -62,6 +62,49 @@ function respond(data: any, message?: string, status = 200) {
   }, { status });
 }
 
+const VALID_UFS = new Set([
+  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
+  "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC",
+  "SP", "SE", "TO",
+]);
+
+function nullableNumber(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+function validatePastureLocation(location: {
+  estado: string | null;
+  municipio: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}): string | null {
+  if (location.estado && !VALID_UFS.has(location.estado)) {
+    return "Informe uma UF brasileira válida.";
+  }
+  if (
+    location.municipio &&
+    (location.municipio.length < 2 || location.municipio.length > 120)
+  ) {
+    return "O município deve ter entre 2 e 120 caracteres.";
+  }
+  if ((location.latitude === null) !== (location.longitude === null)) {
+    return "Informe latitude e longitude juntas.";
+  }
+  if (
+    location.latitude !== null &&
+    (location.latitude < -90 ||
+      location.latitude > 90 ||
+      location.longitude === null ||
+      location.longitude < -180 ||
+      location.longitude > 180)
+  ) {
+    return "As coordenadas geográficas estão fora dos limites válidos.";
+  }
+  return null;
+}
+
 // GET – Listar piquetes com dados nutricionais
 export async function GET(req: NextRequest) {
   try {
@@ -115,10 +158,33 @@ const body = await req.json();
       produtividade_estimada,// kg MS/ha/ano
       especie_animal,        // Ex: Bovino, Ovino
       capacidade_suporte,    // UA/ha
+      estado,
+      municipio,
+      latitude,
+      longitude,
     } = body;
 
     if (!nome || area === undefined || area === null || area === "") {
       return respond(null, "Campos obrigatórios: nome e área", 400);
+    }
+
+    const location = {
+      estado: typeof estado === "string" && estado.trim()
+        ? estado.trim().toUpperCase()
+        : null,
+      municipio: typeof municipio === "string" && municipio.trim()
+        ? municipio.trim()
+        : null,
+      latitude: nullableNumber(latitude),
+      longitude: nullableNumber(longitude),
+    };
+    const locationError = validatePastureLocation(location);
+    if (
+      Number.isNaN(location.latitude) ||
+      Number.isNaN(location.longitude) ||
+      locationError
+    ) {
+      return respond(null, locationError || "Coordenadas geográficas inválidas.", 400);
     }
 
     // Sem user_id explícito, inclusive para o Admin Master, a gravação
@@ -155,6 +221,10 @@ const body = await req.json();
         produtividade_estimada: produtividade_estimada ? parseFloat(produtividade_estimada) : null,
         especie_animal: especie_animal || null,
         capacidade_suporte: capacidade_suporte ? parseFloat(capacidade_suporte) : null,
+        estado: location.estado,
+        municipio: location.municipio,
+        latitude: location.latitude,
+        longitude: location.longitude,
       })
       .select()
       .single();
@@ -186,14 +256,14 @@ export async function PUT(req: NextRequest) {
     const authorization = access.authorization;
 const body = await req.json();
     const { id, ...updates } = body;
-    if (!id) return respond(null, "ID do piquete e obrigatorio", 400);
+    if (!id) return respond(null, "ID da pastagem é obrigatório", 400);
 
     if (authorization.actor !== "admin_master") {
       delete updates.user_id;
     }
 
     const supabase = getSupabase();
-    const updatePayload = {
+    const updatePayload: Record<string, unknown> = {
       ...updates,
       nutriente_indicado: updates.nutriente_indicado || null,
       tipo_manejo: updates.tipo_manejo || null,
@@ -203,6 +273,60 @@ const body = await req.json();
       produtividade_estimada: updates.produtividade_estimada ? parseFloat(updates.produtividade_estimada) : null,
       capacidade_suporte: updates.capacidade_suporte ? parseFloat(updates.capacidade_suporte) : null,
     };
+
+    const locationKeys = ["estado", "municipio", "latitude", "longitude"];
+    const hasLocationUpdate = locationKeys.some((key) =>
+      Object.prototype.hasOwnProperty.call(updates, key)
+    );
+
+    if (hasLocationUpdate) {
+      let existingQuery = supabase
+        .from("pastagem")
+        .select("estado,municipio,latitude,longitude")
+        .eq("id", id);
+
+      if (authorization.actor !== "admin_master") {
+        existingQuery = existingQuery.eq("user_id", authorization.userId);
+      }
+
+      const { data: existing, error: existingError } = await existingQuery.maybeSingle();
+      if (existingError || !existing) {
+        return respond(null, "Pastagem não encontrada para esta conta.", 404);
+      }
+
+      const nextLocation = {
+        estado: Object.prototype.hasOwnProperty.call(updates, "estado")
+          ? (typeof updates.estado === "string" && updates.estado.trim()
+              ? updates.estado.trim().toUpperCase()
+              : null)
+          : existing.estado,
+        municipio: Object.prototype.hasOwnProperty.call(updates, "municipio")
+          ? (typeof updates.municipio === "string" && updates.municipio.trim()
+              ? updates.municipio.trim()
+              : null)
+          : existing.municipio,
+        latitude: Object.prototype.hasOwnProperty.call(updates, "latitude")
+          ? nullableNumber(updates.latitude)
+          : nullableNumber(existing.latitude),
+        longitude: Object.prototype.hasOwnProperty.call(updates, "longitude")
+          ? nullableNumber(updates.longitude)
+          : nullableNumber(existing.longitude),
+      };
+
+      const locationError = validatePastureLocation(nextLocation);
+      if (
+        Number.isNaN(nextLocation.latitude) ||
+        Number.isNaN(nextLocation.longitude) ||
+        locationError
+      ) {
+        return respond(null, locationError || "Coordenadas geográficas inválidas.", 400);
+      }
+
+      updatePayload.estado = nextLocation.estado;
+      updatePayload.municipio = nextLocation.municipio;
+      updatePayload.latitude = nextLocation.latitude;
+      updatePayload.longitude = nextLocation.longitude;
+    }
 
     let updateQuery = supabase
       .from("pastagem")
