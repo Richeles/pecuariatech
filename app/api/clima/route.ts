@@ -166,6 +166,92 @@ async function getEnsoContext() {
   }
 }
 
+type IbgeMunicipality = { id: number; nome: string; microrregiao?: { mesorregiao?: { UF?: { sigla?: string } } } };
+
+function polygonCentroid(ring: number[][]): { latitude: number; longitude: number; area: number } | null {
+  if (!Array.isArray(ring) || ring.length < 4) return null;
+  let twiceArea = 0;
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < ring.length - 1; i++) {
+    const [x1, y1] = ring[i] ?? [];
+    const [x2, y2] = ring[i + 1] ?? [];
+    if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
+    const cross = x1 * y2 - x2 * y1;
+    twiceArea += cross;
+    x += (x1 + x2) * cross;
+    y += (y1 + y2) * cross;
+  }
+  if (Math.abs(twiceArea) < 1e-12) return null;
+  return {
+    longitude: x / (3 * twiceArea),
+    latitude: y / (3 * twiceArea),
+    area: Math.abs(twiceArea / 2),
+  };
+}
+
+function municipalGeometryCentroid(geometry: any): { latitude: number; longitude: number } | null {
+  const polygons: number[][][][] =
+    geometry?.type === "Polygon"
+      ? [geometry.coordinates]
+      : geometry?.type === "MultiPolygon"
+        ? geometry.coordinates
+        : [];
+  let weightedLongitude = 0;
+  let weightedLatitude = 0;
+  let totalArea = 0;
+  for (const polygon of polygons) {
+    const outer = polygonCentroid(polygon?.[0]);
+    if (!outer) continue;
+    let netArea = outer.area;
+    let netLongitude = outer.longitude * outer.area;
+    let netLatitude = outer.latitude * outer.area;
+    for (const hole of (polygon ?? []).slice(1)) {
+      const inner = polygonCentroid(hole);
+      if (!inner) continue;
+      netArea -= inner.area;
+      netLongitude -= inner.longitude * inner.area;
+      netLatitude -= inner.latitude * inner.area;
+    }
+    if (netArea <= 0) continue;
+    weightedLongitude += netLongitude;
+    weightedLatitude += netLatitude;
+    totalArea += netArea;
+  }
+  if (!totalArea) return null;
+  const longitude = weightedLongitude / totalArea;
+  const latitude = weightedLatitude / totalArea;
+  return Number.isFinite(latitude) && Number.isFinite(longitude)
+    ? { latitude, longitude }
+    : null;
+}
+
+async function resolveMunicipalityCenter(municipio: string | null, estado: string | null) {
+  if (!municipio || !estado || !VALID_UFS.has(estado)) return null;
+  try {
+    const stateResponse = await fetchWithTimeout(
+      `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${estado}/municipios`,
+      { method: "GET", headers: { Accept: "application/json" }, next: { revalidate: 86_400 } }
+    );
+    if (!stateResponse.ok) return null;
+    const municipalities = (await stateResponse.json()) as IbgeMunicipality[];
+    const target = normalizeText(municipio);
+    const match = municipalities.find((item) => normalizeText(item.nome) === target);
+    if (!match?.id) return null;
+
+    const geometryResponse = await fetchWithTimeout(
+      `https://servicodados.ibge.gov.br/api/v3/malhas/municipios/${match.id}?formato=application/vnd.geo%2Bjson&qualidade=minima`,
+      { method: "GET", headers: { Accept: "application/geo+json, application/json" }, next: { revalidate: 2_592_000 } }
+    );
+    if (!geometryResponse.ok) return null;
+    const feature = await geometryResponse.json();
+    const center = municipalGeometryCentroid(feature?.geometry);
+    return center ? { ...center, municipalityCode: String(match.id), municipalityName: match.nome } : null;
+  } catch {
+    return null;
+  }
+}
+
 async function getLocalForecast(latitude: number | null, longitude: number | null) {
   if (
     latitude === null ||
@@ -464,10 +550,19 @@ export async function GET(request: NextRequest) {
 
     const state = pasture?.estado?.trim().toUpperCase() ?? null;
     const validState = state && VALID_UFS.has(state) ? state : null;
-    const latitude = finiteNumber(pasture?.latitude);
-    const longitude = finiteNumber(pasture?.longitude);
+    const storedLatitude = finiteNumber(pasture?.latitude);
+    const storedLongitude = finiteNumber(pasture?.longitude);
+    const municipalityCenter =
+      storedLatitude === null || storedLongitude === null
+        ? await resolveMunicipalityCenter(pasture?.municipio ?? null, validState)
+        : null;
+    const latitude = storedLatitude ?? municipalityCenter?.latitude ?? null;
+    const longitude = storedLongitude ?? municipalityCenter?.longitude ?? null;
+    const locationPrecision =
+      storedLatitude !== null && storedLongitude !== null ? "property" :
+      municipalityCenter ? "municipality" : "regional";
 
-    const [weather, regionResult, plantsResult] = await Promise.all([
+    const [weatherResult, regionResult, plantsResult] = await Promise.all([
       getLocalForecast(latitude, longitude),
       validState
         ? db
@@ -494,6 +589,17 @@ export async function GET(request: NextRequest) {
       (plantsResult.data ?? []) as ForageRow[],
       enso.clima
     );
+    const weather = {
+      ...weatherResult,
+      location_precision: locationPrecision,
+      location_label:
+        locationPrecision === "property"
+          ? "Coordenada informada para a propriedade"
+          : locationPrecision === "municipality"
+            ? `Centroide territorial do município de ${municipalityCenter?.municipalityName}`
+            : "Referência regional sem coordenada meteorológica",
+      geocoding_source: municipalityCenter ? "IBGE — Malhas territoriais municipais" : null,
+    };
 
     return json({
       ok: true,
@@ -507,6 +613,8 @@ export async function GET(request: NextRequest) {
             estado: validState,
             latitude,
             longitude,
+            precision: locationPrecision,
+            geocoding_source: municipalityCenter ? "IBGE" : null,
             qualidade_solo: pasture.qualidade_solo,
             tipo_forragem: pasture.tipo_forragem,
           }
