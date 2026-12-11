@@ -13,7 +13,7 @@ const privateHeaders = {
 export async function GET(request: NextRequest) {
   const authorization = await requireNonRtvOperationalAccess();
 
-  if (!authorization.allowed) {
+  if (authorization.allowed === false) {
     return NextResponse.json(
       { ok: false, error: authorization.reason },
       { status: authorization.status, headers: privateHeaders }
