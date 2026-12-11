@@ -18,6 +18,7 @@ type RuntimeStatus =
 type RuntimePayload = {
   runtime_online?: boolean;
   runtime_status?: RuntimeStatus;
+  analysis_status?: string;
   cofator_triangular?: string;
   executivo?: string;
   operacional?: string;
@@ -95,7 +96,7 @@ export default function UltraBiologicoPastagem({
   const risco =
     safeText(
       resumo?.risco_pastagem ??
-      "DESCONHECIDO"
+      "INDETERMINADO"
     );
 
   const runtimeOnline =
@@ -294,7 +295,7 @@ export default function UltraBiologicoPastagem({
                     "
                   >
                     {safeText(
-                      resumo?.pressao_pastagem_score ?? 0
+                      resumo?.pressao_pastagem_score ?? "—"
                     )}
                   </div>
 
@@ -333,7 +334,7 @@ export default function UltraBiologicoPastagem({
                     "
                   >
                     {safeText(
-                      resumo?.ua_por_ha_atual ?? 0
+                      resumo?.ua_por_ha_atual ?? "—"
                     )}
                   </div>
 
@@ -416,7 +417,9 @@ export default function UltraBiologicoPastagem({
                       text-[#8eb59d]
                     "
                   >
-                    Runtime Cognitivo
+                    {runtime?.analysis_status === "available"
+                      ? "Runtime Cognitivo Online"
+                      : "Motor π Conectado"}
                   </div>
 
                   <div
@@ -427,7 +430,9 @@ export default function UltraBiologicoPastagem({
                       text-[#f3fff7]
                     "
                   >
-                    ONLINE
+                    {runtime?.analysis_status === "available"
+                      ? "ANÁLISE ONLINE"
+                      : "AGUARDANDO DADOS"}
                   </div>
 
                   <div
@@ -438,7 +443,9 @@ export default function UltraBiologicoPastagem({
                       text-[#b7d6c2]
                     "
                   >
-                    Symbiosis Runtime • IA Cognitiva • Governança operacional ativa
+                    {runtime?.analysis_status === "available"
+                      ? "Análise validada pelas fontes operacionais disponíveis."
+                      : "Conexão ativa. Score e risco aguardam lotação atual, clima e recuperação da forragem."}
                   </div>
 
                 </div>
