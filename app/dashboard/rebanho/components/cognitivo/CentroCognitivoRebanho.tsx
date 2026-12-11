@@ -58,7 +58,7 @@ type NuraPreventiva = {
       forecast_model?: string | null;
       reason?: string | null;
       location_name?: string | null;
-      current_weather?: { time: string | null; temperature_2m: number | null; relative_humidity_2m: number | null; apparent_temperature: number | null; precipitation: number | null; wind_speed_10m: number | null } | null;
+      current_weather?: { time: string | null; temperature_2m: number | null; relative_humidity_2m: number | null; dew_point_temperature: number | null; temperature_humidity_index: number | null; apparent_temperature: number | null; precipitation: number | null; wind_speed_10m: number | null } | null;
       daily_forecast?: Array<{ date: string; temperature_max: number | null; temperature_min: number | null; precipitation_mm: number | null }>;
       locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }>;
     };
@@ -828,10 +828,12 @@ export default function CentroCognitivoRebanho({
                       <div><div className="text-[9px] text-[#A9C5B5]">Temperatura</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.temperature_2m == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.temperature_2m)} °C`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Umidade relativa</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.relative_humidity_2m == null ? "—" : `${records.climate.current_weather.relative_humidity_2m}%`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Sensação térmica</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.apparent_temperature == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.apparent_temperature)} °C`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">Ponto de orvalho</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.dew_point_temperature == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.dew_point_temperature)} °C`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">THI (Embrapa)</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.temperature_humidity_index == null ? "—" : new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.temperature_humidity_index)}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Precipitação</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.precipitation == null ? "—" : `${records.climate.current_weather.precipitation} mm`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Vento</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.wind_speed_10m == null ? "—" : `${records.climate.current_weather.wind_speed_10m} km/h`}</div></div>
                     </div>
-                    <p className="mt-3 text-[9px] text-[#A9C5B5]">Previsão do modelo para a coordenada-base cadastrada; não é uma medição direta em cada piquete ou animal.</p>
+                    <p className="mt-3 text-[9px] text-[#A9C5B5]">Previsão do modelo para a coordenada-base cadastrada; não é uma medição direta em cada piquete ou animal. O THI combina temperatura do ar e ponto de orvalho pela fórmula da Embrapa e não determina, isoladamente, estresse térmico.</p>
                   </div>
                 )}
                 {records?.climate?.daily_forecast?.length ? (

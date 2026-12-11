@@ -323,5 +323,68 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
         self.assertFalse(result["diagnostico_completo"])
         self.assertEqual(result["risco"], "INDETERMINADO")
 
+    def test_climate_forecast_is_labelled_and_keeps_model_timestamp(self):
+        context = preventive_context(
+            climate={
+                "provider_configured": True,
+                "data_available": True,
+                "reason": None,
+                "source_name": "MET Norway — Locationforecast 2.0",
+                "source_url": "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+                "source_date": "2026-12-11T12:00:00Z",
+                "readings": [{
+                    "pasture_name": "Pasto Sede",
+                    "temperature_c": 33.2,
+                    "dew_point_c": 21.0,
+                    "thi": 82.3,
+                    "reading_type": "forecast",
+                    "forecast_time": "2026-12-11T15:00:00Z",
+                }],
+            }
+        )
+
+        result = gerar_nura_preventiva(context)
+        alert = next(
+            item for item in result["alerts"]
+            if item["id"] == "clima-thi-1"
+        )
+
+        self.assertIn("Previsão do modelo para 2026-12-11T15:00:00Z", alert["message"])
+        self.assertIn("Ponto de orvalho: 21.0 °C", alert["message"])
+        self.assertIn("THI calculado: 82.3", alert["message"])
+        self.assertEqual(
+            alert["source_name"],
+            "MET Norway — Locationforecast 2.0",
+        )
+        self.assertEqual(alert["source_date"], "2026-12-11T12:00:00Z")
+
+    def test_climate_data_without_valid_thi_is_explicitly_partial(self):
+        context = preventive_context(
+            climate={
+                "provider_configured": True,
+                "data_available": True,
+                "reason": "weather_dew_point_missing_for_thi",
+                "source_name": "MET Norway — Locationforecast 2.0",
+                "source_url": "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+                "source_date": "2026-12-11T12:00:00Z",
+                "readings": [],
+            }
+        )
+
+        result = gerar_nura_preventiva(context)
+        alerts = {item["id"]: item for item in result["alerts"]}
+
+        self.assertEqual(result["status"], "PARTIAL")
+        self.assertIn("clima-thi-indisponivel", alerts)
+        self.assertIn(
+            "não trouxe todas as variáveis",
+            alerts["clima-thi-indisponivel"]["message"],
+        )
+        self.assertIn(
+            "ponto de orvalho válido para cálculo do índice THI",
+            result["data_gaps"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
