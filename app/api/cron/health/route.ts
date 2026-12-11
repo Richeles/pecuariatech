@@ -15,6 +15,9 @@ const NURA_TIMEOUT_MS = 8_000;
 const SOURCE_TABLES = [
   { name: "profiles", columns: "id" },
   { name: "assinaturas", columns: "id,status,plano" },
+  { name: "financeiro_movimentos_unificados_view", columns: "id,user_id,tipo,valor" },
+  { name: "vw_financeiro_resumo", columns: "user_id,total_receitas,total_despesas,lucro" },
+  { name: "financeiro_logs", columns: "id,evento,validado" },
   { name: "animais", columns: "id,user_id,data_vacina" },
   { name: "rebanho", columns: "id,user_id" },
   { name: "animal_dados", columns: "id,animal_id,tipo" },
@@ -25,6 +28,7 @@ const SOURCE_TABLES = [
   { name: "nutricao_aplicacoes", columns: "id,owner_id,item_id" },
   { name: "animal_alimentacao", columns: "id,animal_id,data_inicio" },
   { name: "animal_tratamentos", columns: "id,animal_id,proxima_dose" },
+  { name: "eventos_sanitarios", columns: "id,animal_id,tipo,data_evento" },
   { name: "sanidade", columns: "id,score_sanidade,vacinas_aplicadas,ocorrencias" },
   { name: "rtv_colaboradores", columns: "id,user_id,ativo" },
   { name: "rtv_carteira", columns: "id,rtv_id,produtor_user_id,status" },
