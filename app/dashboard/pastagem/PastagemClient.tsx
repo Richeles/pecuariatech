@@ -21,6 +21,15 @@ type RuntimePayload = {
   ok?: boolean;
   runtime_online?: boolean;
   runtime_status?: RuntimeStatus;
+  analysis_status?: string;
+  diagnostico?: {
+    data_status?: string;
+    score_estrutural?: number | null;
+    risco?: string;
+    alertas?: string[];
+    advisory?: string[];
+  } | null;
+  advisory?: string[];
   cofator_triangular?: string;
   executivo?: string;
   operacional?: string;
