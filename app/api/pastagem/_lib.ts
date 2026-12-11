@@ -169,6 +169,10 @@ export async function getPastagemSnapshot(
     sourceCount === ownedPiqueteIds.length &&
     (!summary || sourceCount === numberOrNull(summary.total_piquetes));
 
+  const statusDataComplete =
+    detailsComplete &&
+    piquetes.every((piquete) => piquete.status !== null);
+
   const occupiedPiquetes = piquetes.filter((piquete) =>
     normalizeStatus(piquete.status).includes("ocupado")
   );
@@ -183,10 +187,8 @@ export async function getPastagemSnapshot(
       : null;
 
   const areaAtivaDisponivel =
-    detailsComplete &&
-    piquetes.every(
-      (piquete) => piquete.status !== null && piquete.area_ha !== null
-    );
+    statusDataComplete &&
+    piquetes.every((piquete) => piquete.area_ha !== null);
 
   const areaAtivaHa = areaAtivaDisponivel
     ? occupiedPiquetes.reduce(
@@ -209,7 +211,7 @@ export async function getPastagemSnapshot(
 
   const alertas: PastagemSnapshot["alertas"] = [];
 
-  if (!detailsComplete || !summaryConsistent) {
+  if (!detailsComplete || !summaryConsistent || !statusDataComplete) {
     alertas.push({
       tipo: "atencao",
       titulo: "Resumo operacional parcial",
@@ -245,7 +247,7 @@ export async function getPastagemSnapshot(
     },
     kpis: {
       total_piquetes: ownedPiqueteIds.length,
-      ocupados: detailsComplete ? occupiedPiquetes.length : null,
+      ocupados: statusDataComplete ? occupiedPiquetes.length : null,
       area_total_ha: areaPiquetesHa,
     },
     piquetes,
