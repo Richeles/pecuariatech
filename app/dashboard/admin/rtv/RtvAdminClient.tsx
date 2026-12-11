@@ -252,7 +252,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
 
   return (
     <div className="space-y-8">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div id="rtv-overview" className="scroll-mt-6 grid gap-4 sm:grid-cols-3">
         <Metric label={isEs ? "RTV activos" : "RTVs ativos"} value={String(ativos.length)} />
         <Metric label={isEs ? "Productores asignados" : "Produtores atribuídos"} value={String(carteiraAtiva.length)} />
         <Metric label={isEs ? "Ventas atribuidas" : "Vendas atribuídas"} value={String(vendas.length)} />
@@ -261,7 +261,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
       {message && <p role="status" className="rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{message}</p>}
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
 
-      <section className="grid gap-6 xl:grid-cols-2">
+      <section id="rtv-invites" className="scroll-mt-6 grid gap-6 xl:grid-cols-2">
         <form onSubmit={registerInvite} className="space-y-4 rounded-2xl border border-[#dbe7de] bg-white p-6">
           <div>
             <h2 className="text-lg font-black text-[#173222]">Convidar novo colaborador</h2>
@@ -286,7 +286,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         </form>
       </section>
 
-      <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+      <section id="rtv-team" className="scroll-mt-6 rounded-2xl border border-[#dbe7de] bg-white p-6">
         <h2 className="text-lg font-black text-[#173222]">Colaboradores RTV</h2>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[620px] text-left text-sm">
@@ -306,7 +306,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         </div>
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-2">
+      <section id="rtv-portfolio" className="scroll-mt-6 grid gap-6 xl:grid-cols-2">
         <form onSubmit={assignProducer} className="space-y-4 rounded-2xl border border-[#dbe7de] bg-white p-6">
           <h2 className="text-lg font-black text-[#173222]">Atribuir produtor à carteira</h2>
           <select className={inputClass} value={rtvSelecionado} onChange={(e) => setRtvSelecionado(e.target.value)} required>
@@ -345,7 +345,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         </form>
       </section>
 
-      <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+      <section id="rtv-history" className="scroll-mt-6 rounded-2xl border border-[#dbe7de] bg-white p-6">
         <h2 className="text-lg font-black text-[#173222]">Histórico de carteira</h2>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
@@ -366,7 +366,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+      <section id="rtv-commissions" className="scroll-mt-6 rounded-2xl border border-[#dbe7de] bg-white p-6">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h2 className="text-lg font-black text-[#173222]">Comissões RTV</h2>
@@ -447,7 +447,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         )}
       </section>
 
-      <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
+      <section id="rtv-sales" className="scroll-mt-6 rounded-2xl border border-[#dbe7de] bg-white p-6">
         <h2 className="text-lg font-black text-[#173222]">Vendas atribuídas</h2>
         <p className="mt-1 text-sm text-[#557564]">A lista mostra somente os identificadores comerciais. Valores e pagamentos permanecem exclusivamente em assinaturas e Mercado Pago.</p>
         <div className="mt-4 space-y-2">
