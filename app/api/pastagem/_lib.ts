@@ -179,7 +179,14 @@ export async function getPastagemSnapshot(
 
   const areaPiquetesHa = numberOrNull(summary?.area_piquetes_ha);
   const capacidadeSuporteUa = numberOrNull(summary?.capacidade_suporte_ua);
+  const capacityDataComplete =
+    detailsComplete &&
+    piquetes.every(
+      (piquete) =>
+        piquete.area_ha !== null && piquete.capacidade_ua !== null
+    );
   const uaPorHaSuportada =
+    capacityDataComplete &&
     areaPiquetesHa !== null &&
     areaPiquetesHa > 0 &&
     capacidadeSuporteUa !== null
@@ -216,7 +223,16 @@ export async function getPastagemSnapshot(
       tipo: "atencao",
       titulo: "Resumo operacional parcial",
       detalhe:
-        "A quantidade de piquetes identificada na tabela de titularidade não coincide integralmente com as fontes de resumo e detalhe. Os indicadores derivados foram mantidos indisponíveis.",
+        "A quantidade de piquetes identificada na tabela de titularidade não coincide integralmente com as fontes de resumo e detalhe, ou faltam estados de ocupação. Os indicadores derivados foram mantidos indisponíveis.",
+    });
+  }
+
+  if (!capacityDataComplete && ownedPiqueteIds.length > 0) {
+    alertas.push({
+      tipo: "info",
+      titulo: "Capacidade por hectare indisponível",
+      detalhe:
+        "Há piquetes sem área ou capacidade de suporte cadastrada. A densidade de suporte não foi estimada.",
     });
   }
 
