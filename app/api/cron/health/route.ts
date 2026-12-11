@@ -68,6 +68,12 @@ async function withTimeout<T>(
 async function authorizeRequest(request: Request): Promise<boolean> {
   if (isCronRequestAuthorized(request)) return true;
 
+  // Cron e chamadas máquina-a-máquina não possuem sessão de navegador.
+  // Não consultar Supabase Auth nesses casos evita AuthSessionMissingError
+  // esperado e mantém a autorização administrativa baseada na sessão existente.
+  const hasBrowserSession = Boolean(request.headers.get("cookie")?.trim());
+  if (!hasBrowserSession) return false;
+
   const admin = await requireAdminMaster();
   return admin.authorized;
 }
