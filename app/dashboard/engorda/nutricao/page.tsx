@@ -58,6 +58,7 @@ type NutricaoResumo = {
   aplicacoes_total?: number;
   aplicacoes_calculadas?: number;
   aplicacoes_pendentes?: number;
+  contagem_disponivel?: boolean;
   limite_atingido?: boolean;
   rows?: NutricaoCustoLinha[];
 };
@@ -275,10 +276,11 @@ export default function NutricaoDashboard() {
     custoDia.total_parcial_calculado
   );
 
+  const contagemDisponivel = custoDia.contagem_disponivel !== false;
   const totalAplicacoes =
     numeroOuNull(custoDia.aplicacoes_total) ?? aplicacoes.length;
 
-  const semAplicacoes = totalAplicacoes === 0;
+  const semAplicacoes = contagemDisponivel && totalAplicacoes === 0;
 
   const pendencias = (custoDia.rows ?? []).filter(
     (linha) => !linha.calculavel && Boolean(linha.motivo_pendencia)
@@ -347,6 +349,7 @@ export default function NutricaoDashboard() {
           total_diario: calculoCompleto ? custoCalculado : null,
           parcial: custoParcial,
           aplicacoes_total: custoDia.aplicacoes_total ?? aplicacoes.length,
+          contagem_disponivel: contagemDisponivel,
           aplicacoes_pendentes: custoDia.aplicacoes_pendentes ?? null,
         },
       };
@@ -488,9 +491,13 @@ export default function NutricaoDashboard() {
         />
 
         <KpiCard
-          title="Aplicações ativas"
+          title={contagemDisponivel ? "Aplicações ativas" : "Aplicações consultadas"}
           value={carregando ? "—" : totalAplicacoes}
-          insight="Total informado pelo cálculo de custo diário."
+          insight={
+            contagemDisponivel
+              ? "Contagem exata informada pelo cálculo de custo diário."
+              : "Quantidade retornada nesta consulta; o total exato não foi confirmado."
+          }
         />
 
         <KpiCard
