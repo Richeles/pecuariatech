@@ -434,6 +434,10 @@ export async function GET(request: Request) {
             failed_sources: failedSources,
             nura_status: nura.check.status,
             nura_reason: nura.check.reason ?? null,
+            motor_pi_status: motorPi.status,
+            motor_pi_reason: motorPi.reason ?? null,
+            regional_radar_search_status: radarSearch.status,
+            regional_radar_search_reason: radarSearch.reason ?? null,
           },
         }
       );
