@@ -336,7 +336,7 @@ async function fetchRegionalHealthRadar(
       {
         level: "warning",
         tags: { area: "nura_regional_health_radar", integration: "serper" },
-        extra: { property_ufs: selectedUfs, reason: "search_provider_unavailable" },
+        extra: { property_ufs: ufs, reason: "search_provider_unavailable" },
       }
     );
 
