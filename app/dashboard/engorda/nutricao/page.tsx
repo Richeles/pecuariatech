@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import NutricaoFichaEvidencias from "./NutricaoFichaEvidencias";
 
 /* =====================================================
    TIPOS — CONTRATO DAS APIs DE NUTRIÇÃO
@@ -509,6 +510,8 @@ export default function NutricaoDashboard() {
           </div>
         </div>
       </section>
+
+      <NutricaoFichaEvidencias />
 
       {/* ERRO DE CONSULTA */}
 
