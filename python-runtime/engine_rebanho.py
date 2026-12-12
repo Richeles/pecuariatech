@@ -419,6 +419,12 @@ def gerar_nura_preventiva(contexto):
     sanitary_calendar = _brucellosis_calendar(hoje, property_location)
     alertas = []
     pendencias = []
+    if sanitary_calendar["applicability_status"] == "uf_risk_classification_pending":
+        pendencias.append("classificação oficial de risco para brucelose da UF da propriedade")
+    elif sanitary_calendar["applicability_status"] == "property_uf_missing":
+        pendencias.append("UF da propriedade para aplicar o calendário sanitário")
+    elif sanitary_calendar["applicability_status"] == "multiple_ufs_require_site_review":
+        pendencias.append("classificação sanitária por estabelecimento em cada UF")
     femeas_evidencia = herd.get("female_animals_records") or []
     registros_brucelose = herd.get("brucellosis_vaccine_records") or []
     candidatos_brucelose = _acompanhar_janela_brucelose(
