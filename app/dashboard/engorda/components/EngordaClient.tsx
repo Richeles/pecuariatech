@@ -8,9 +8,19 @@ import EngordaAnimalAssociationPanel from "./EngordaAnimalAssociationPanel";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 
+type EngordaSummary = {
+  gmd_medio: number | string | null;
+  peso_inicial_medio: number | string | null;
+  peso_final_medio: number | string | null;
+  duracao_media: number | string | null;
+  total_lotes: number | null;
+  ultima_atualizacao: string | null;
+};
+
 export default function EngordaClient() {
   const { data, loading } = useDashboard();
   const [lotes, setLotes] = useState([]);
+  const [summary, setSummary] = useState<EngordaSummary | null>(null);
   const [loadingLotes, setLoadingLotes] = useState(true);
 
   useEffect(() => {
@@ -23,6 +33,11 @@ export default function EngordaClient() {
         if (res.ok) {
           const json = await res.json();
           setLotes(json?.rows || json?.data || []);
+          setSummary(
+            json?.summary && typeof json.summary === "object"
+              ? json.summary as EngordaSummary
+              : null
+          );
         }
       } catch (error) {
         console.error("Erro ao carregar lotes:", error);
@@ -40,9 +55,15 @@ export default function EngordaClient() {
     );
   }
 
+  // Indicador da Engorda: resumo agregado da view canônica por titular.
+  const gmdValue = Number(summary?.gmd_medio);
   const gmd =
-    typeof data?.gmd === "number" && Number.isFinite(data.gmd) && data.gmd > 0
-      ? data.gmd
+    summary?.gmd_medio !== null &&
+    summary?.gmd_medio !== undefined &&
+    summary?.gmd_medio !== "" &&
+    Number.isFinite(gmdValue) &&
+    gmdValue > 0
+      ? gmdValue
       : null;
   const scorePi =
     typeof data?.score_pi === "number" && Number.isFinite(data.score_pi)

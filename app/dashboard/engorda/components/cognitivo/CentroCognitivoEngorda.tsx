@@ -73,7 +73,7 @@ export default function CentroCognitivoEngorda({
         <div className="rounded-xl border border-[#34D399]/10 bg-[#0F2A1A]/50 p-4 text-center">
           <div className="text-xs uppercase tracking-wider text-[#A7F3D0]/50">GMD consolidado</div>
           <div className="mt-1 text-3xl font-bold text-white">{metric(gmd, 3, " kg/dia")}</div>
-          <div className="mt-1 text-[10px] text-[#A7F3D0]/40">Fonte: painel da fazenda</div>
+          <div className="mt-1 text-[10px] text-[#A7F3D0]/40">Fonte: vw_engorda · resumo dos lotes</div>
         </div>
         <div className="rounded-xl border border-[#34D399]/10 bg-[#0F2A1A]/50 p-4 text-center">
           <div className="text-xs uppercase tracking-wider text-[#A7F3D0]/50">Conversão</div>
