@@ -213,6 +213,9 @@ def _regional_health_radar(value):
         ),
         "source_url": SOURCES["animal_health_dashboard"]["url"],
         "information_system_url": SOURCES["animal_health_information_system"]["url"],
+        "dashboard_data_type": "confirmed_foci_and_cases",
+        "dashboard_update_cadence": "semestral",
+        "dashboard_direct_api_available": False,
         "retrieved_at": source.get("retrieved_at"),
         "property_ufs": sorted({
             str(uf).strip().upper()
