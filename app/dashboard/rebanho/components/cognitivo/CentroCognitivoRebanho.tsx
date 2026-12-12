@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type PreventiveAlert = {
   id: string;
@@ -20,6 +20,34 @@ type PreventiveAlert = {
   rule_applicability_status?: string | null;
   property_uf?: string | null;
 };
+
+type PreventiveAction = {
+  id: string;
+  animal_id: string | null;
+  alert_id: string;
+  alert_title: string;
+  alert_message: string;
+  alert_level: "info" | "attention" | "critical";
+  titulo: string;
+  descricao: string;
+  responsavel: string;
+  prazo: string | null;
+  prioridade: "baixa" | "normal" | "alta" | "critica";
+  status: "pendente" | "em_andamento" | "concluida" | "cancelada";
+  conclusao_observacao: string | null;
+  evidencia_texto: string | null;
+  evidencia_url: string | null;
+  historico: Array<Record<string, unknown>>;
+  started_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  animal: { brinco: string | null; lote: string | null } | null;
+};
+
+type PreventiveActionStatus = PreventiveAction["status"];
+type PreventiveActionPriority = PreventiveAction["prioridade"];
 
 type NuraPreventiva = {
   version?: string;
@@ -193,7 +221,7 @@ type Props = {
   onRefresh?: () => void;
 };
 
-type TopicId = "vaccination" | "health" | "radar" | "climate" | "management" | "gmd" | "data";
+type TopicId = "vaccination" | "health" | "actions" | "radar" | "climate" | "management" | "gmd" | "data";
 
 type Topic = {
   id: TopicId;
@@ -220,6 +248,14 @@ const TOPICS: Topic[] = [
     emoji: "🩺",
     counterLabel: "alertas",
     accent: "green",
+  },
+  {
+    id: "actions",
+    label: "Ações preventivas",
+    subtitle: "Organizar e acompanhar alertas",
+    emoji: "✅",
+    counterLabel: "em aberto",
+    accent: "amber",
   },
   {
     id: "radar",
@@ -546,6 +582,25 @@ export default function CentroCognitivoRebanho({
   });
   const [healthSubmitting, setHealthSubmitting] = useState(false);
   const [healthFeedback, setHealthFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [preventiveActions, setPreventiveActions] = useState<PreventiveAction[]>([]);
+  const [preventiveActionsStatus, setPreventiveActionsStatus] = useState<
+    "idle" | "loading" | "available" | "locked" | "error"
+  >("idle");
+  const [creatingActionAlert, setCreatingActionAlert] = useState<PreventiveAlert | null>(null);
+  const [preventiveActionForm, setPreventiveActionForm] = useState({
+    animal_id: "",
+    titulo: "",
+    descricao: "",
+    responsavel: "",
+    prazo: "",
+    prioridade: "normal" as PreventiveActionPriority,
+  });
+  const [preventiveActionSubmitting, setPreventiveActionSubmitting] = useState(false);
+  const [preventiveActionFeedback, setPreventiveActionFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [actionEvidenceDrafts, setActionEvidenceDrafts] = useState<Record<string, string>>({});
 
   const alerts = nuraPreventiva?.alerts ?? [];
   const dataGaps = nuraPreventiva?.data_gaps ?? [];
@@ -650,18 +705,51 @@ export default function CentroCognitivoRebanho({
         count:
           topic.id === "data"
             ? dataGaps.length
-            : topic.id === "gmd"
-              ? engordaStatus === "available" ? validatedEngordaCount : gmdRecordsWithoutValidatedUnit ?? "—"
-              : topic.id === "radar"
-                ? records?.regional_health_radar?.status === "unavailable"
-                  ? "—"
-                  : records?.regional_health_radar?.items?.length ?? "—"
-                : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
+            : topic.id === "actions"
+              ? preventiveActionsStatus === "available"
+                ? preventiveActions.filter((item) => item.status === "pendente" || item.status === "em_andamento").length
+                : preventiveActionsStatus === "locked" ? "Ultra+" : "—"
+              : topic.id === "gmd"
+                ? engordaStatus === "available" ? validatedEngordaCount : gmdRecordsWithoutValidatedUnit ?? "—"
+                : topic.id === "radar"
+                  ? records?.regional_health_radar?.status === "unavailable"
+                    ? "—"
+                    : records?.regional_health_radar?.items?.length ?? "—"
+                  : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
       })),
-    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit, engordaStatus, validatedEngordaCount, records?.regional_health_radar]
+    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit, engordaStatus, validatedEngordaCount, records?.regional_health_radar, preventiveActions, preventiveActionsStatus]
   );
 
   const selectedTopic = TOPICS.find((topic) => topic.id === activeTopic) ?? null;
+
+  const loadPreventiveActions = useCallback(async () => {
+    setPreventiveActionsStatus("loading");
+    try {
+      const response = await fetch("/api/rebanho?resource=acoes_preventivas", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.status === 403 || payload?.code === "MOTOR_PI_BENEFIT_REQUIRED") {
+        setPreventiveActions([]);
+        setPreventiveActionsStatus("locked");
+        return;
+      }
+      if (!response.ok || payload?.ok !== true || !Array.isArray(payload.data)) {
+        throw new Error(payload?.error || "Não foi possível consultar as ações preventivas.");
+      }
+      setPreventiveActions(payload.data as PreventiveAction[]);
+      setPreventiveActionsStatus("available");
+    } catch {
+      setPreventiveActionsStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTopic !== "actions") return;
+    void loadPreventiveActions();
+  }, [activeTopic, loadPreventiveActions]);
 
   const selectedAlerts = useMemo(
     () =>
@@ -689,6 +777,121 @@ export default function CentroCognitivoRebanho({
   const visibleAdvisory = advisory.filter(
     (item) => !alerts.some((alert) => alert.message === item)
   );
+
+  function startPreventiveAction(alert: PreventiveAlert) {
+    setCreatingActionAlert(alert);
+    setPreventiveActionFeedback(null);
+    setPreventiveActionForm({
+      animal_id: "",
+      titulo: alert.action || alert.title,
+      descricao: alert.action || alert.message,
+      responsavel: "",
+      prazo: "",
+      prioridade:
+        alert.level === "critical" ? "critica" :
+        alert.level === "attention" ? "alta" : "normal",
+    });
+  }
+
+  async function handleCreatePreventiveAction(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!creatingActionAlert) return;
+    setPreventiveActionSubmitting(true);
+    setPreventiveActionFeedback(null);
+    try {
+      const response = await fetch("/api/rebanho", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "criar_acao_preventiva",
+          alert_id: creatingActionAlert.id,
+          alert_title: creatingActionAlert.title,
+          alert_message: creatingActionAlert.message,
+          alert_level: creatingActionAlert.level,
+          rule_id: creatingActionAlert.rule_id ?? null,
+          rule_version: creatingActionAlert.rule_version ?? null,
+          alert_snapshot: creatingActionAlert,
+          ...preventiveActionForm,
+          animal_id: preventiveActionForm.animal_id || null,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.status === 403 || payload?.code === "MOTOR_PI_BENEFIT_REQUIRED") {
+        setPreventiveActionsStatus("locked");
+        throw new Error("O gerenciamento de ações preventivas exige o benefício Motor π (Ultra ou superior).");
+      }
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.error || "Não foi possível criar a ação preventiva.");
+      }
+      setPreventiveActionFeedback({ type: "success", message: "Ação criada e vinculada ao alerta da NURA." });
+      setCreatingActionAlert(null);
+      await loadPreventiveActions();
+    } catch (error) {
+      setPreventiveActionFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Falha ao criar a ação preventiva.",
+      });
+    } finally {
+      setPreventiveActionSubmitting(false);
+    }
+  }
+
+  async function handleUpdatePreventiveAction(actionId: string, status: PreventiveActionStatus) {
+    const evidence = actionEvidenceDrafts[actionId]?.trim() ?? "";
+    if ((status === "concluida" || status === "cancelada") && !evidence) {
+      setPreventiveActionFeedback({
+        type: "error",
+        message: status === "concluida"
+          ? "Registre a evidência antes de concluir a ação."
+          : "Registre o motivo antes de cancelar a ação.",
+      });
+      return;
+    }
+    setPreventiveActionSubmitting(true);
+    setPreventiveActionFeedback(null);
+    try {
+      const response = await fetch("/api/rebanho", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "atualizar_acao_preventiva",
+          id: actionId,
+          status,
+          ...(status === "concluida" || status === "cancelada"
+            ? { evidencia_texto: evidence, conclusao_observacao: evidence }
+            : {}),
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.status === 403 || payload?.code === "MOTOR_PI_BENEFIT_REQUIRED") {
+        setPreventiveActionsStatus("locked");
+        throw new Error("O gerenciamento de ações preventivas exige o benefício Motor π.");
+      }
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.error || "Não foi possível atualizar a ação preventiva.");
+      }
+      setPreventiveActionFeedback({
+        type: "success",
+        message: status === "em_andamento"
+          ? "Ação iniciada."
+          : status === "concluida"
+            ? "Ação concluída com evidência registrada."
+            : status === "cancelada"
+              ? "Ação cancelada e motivo registrado."
+              : "Ação atualizada.",
+      });
+      await loadPreventiveActions();
+    } catch (error) {
+      setPreventiveActionFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Falha ao atualizar a ação preventiva.",
+      });
+    } finally {
+      setPreventiveActionSubmitting(false);
+    }
+  }
 
   async function handleRegisterVaccination(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1809,6 +2012,176 @@ export default function CentroCognitivoRebanho({
                 ) : (
                   <EmptyTopic text="Não há alertas de GMD adicionais. Complete os registros de pesagem para ampliar a análise." />
                 )}
+              </div>
+            ) : activeTopic === "actions" ? (
+              <div className="space-y-4 p-4 md:p-5">
+                <section className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Organização operacional</div>
+                      <h5 className="mt-1 text-sm font-extrabold text-[#F0F7F2]">Transforme alertas em tarefas acompanháveis</h5>
+                    </div>
+                    <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">Motor π · Ultra+</span>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-[#C4D8CB]">
+                    A NURA identifica situações. O produtor define responsável, prazo e prioridade; depois acompanha a execução e registra a evidência. Criar uma ação não registra vacinação nem tratamento realizado.
+                  </p>
+                </section>
+
+                {preventiveActionsStatus === "locked" ? (
+                  <section className="rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
+                    <div className="text-sm font-extrabold text-[#FFF4D8]">Gerenciamento avançado disponível a partir do Ultra</div>
+                    <p className="mt-2 text-xs leading-relaxed text-[#E4D7B5]">
+                      O organizador de ações utiliza o benefício Motor π, incluído nos planos Ultra, Empresarial e Dominus 360°. Os alertas e consultas que seu plano já oferece continuam disponíveis.
+                    </p>
+                    <Link href="/pt/planos" className="mt-3 inline-flex rounded-lg bg-[#FFF0D5] px-3 py-2 text-[10px] font-black text-[#80520F]">Consultar planos →</Link>
+                  </section>
+                ) : preventiveActionsStatus === "loading" || preventiveActionsStatus === "idle" ? (
+                  <EmptyTopic text="Consultando ações preventivas da fazenda..." />
+                ) : preventiveActionsStatus === "error" ? (
+                  <section className="rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
+                    <p className="text-xs text-[#E4D7B5]">Não foi possível carregar as ações. Nenhum alerta foi convertido automaticamente.</p>
+                    <button type="button" onClick={() => void loadPreventiveActions()} className="mt-3 rounded-lg bg-[#FFF0D5] px-3 py-2 text-[10px] font-black text-[#80520F]">Tentar novamente</button>
+                  </section>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {[
+                        { label: "Pendentes", count: preventiveActions.filter((item) => item.status === "pendente").length },
+                        { label: "Em andamento", count: preventiveActions.filter((item) => item.status === "em_andamento").length },
+                        { label: "Concluídas", count: preventiveActions.filter((item) => item.status === "concluida").length },
+                        { label: "Canceladas", count: preventiveActions.filter((item) => item.status === "cancelada").length },
+                      ].map((item) => (
+                        <div key={item.label} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                          <div className="text-xl font-black text-[#DDECE1]">{item.count}</div>
+                          <div className="text-[9px] font-bold uppercase text-[#A9C5B5]">{item.label}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <section className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Alertas disponíveis</div>
+                          <p className="mt-1 text-[10px] text-[#A9C5B5]">Escolha somente os alertas que realmente exigem acompanhamento.</p>
+                        </div>
+                        <span className="rounded-full bg-[#204B37] px-2 py-1 text-[9px] font-bold text-[#BDEAD0]">{alerts.length} alertas</span>
+                      </div>
+                      {alerts.length ? alerts.map((alert) => (
+                        <article key={alert.id} className="flex flex-col gap-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-3 sm:flex-row sm:items-center">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full bg-[#204B37] px-2 py-1 text-[9px] font-bold text-[#BDEAD0]">{levelLabel(alert.level)}</span>
+                              <span className="text-[9px] text-[#91AD9C]">{alert.confidence === "high" ? "Fonte identificada" : "Evidência parcial"}</span>
+                            </div>
+                            <div className="mt-1 text-xs font-bold text-[#F0F7F2]">{alert.title}</div>
+                            <p className="mt-1 text-[10px] leading-relaxed text-[#BBD2C4]">{alert.action || alert.message}</p>
+                          </div>
+                          <button type="button" onClick={() => startPreventiveAction(alert)} className="shrink-0 rounded-lg bg-[#DFF3E5] px-3 py-2 text-[10px] font-black text-[#17613A]">Organizar ação →</button>
+                        </article>
+                      )) : (
+                        <EmptyTopic text="Nenhum alerta foi retornado nesta análise. Atualize a análise antes de criar ações." />
+                      )}
+                    </section>
+
+                    {creatingActionAlert && (
+                      <form onSubmit={handleCreatePreventiveAction} className="space-y-3 rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Nova ação preventiva</div>
+                            <p className="mt-1 text-xs font-bold text-[#F0F7F2]">{creatingActionAlert.title}</p>
+                          </div>
+                          <button type="button" onClick={() => setCreatingActionAlert(null)} className="text-[10px] font-bold text-[#BBD2C4] underline">Fechar</button>
+                        </div>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">O que precisa ser feito?</span>
+                          <input required maxLength={180} value={preventiveActionForm.titulo} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, titulo: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Detalhes da ação</span>
+                          <textarea maxLength={2000} rows={2} value={preventiveActionForm.descricao} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, descricao: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                        </label>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block">
+                            <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Animal relacionado (opcional)</span>
+                            <select value={preventiveActionForm.animal_id} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, animal_id: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                              <option value="">Sem vínculo individual</option>
+                              {(records?.animals ?? []).map((animal) => (
+                                <option key={animal.animal_id} value={animal.animal_id}>
+                                  {(animal.brinco || animal.animal_id.slice(0, 8)) + (animal.lote ? " · Lote " + animal.lote : "")}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="block">
+                            <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Responsável</span>
+                            <input required maxLength={180} value={preventiveActionForm.responsavel} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, responsavel: event.target.value }))} placeholder="Nome de quem acompanhará" className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                          </label>
+                          <label className="block">
+                            <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Prazo</span>
+                            <input required type="date" value={preventiveActionForm.prazo} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, prazo: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                          </label>
+                          <label className="block">
+                            <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Prioridade</span>
+                            <select value={preventiveActionForm.prioridade} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, prioridade: event.target.value as PreventiveActionPriority }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                              <option value="baixa">Baixa</option>
+                              <option value="normal">Normal</option>
+                              <option value="alta">Alta</option>
+                              <option value="critica">Crítica</option>
+                            </select>
+                          </label>
+                        </div>
+                        {preventiveActionFeedback && <p role="status" className={preventiveActionFeedback.type === "success" ? "text-[11px] text-[#8DE0BF]" : "text-[11px] text-[#F2B9A9]"}>{preventiveActionFeedback.message}</p>}
+                        <button type="submit" disabled={preventiveActionSubmitting} className="rounded-lg bg-[#DFF3E5] px-4 py-2 text-xs font-black text-[#17613A] disabled:opacity-60">
+                          {preventiveActionSubmitting ? "Salvando..." : "Criar ação preventiva"}
+                        </button>
+                      </form>
+                    )}
+
+                    <section className="space-y-2">
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Plano de acompanhamento</div>
+                      {preventiveActions.length ? preventiveActions.map((action) => (
+                        <article key={action.id} className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-extrabold text-[#F0F7F2]">{action.titulo}</div>
+                              <p className="mt-1 text-[10px] text-[#A9C5B5]">Origem: {action.alert_title}</p>
+                              {action.animal && <p className="mt-1 text-[10px] text-[#A9C5B5]">Animal: {action.animal.brinco || "Brinco não informado"}{action.animal.lote ? " · Lote " + action.animal.lote : ""}</p>}
+                              <p className="mt-2 text-xs leading-relaxed text-[#C4D8CB]">{action.descricao}</p>
+                            </div>
+                            <span className={action.status === "concluida" ? "rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]" : action.status === "cancelada" ? "rounded-full bg-[#3C3520] px-2 py-1 text-[9px] font-black text-[#F0C978]" : action.status === "em_andamento" ? "rounded-full bg-[#DCEBFA] px-2 py-1 text-[9px] font-black text-[#315D83]" : "rounded-full bg-[#FFF0D5] px-2 py-1 text-[9px] font-black text-[#80520F]"}>
+                              {action.status === "em_andamento" ? "Em andamento" : action.status === "concluida" ? "Concluída" : action.status === "cancelada" ? "Cancelada" : "Pendente"}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-[#A9C5B5]">
+                            <span>Responsável: {action.responsavel}</span>
+                            <span>Prazo: {civilDate(action.prazo) || "Sem prazo"}</span>
+                            <span>Prioridade: {action.prioridade}</span>
+                          </div>
+                          {(action.status === "pendente" || action.status === "em_andamento") && (
+                            <div className="space-y-2 border-t border-[#31523F] pt-3">
+                              <label className="block">
+                                <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Evidência da conclusão ou justificativa do cancelamento</span>
+                                <textarea rows={2} maxLength={2000} value={actionEvidenceDrafts[action.id] ?? ""} onChange={(event) => setActionEvidenceDrafts((current) => ({ ...current, [action.id]: event.target.value }))} placeholder="Registre o que foi realizado ou o motivo do cancelamento" className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                              </label>
+                              <div className="flex flex-wrap gap-2">
+                                {action.status === "pendente" && (
+                                  <button type="button" disabled={preventiveActionSubmitting} onClick={() => void handleUpdatePreventiveAction(action.id, "em_andamento")} className="rounded-lg border border-[#47765B] px-3 py-2 text-[10px] font-bold text-[#BDEAD0] disabled:opacity-50">Iniciar acompanhamento</button>
+                                )}
+                                <button type="button" disabled={preventiveActionSubmitting || !(actionEvidenceDrafts[action.id] ?? "").trim()} onClick={() => void handleUpdatePreventiveAction(action.id, "concluida")} className="rounded-lg bg-[#DFF3E5] px-3 py-2 text-[10px] font-black text-[#17613A] disabled:opacity-50">Concluir com evidência</button>
+                                <button type="button" disabled={preventiveActionSubmitting || !(actionEvidenceDrafts[action.id] ?? "").trim()} onClick={() => void handleUpdatePreventiveAction(action.id, "cancelada")} className="rounded-lg border border-[#806B39] px-3 py-2 text-[10px] font-bold text-[#F0C978] disabled:opacity-50">Cancelar com justificativa</button>
+                              </div>
+                            </div>
+                          )}
+                          {action.conclusao_observacao && <p className="rounded-lg bg-[#153A2A] p-3 text-[10px] leading-relaxed text-[#BBD2C4]">Registro final: {action.conclusao_observacao}</p>}
+                        </article>
+                      )) : (
+                        <EmptyTopic text="Ainda não há ações organizadas. Escolha um alerta acima para criar a primeira." />
+                      )}
+                    </section>
+                  </>
+                )}
+                {preventiveActionFeedback && !creatingActionAlert && <p role="status" className={preventiveActionFeedback.type === "success" ? "text-[11px] text-[#8DE0BF]" : "text-[11px] text-[#F2B9A9]"}>{preventiveActionFeedback.message}</p>}
               </div>
             ) : activeTopic === "data" ? (
               <div className="p-4 md:p-5">
