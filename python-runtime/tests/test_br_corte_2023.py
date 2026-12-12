@@ -84,6 +84,18 @@ class BrCorte2023EngineTests(unittest.TestCase):
                 with self.assertRaises(BrCorteInputError):
                     calcular_brcorte_2023(payload)
 
+    def test_rejects_values_outside_observed_confinement_envelope(self):
+        out_of_range = [
+            {**self.reference_input, "peso_corporal_kg": 250},
+            {**self.reference_input, "peso_corporal_kg": 594},
+            {**self.reference_input, "gmd_kg_dia": 0.62},
+            {**self.reference_input, "gmd_kg_dia": 2.33},
+        ]
+        for payload in out_of_range:
+            with self.subTest(payload=payload):
+                with self.assertRaises(BrCorteInputError):
+                    calcular_brcorte_2023(payload)
+
     def test_result_contains_provenance_and_no_recommendation(self):
         result = calcular_brcorte_2023(self.reference_input)
         self.assertEqual(result["fontes"]["ano"], 2023)
