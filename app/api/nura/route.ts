@@ -55,6 +55,17 @@ export async function POST(req: NextRequest) {
     }
 
     const pergunta = body.pergunta.trim();
+    const calculoBrCorte = body.calculo_brcorte;
+
+    if (
+      calculoBrCorte !== undefined &&
+      (!calculoBrCorte || typeof calculoBrCorte !== "object" || Array.isArray(calculoBrCorte))
+    ) {
+      return NextResponse.json(
+        { error: "Parâmetros do cálculo BR-CORTE inválidos." },
+        { status: 400 }
+      );
+    }
 
     if (!pergunta) {
       return NextResponse.json(
@@ -124,6 +135,7 @@ export async function POST(req: NextRequest) {
           texto: pergunta,
           fazenda_id: user.id,
           user_id: user.id,
+          ...(calculoBrCorte !== undefined ? { calculo_brcorte: calculoBrCorte } : {}),
         }),
         signal: controller.signal,
         cache: "no-store",
@@ -156,6 +168,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       resposta: data.resposta,
       metadata: data.metadata ?? null,
+      ...(data.calculo_brcorte ? { calculo_brcorte: data.calculo_brcorte } : {}),
     });
   } catch (error) {
     const aborted =
