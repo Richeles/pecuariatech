@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import * as Sentry from "@sentry/nextjs";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createSSRClient } from "@/app/lib/supabase/server";
@@ -8,6 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const RUNTIME_TIMEOUT_MS = 8_000;
+const REGIONAL_RADAR_TIMEOUT_MS = 5_000;
 const ANIMAL_QUERY_LIMIT = 5_000;
 const RELATED_RECORD_LIMIT = 1_000;
 
@@ -95,6 +97,32 @@ type WeatherDay = {
   precipitation_mm: number | null;
 };
 
+type RegionalHealthRadarItem = {
+  title: string;
+  summary: string;
+  url: string;
+  domain: string;
+  published_at: string | null;
+};
+
+type RegionalHealthRadar = {
+  status: "available" | "partial" | "unavailable";
+  data_status:
+    | "official_publications_found"
+    | "no_publications_found_in_search"
+    | "unavailable";
+  source_name: string;
+  source_url: string;
+  information_system_url: string;
+  retrieved_at: string;
+  property_ufs: string[];
+  property_municipalities: string[];
+  items: RegionalHealthRadarItem[];
+  reason: string | null;
+  methodology: string;
+  confirmation_note: string;
+};
+
 function finiteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
@@ -134,6 +162,185 @@ async function fetchWithTimeout(url: URL, init: RequestInit): Promise<Response> 
   }
 }
 
+
+
+const MAPA_HEALTH_DASHBOARD_URL =
+  "https://mapa-indicadores.agricultura.gov.br/publico/extensions/Saude_animal/Saude_animal.html";
+const MAPA_ANIMAL_HEALTH_SYSTEM_URL =
+  "https://www.gov.br/agricultura/pt-br/assuntos/defesa-agropecuaria/animal/planejamento-saude-animal/sistema-de-informacao-em-saude-animal/sistema-informacao-saude-animal";
+
+async function fetchRegionalHealthRadar(
+  propertyUfs: string[],
+  municipalities: string[]
+): Promise<RegionalHealthRadar> {
+  const retrievedAt = new Date().toISOString();
+  const sourceName = "MAPA — Saúde Animal; busca de publicações em domínios oficiais";
+  const base = {
+    source_name: sourceName,
+    source_url: MAPA_HEALTH_DASHBOARD_URL,
+    information_system_url: MAPA_ANIMAL_HEALTH_SYSTEM_URL,
+    retrieved_at: retrievedAt,
+    property_ufs: propertyUfs,
+    property_municipalities: municipalities,
+    items: [] as RegionalHealthRadarItem[],
+    methodology:
+      "Pesquisa de publicações oficiais em domínios .gov.br, limitada às UFs e municípios cadastrados na Pastagem. O painel histórico do MAPA permanece como fonte para consulta de focos e casos.",
+    confirmation_note:
+      "Publicação oficial não equivale a foco confirmado na região ou na propriedade. A confirmação epidemiológica depende do Serviço Veterinário Oficial; ausência de resultados nesta busca não comprova ausência de doença.",
+  };
+
+  const apiKey = process.env.SERPER_API_KEY?.trim();
+  if (!apiKey) {
+    return {
+      ...base,
+      status: "unavailable",
+      data_status: "unavailable",
+      reason: "serper_api_key_missing",
+    };
+  }
+
+  const ufs = Array.from(new Set(propertyUfs
+    .map((uf) => uf.trim().toUpperCase())
+    .filter((uf) => /^[A-Z]{2}$/.test(uf)))).sort();
+
+  if (ufs.length === 0) {
+    return {
+      ...base,
+      status: "unavailable",
+      data_status: "unavailable",
+      reason: "property_uf_missing",
+    };
+  }
+
+  const selectedUfs = ufs.slice(0, 3);
+  const localities = municipalities.slice(0, 2).filter(Boolean);
+  const searches = await Promise.all(selectedUfs.map(async (uf) => {
+    const locality = localities.length ? localities.join(" ") : "";
+    const query = [
+      "site:gov.br",
+      '("saúde animal" OR "sanidade animal" OR "defesa agropecuária")',
+      '(foco OR ocorrência OR vigilância OR notificação OR investigação)',
+      uf,
+      locality,
+      "bovinos OR rebanho",
+    ].filter(Boolean).join(" ");
+
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      REGIONAL_RADAR_TIMEOUT_MS
+    );
+
+    try {
+      const response = await fetch("https://google.serper.dev/search", {
+        method: "POST",
+        headers: {
+          "X-API-KEY": apiKey,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          q: query,
+          num: 8,
+          gl: "br",
+          hl: "pt-br",
+          tbs: "qdr:y",
+        }),
+        cache: "no-store",
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        return { uf, ok: false, items: [] as RegionalHealthRadarItem[] };
+      }
+
+      const payload = await response.json().catch(() => null);
+      const organic = Array.isArray(payload?.organic) ? payload.organic : [];
+      const items: RegionalHealthRadarItem[] = [];
+
+      for (const result of organic) {
+        if (typeof result?.link !== "string" || typeof result?.title !== "string") {
+          continue;
+        }
+
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(result.link);
+        } catch {
+          continue;
+        }
+
+        const hostname = parsedUrl.hostname.toLowerCase();
+        if (
+          parsedUrl.protocol !== "https:" ||
+          !(hostname === "gov.br" || hostname.endsWith(".gov.br"))
+        ) {
+          continue;
+        }
+
+        items.push({
+          title: result.title.trim().slice(0, 240),
+          summary: typeof result.snippet === "string"
+            ? result.snippet.trim().slice(0, 520)
+            : "",
+          url: parsedUrl.toString(),
+          domain: hostname,
+          published_at: typeof result.date === "string"
+            ? result.date.slice(0, 80)
+            : null,
+        });
+      }
+
+      return { uf, ok: true, items };
+    } catch {
+      return { uf, ok: false, items: [] as RegionalHealthRadarItem[] };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }));
+
+  const successfulSearches = searches.filter((search) => search.ok);
+  const seen = new Set<string>();
+  const items = searches
+    .flatMap((search) => search.items)
+    .filter((item) => {
+      if (seen.has(item.url)) return false;
+      seen.add(item.url);
+      return true;
+    })
+    .slice(0, 20);
+
+  if (successfulSearches.length === 0) {
+    Sentry.captureMessage(
+      "NURA regional health radar could not query the official-publication search provider",
+      {
+        level: "warning",
+        tags: { area: "nura_regional_health_radar", integration: "serper" },
+        extra: { property_ufs: selectedUfs, reason: "search_provider_unavailable" },
+      }
+    );
+
+    return {
+      ...base,
+      status: "unavailable",
+      data_status: "unavailable",
+      reason: "search_provider_unavailable",
+    };
+  }
+
+  const partial =
+    successfulSearches.length !== searches.length || ufs.length > selectedUfs.length;
+
+  return {
+    ...base,
+    status: partial ? "partial" : "available",
+    data_status: items.length
+      ? "official_publications_found"
+      : "no_publications_found_in_search",
+    items,
+    reason: partial ? "some_property_ufs_not_queried_or_unavailable" : null,
+  };
+}
 
 async function fetchMetNorwayWeather(url: URL, userAgent: string): Promise<Response> {
   const controller = new AbortController();
@@ -555,8 +762,14 @@ export async function GET(request: NextRequest) {
     const pastureSourceAvailable = !pasturesResult.error;
     const paddockSourceAvailable = !paddocksResult.error;
 
+    const regionalHealthRadarPromise = fetchRegionalHealthRadar(
+      propertyUfs,
+      propertyMunicipalities
+    );
+
     const preventiveContext = {
       generated_at: new Date().toISOString(),
+      regional_health_radar: null as RegionalHealthRadar | null,
       property_location: {
         source_available: !pasturesResult.error,
         source_table: "public.pastagem",
@@ -876,6 +1089,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    preventiveContext.regional_health_radar = await regionalHealthRadarPromise;
+
     // Peso usa somente medições atuais positivas. As outras métricas permanecem
     // ausentes quando não há fonte e unidade válidas.
     const payload = {
@@ -1015,6 +1230,7 @@ export async function GET(request: NextRequest) {
                   })),
                   relationship_note: "A correspondência por nome é apenas uma conferência textual; não substitui vínculo relacional animal-piquete validado.",
                 },
+                regional_health_radar: preventiveContext.regional_health_radar,
                 climate: {
                   provider_configured: preventiveContext.climate.provider_configured,
                   data_available: preventiveContext.climate.data_available,
