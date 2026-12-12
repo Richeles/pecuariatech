@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from groq import Groq
+from core.nutricao.br_corte_2023 import BrCorteInputError, calcular_brcorte_2023
 
 # Carrega variáveis de ambiente
 load_dotenv()
@@ -168,6 +169,7 @@ class Pergunta(BaseModel):
     texto: str
     fazenda_id: str = "demo_fazenda"
     plano: str = "basico"
+    calculo_brcorte: Optional[dict[str, Any]] = None
 
 def validar_acesso_interno(token_recebido: Optional[str]) -> None:
     """Permite chamadas ao motor somente pelo gateway autenticado."""
@@ -191,6 +193,27 @@ async def nura(
     x_nura_internal_token: Optional[str] = Header(default=None, alias="X-Nura-Internal-Token")
 ):
     validar_acesso_interno(x_nura_internal_token)
+
+    # Cálculo determinístico na rota existente; esta operação não chama o LLM.
+    if pergunta.calculo_brcorte is not None:
+        try:
+            calculo = calcular_brcorte_2023(pergunta.calculo_brcorte)
+        except BrCorteInputError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        return {
+            "resposta": "Cálculo BR-CORTE 2023 concluído para o escopo homologado. "
+                        "O resultado estima exigências e não prescreve uma dieta.",
+            "metadata": {
+                "fonte": "motor_deterministico",
+                "modelo": calculo["modelo"],
+                "edicao": calculo["edicao"],
+                "llm_utilizado": False,
+                "pronto_para_recomendacao": False,
+            },
+            "calculo_brcorte": calculo,
+        }
+
     texto_limpo = pergunta.texto.strip().lower()
     if re.match(r"^(bom dia|boa tarde|boa noite|oi|olá|ola)$", texto_limpo):
         return {"resposta": "Olá! Sou a NURA. Como posso ajudar?"}
