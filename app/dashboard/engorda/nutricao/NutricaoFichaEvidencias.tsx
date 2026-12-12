@@ -245,6 +245,8 @@ export default function NutricaoFichaEvidencias() {
   }, [loteId, fichas]);
 
   function updateFicha(field: keyof typeof initialFicha, value: string) {
+    setBrCorteResult(null);
+    setBrCorteError(null);
     setFicha((current) => ({ ...current, [field]: value }));
   }
 
@@ -402,7 +404,7 @@ export default function NutricaoFichaEvidencias() {
         </div>
         <div className="min-w-0 sm:w-72">
           <label className="mb-1.5 block text-sm font-semibold text-slate-700">Lote de Engorda</label>
-          <select className={selectClass} value={loteId} onChange={(event) => setLoteId(event.target.value)} disabled={loading || lotes.length === 0}>
+          <select className={selectClass} value={loteId} onChange={(event) => { setBrCorteResult(null); setBrCorteError(null); setLoteId(event.target.value); }} disabled={loading || lotes.length === 0}>
             <option value="">Selecione um lote</option>
             {lotes.map((lot) => <option key={lot.id} value={lot.id}>{lot.lote || lot.id.slice(0, 8)}</option>)}
           </select>
