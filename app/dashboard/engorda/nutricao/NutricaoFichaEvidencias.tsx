@@ -451,8 +451,9 @@ export default function NutricaoFichaEvidencias() {
               <p className="text-xs font-black uppercase tracking-[0.16em] text-indigo-800">Motor determinístico</p>
               <h3 className="mt-1 text-lg font-bold text-slate-900">BR-CORTE 2023 — exigências nutricionais</h3>
               <p className="mt-1 text-sm text-slate-600">
-                Escopo homologado nesta versão: zebuíno puro, macho não castrado, em confinamento.
-                O motor não presume raça, categoria ou sistema produtivo.
+                Escopo homologado nesta versão: zebuíno puro, macho não castrado, em confinamento,
+                com PC de 251 a 593 kg e GMD de 0,63 a 2,32 kg/dia. O motor não presume raça,
+                categoria ou sistema produtivo e bloqueia entradas fora dessa faixa.
               </p>
             </div>
             <p className="text-xs leading-relaxed text-slate-600">
