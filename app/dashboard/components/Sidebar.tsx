@@ -37,8 +37,10 @@ export default function Sidebar({
 }) {
   const pathname = usePathname();
   const [plano, setPlano] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(initialIsAdmin);
-  const [isRtv, setIsRtv] = useState(initialIsRtv);
+  // Os papéis já foram validados no layout servidor.
+  // Não repetir /api/admin/me e /api/rtv/me no navegador.
+  const isAdmin = initialIsAdmin;
+  const isRtv = initialIsRtv;
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -58,62 +60,6 @@ export default function Sidebar({
     fetchPlano();
   }, []);
 
-  useEffect(() => {
-    let mounted = true;
-
-    async function verificarAdminMaster() {
-      try {
-        const response = await fetch("/api/admin/me", {
-          method: "GET",
-          cache: "no-store",
-          credentials: "same-origin",
-          headers: { Accept: "application/json" },
-        });
-
-        const data = await response.json();
-
-        if (mounted) {
-          setIsAdmin(
-            response.ok &&
-            data.is_admin === true &&
-            data.role === "master"
-          );
-        }
-      } catch (error) {
-        if (mounted) {
-          setIsAdmin(false);
-          console.error("[SIDEBAR][ADMIN_MASTER]", error);
-        }
-      }
-    }
-
-    void verificarAdminMaster();
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
-  useEffect(() => {
-    let mounted = true;
-
-    async function verificarRTV() {
-      try {
-        const response = await fetch("/api/rtv/me", {
-          method: "GET",
-          cache: "no-store",
-          credentials: "same-origin",
-          headers: { Accept: "application/json" },
-        });
-        const data = await response.json();
-        if (mounted) setIsRtv(response.ok && data.is_rtv === true);
-      } catch {
-        if (mounted) setIsRtv(false);
-      }
-    }
-
-    void verificarRTV();
-    return () => { mounted = false; };
-  }, []);
 
   useEffect(() => {
     setMobileOpen(false);

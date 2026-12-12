@@ -13,6 +13,7 @@
 import math
 import re
 from datetime import date
+from urllib.parse import urlparse
 
 
 SOURCES = {
@@ -40,6 +41,16 @@ SOURCES = {
         "name": "Embrapa Agricultura Digital — Documentos 187 (2022)",
         "url": "https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/1149714/1/Doc187-2022.pdf",
         "date": "2022-12-01",
+    },
+    "animal_health_dashboard": {
+        "name": "MAPA — Painel Saúde Animal (dados do e-SISBRAVET)",
+        "url": "https://mapa-indicadores.agricultura.gov.br/publico/extensions/Saude_animal/Saude_animal.html",
+        "date": None,
+    },
+    "animal_health_information_system": {
+        "name": "MAPA — Sistema de Informação em Saúde Animal",
+        "url": "https://www.gov.br/agricultura/pt-br/assuntos/defesa-agropecuaria/animal/planejamento-saude-animal/sistema-de-informacao-em-saude-animal/sistema-informacao-saude-animal",
+        "date": "2026-05-04",
     },
 }
 
@@ -143,6 +154,93 @@ def _alerta(
             if key in rule_metadata:
                 alert[key] = rule_metadata[key]
     return alert
+
+
+
+def _regional_health_radar(value):
+    """Normalize public official publications without treating them as confirmed outbreaks."""
+    source = value if isinstance(value, dict) else {}
+    raw_items = source.get("items")
+    items = []
+
+    for item in (raw_items if isinstance(raw_items, list) else []):
+        if not isinstance(item, dict):
+            continue
+
+        url = str(item.get("url") or "").strip()
+        parsed = urlparse(url)
+        hostname = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not (
+            hostname == "gov.br" or hostname.endswith(".gov.br")
+        ):
+            continue
+
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+
+        items.append({
+            "title": title[:240],
+            "summary": str(item.get("summary") or "").strip()[:520],
+            "url": url[:1000],
+            "domain": hostname,
+            "published_at": (
+                str(item.get("published_at"))[:80]
+                if item.get("published_at") is not None
+                else None
+            ),
+            "evidence_status": "official_publication_not_confirmed_outbreak",
+            "review_required": True,
+        })
+
+    raw_status = str(source.get("status") or "unavailable").lower()
+    status = raw_status if raw_status in {"available", "partial", "unavailable"} else "unavailable"
+    data_status = (
+        "official_publications_found"
+        if items
+        else (
+            "no_publications_found_in_search"
+            if status in {"available", "partial"}
+            else "unavailable"
+        )
+    )
+
+    return {
+        "status": status,
+        "data_status": data_status,
+        "source_name": (
+            str(source.get("source_name") or SOURCES["animal_health_dashboard"]["name"])[:180]
+        ),
+        "source_url": SOURCES["animal_health_dashboard"]["url"],
+        "information_system_url": SOURCES["animal_health_information_system"]["url"],
+        "dashboard_data_type": "confirmed_foci_and_cases",
+        "dashboard_update_cadence": "semestral",
+        "dashboard_direct_api_available": False,
+        "retrieved_at": source.get("retrieved_at"),
+        "property_ufs": sorted({
+            str(uf).strip().upper()
+            for uf in (source.get("property_ufs") if isinstance(source.get("property_ufs"), list) else [])
+            if re.fullmatch(r"[A-Z]{2}", str(uf).strip().upper())
+        }),
+        "property_municipalities": sorted({
+            str(city).strip()[:100]
+            for city in (
+                source.get("property_municipalities")
+                if isinstance(source.get("property_municipalities"), list)
+                else []
+            )
+            if str(city).strip()
+        }),
+        "items": items[:20],
+        "reason": str(source.get("reason"))[:120] if source.get("reason") else None,
+        "methodology": str(source.get("methodology") or (
+            "Pesquisa de publicações oficiais em domínios .gov.br; resultados não substituem a consulta do painel do MAPA."
+        ))[:700],
+        "confirmation_note": str(source.get("confirmation_note") or (
+            "Publicação oficial não equivale a foco confirmado na região ou na propriedade. "
+            "Ausência de resultados nesta busca não comprova ausência de doença."
+        ))[:700],
+    }
 
 
 def _data_contexto(contexto):
@@ -417,6 +515,7 @@ def gerar_nura_preventiva(contexto):
 
     hoje = _data_contexto(contexto)
     sanitary_calendar = _brucellosis_calendar(hoje, property_location)
+    regional_health_radar = _regional_health_radar(contexto.get("regional_health_radar"))
     alertas = []
     pendencias = []
     if sanitary_calendar["applicability_status"] == "uf_risk_classification_pending":
@@ -965,6 +1064,7 @@ def gerar_nura_preventiva(contexto):
             "brucellosis_candidates": candidatos_brucelose,
             "brucellosis_regularization_review": revisoes_regularizacao_brucelose,
             "sanitary_calendar": sanitary_calendar,
+            "regional_health_radar": regional_health_radar,
         },
         "evidence": {
             "animals": total_animais,
@@ -981,6 +1081,8 @@ def gerar_nura_preventiva(contexto):
             "temperature_sensor_records": sensor_count if telemetry.get("source_available") else None,
             "pastures": pasture_count,
             "paddocks": paddock_count,
+            "regional_health_radar_status": regional_health_radar["status"],
+            "regional_health_official_publications": len(regional_health_radar["items"]),
         },
         "disclaimer": (
             "A NURA organiza evidências e alertas preventivos. Não substitui "

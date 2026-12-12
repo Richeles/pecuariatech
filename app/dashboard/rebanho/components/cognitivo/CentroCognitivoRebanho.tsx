@@ -88,6 +88,31 @@ type NuraPreventiva = {
       paddocks?: Array<{ id: string; nome: string; area_ha: number | string | null; capacidade_ua: number | string | null; status: string | null }>;
       relationship_note?: string;
     };
+    regional_health_radar?: {
+      status: "available" | "partial" | "unavailable";
+      data_status: "official_publications_found" | "no_publications_found_in_search" | "unavailable";
+      source_name: string;
+      source_url: string;
+      information_system_url: string;
+      dashboard_data_type: "confirmed_foci_and_cases";
+      dashboard_update_cadence: "semestral";
+      dashboard_direct_api_available: boolean;
+      retrieved_at: string | null;
+      property_ufs: string[];
+      property_municipalities: string[];
+      items: Array<{
+        title: string;
+        summary: string;
+        url: string;
+        domain: string;
+        published_at: string | null;
+        evidence_status: "official_publication_not_confirmed_outbreak";
+        review_required: boolean;
+      }>;
+      reason: string | null;
+      methodology: string;
+      confirmation_note: string;
+    };
     climate?: {
       provider_configured?: boolean;
       data_available?: boolean;
@@ -118,6 +143,8 @@ type NuraPreventiva = {
     treatment_records?: number | null;
     sanitary_event_records?: number | null;
     temperature_sensor_records?: number | null;
+    regional_health_radar_status?: "available" | "partial" | "unavailable";
+    regional_health_official_publications?: number;
     pastures?: number | null;
     paddocks?: number | null;
   };
@@ -154,7 +181,7 @@ type Props = {
   onRefresh?: () => void;
 };
 
-type TopicId = "vaccination" | "health" | "climate" | "management" | "gmd" | "data";
+type TopicId = "vaccination" | "health" | "radar" | "climate" | "management" | "gmd" | "data";
 
 type Topic = {
   id: TopicId;
@@ -181,6 +208,14 @@ const TOPICS: Topic[] = [
     emoji: "🩺",
     counterLabel: "alertas",
     accent: "green",
+  },
+  {
+    id: "radar",
+    label: "Radar regional",
+    subtitle: "Publicações oficiais de sanidade",
+    emoji: "📡",
+    counterLabel: "publicações",
+    accent: "blue",
   },
   {
     id: "climate",
@@ -216,7 +251,7 @@ const TOPICS: Topic[] = [
   },
 ];
 
-function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data"> {
+function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data" | "radar"> {
   const text = `${alert.id} ${alert.title} ${alert.message}`
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -227,6 +262,24 @@ function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data"> {
   if (/sanidade|sanitario|tratamento|historico sanit|evento sanit|imun/.test(text)) return "health";
   if (/clima|temperatura|telemetria|termic|thi/.test(text)) return "climate";
   return "management";
+}
+
+function radarPublicationCategory(item: { title: string; summary: string }) {
+  const content = `${item.title} ${item.summary}`
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  if (/diario oficial|portaria|instrucao normativa|resolucao|decreto|ato normativo/.test(content)) {
+    return "Ato oficial";
+  }
+  if (/foco|surto|ocorrencia|notificacao|investigacao|suspeita|alerta|vigilancia|febre aftosa|brucelose|tuberculose|raiva|influenza/.test(content)) {
+    return "Alerta ou vigilância";
+  }
+  if (/programa|manual|guia|campanha|orientacao|orientacoes/.test(content)) {
+    return "Programa ou referência técnica";
+  }
+  return "Informação institucional";
 }
 
 function civilDate(value?: string | null) {
@@ -415,9 +468,13 @@ export default function CentroCognitivoRebanho({
             ? dataGaps.length
             : topic.id === "gmd"
               ? engordaStatus === "available" ? validatedEngordaCount : gmdRecordsWithoutValidatedUnit ?? "—"
-              : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
+              : topic.id === "radar"
+                ? records?.regional_health_radar?.status === "unavailable"
+                  ? "—"
+                  : records?.regional_health_radar?.items?.length ?? "—"
+                : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
       })),
-    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit, engordaStatus, validatedEngordaCount]
+    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit, engordaStatus, validatedEngordaCount, records?.regional_health_radar]
   );
 
   const selectedTopic = TOPICS.find((topic) => topic.id === activeTopic) ?? null;
@@ -994,6 +1051,112 @@ export default function CentroCognitivoRebanho({
                 <Link href="/pt/dashboard/pastagem" className="inline-flex rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF] hover:bg-[#24563D]">
                   Configurar localização em Pastagem →
                 </Link>
+              </div>
+            )}
+
+
+            {activeTopic === "radar" && (
+              <div className="space-y-3 p-4 md:p-5">
+                <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Vigilância zoossanitária regional</div>
+                    <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${
+                      records?.regional_health_radar?.status === "available"
+                        ? "bg-[#DFF3E5] text-[#17613A]"
+                        : records?.regional_health_radar?.status === "partial"
+                          ? "bg-[#3C3520] text-[#F0C978]"
+                          : "bg-[#3B3030] text-[#F2B9A9]"
+                    }`}>
+                      {records?.regional_health_radar?.status === "available"
+                        ? "Consulta concluída"
+                        : records?.regional_health_radar?.status === "partial"
+                          ? "Consulta parcial"
+                          : "Fonte indisponível"}
+                    </span>
+                  </div>
+                  <div className="mt-2 text-sm font-bold text-[#F0F7F2]">
+                    {records?.regional_health_radar?.source_name || "MAPA — Painel Saúde Animal"}
+                  </div>
+                  <p className="mt-1 text-xs leading-relaxed text-[#C4D8CB]">
+                    Localidades usadas na consulta: {records?.regional_health_radar?.property_municipalities?.length
+                      ? records.regional_health_radar.property_municipalities.join(", ")
+                      : "município não cadastrado"} · UFs: {records?.regional_health_radar?.property_ufs?.length
+                        ? records.regional_health_radar.property_ufs.join(", ")
+                        : "não informadas"}.
+                  </p>
+                  {records?.regional_health_radar?.retrieved_at && (
+                    <p className="mt-2 text-[10px] text-[#A9C5B5]">
+                      Consulta realizada em {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Campo_Grande" }).format(new Date(records.regional_health_radar.retrieved_at))}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Indicador epidemiológico oficial</div>
+                  <p className="mt-2 text-xs leading-relaxed text-[#C4D8CB]">
+                    O painel do MAPA publica quantitativos de focos e casos confirmados, com atualização semestral. A interface consultada não documenta uma API pública direta; por isso os quantitativos oficiais são consultados no próprio painel, sem extrair endpoints internos.
+                  </p>
+                  <p className="mt-2 text-[10px] text-[#A9C5B5]">
+                    API direta documentada: {records?.regional_health_radar?.dashboard_direct_api_available ? "disponível" : "não identificada"} · Atualização do painel: {records?.regional_health_radar?.dashboard_update_cadence || "semestral"}.
+                  </p>
+                </div>
+
+                {records?.regional_health_radar?.items?.length ? (
+                  <div className="space-y-2">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">
+                        Publicações oficiais localizadas ({records.regional_health_radar.items.length})
+                      </div>
+                      <p className="mt-1 text-[9px] leading-relaxed text-[#789F8A]">
+                        Classificação editorial automática pelo título e resumo; não representa confirmação epidemiológica.
+                      </p>
+                    </div>
+                    {records.regional_health_radar.items.map((item) => (
+                      <article key={item.url} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[9px] font-bold text-[#8DE0BF]">{item.domain}</span>
+                            <span className="rounded-full border border-[#3D7557] px-2 py-0.5 text-[8px] font-semibold text-[#C4D8CB]">
+                              {radarPublicationCategory(item)}
+                            </span>
+                          </div>
+                          <span className="text-[9px] text-[#A9C5B5]">{item.published_at || "Data não informada pela busca"}</span>
+                        </div>
+                        <a href={item.url} target="_blank" rel="noopener noreferrer" className="mt-1 block text-xs font-bold leading-relaxed text-[#F0F7F2] underline decoration-[#5BD7B2] underline-offset-2">
+                          {item.title}
+                        </a>
+                        {item.summary && <p className="mt-2 text-[11px] leading-relaxed text-[#C4D8CB]">{item.summary}</p>}
+                        <p className="mt-2 text-[9px] font-semibold text-[#F0C978]">Publicação oficial para conferência — não representa confirmação de foco.</p>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyTopic text={
+                    records?.regional_health_radar?.data_status === "no_publications_found_in_search"
+                      ? "A consulta foi concluída, mas não localizou publicações oficiais correspondentes aos termos e localidades pesquisados. Isso não comprova ausência de doença ou de focos."
+                      : records?.regional_health_radar?.reason === "property_uf_missing"
+                        ? "Cadastre a UF e o município na Pastagem para regionalizar a busca zoossanitária."
+                        : "A busca de publicações oficiais não está disponível neste retorno. O restante da análise NURA continua independente deste radar."
+                  } />
+                )}
+
+                <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-3">
+                  <p className="text-[10px] leading-relaxed text-[#F0DDAE]">
+                    {records?.regional_health_radar?.confirmation_note || "Publicação oficial não equivale a foco confirmado. A ausência de resultado de busca não comprova ausência de ocorrência."}
+                  </p>
+                  <p className="mt-2 text-[9px] leading-relaxed text-[#D7CBA7]">
+                    {records?.regional_health_radar?.methodology || "Consulta de publicações em domínios oficiais. Dados epidemiológicos devem ser confirmados junto ao Serviço Veterinário Oficial."}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <a href={records?.regional_health_radar?.source_url || "https://mapa-indicadores.agricultura.gov.br/publico/extensions/Saude_animal/Saude_animal.html"} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF] hover:bg-[#24563D]">
+                    Abrir painel de focos e casos do MAPA →
+                  </a>
+                  <a href={records?.regional_health_radar?.information_system_url || "https://www.gov.br/agricultura/pt-br/assuntos/defesa-agropecuaria/animal/planejamento-saude-animal/sistema-de-informacao-em-saude-animal/sistema-informacao-saude-animal"} target="_blank" rel="noopener noreferrer" className="inline-flex rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF] hover:bg-[#24563D]">
+                    Consultar sistema oficial e-SISBRAVET →
+                  </a>
+                </div>
               </div>
             )}
 

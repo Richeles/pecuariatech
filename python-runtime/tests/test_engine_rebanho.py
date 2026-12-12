@@ -531,5 +531,63 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
         self.assertIsNone(_imunogeno_brucelose_confirmado("Vacina Bovina"))
 
 
+
+class RegionalHealthRadarTests(unittest.TestCase):
+    def test_radar_keeps_only_https_official_publications_and_does_not_confirm_outbreaks(self):
+        context = preventive_context(
+            regional_health_radar={
+                "status": "available",
+                "source_name": "MAPA — Painel Saúde Animal",
+                "retrieved_at": "2026-12-11T20:00:00Z",
+                "property_ufs": ["MS"],
+                "property_municipalities": ["Costa Rica"],
+                "items": [
+                    {
+                        "title": "Comunicado oficial de vigilância animal",
+                        "summary": "Informação publicada por órgão oficial.",
+                        "url": "https://www.gov.br/agricultura/noticia-sanidade",
+                        "domain": "www.gov.br",
+                        "published_at": "2026-12-10",
+                    },
+                    {
+                        "title": "Resultado de domínio externo",
+                        "summary": "Não deve ser exibido como fonte oficial.",
+                        "url": "https://example.com/foco",
+                    },
+                ],
+            },
+        )
+
+        result = gerar_nura_preventiva(context)
+        radar = result["records"]["regional_health_radar"]
+
+        self.assertEqual(radar["status"], "available")
+        self.assertEqual(radar["data_status"], "official_publications_found")
+        self.assertEqual(len(radar["items"]), 1)
+        self.assertEqual(
+            radar["items"][0]["evidence_status"],
+            "official_publication_not_confirmed_outbreak",
+        )
+        self.assertTrue(radar["items"][0]["review_required"])
+        self.assertIn("não comprova ausência", radar["confirmation_note"].lower())
+
+    def test_empty_official_search_does_not_mean_no_disease_or_no_outbreak(self):
+        context = preventive_context(
+            regional_health_radar={
+                "status": "available",
+                "property_ufs": ["MS"],
+                "items": [],
+            },
+        )
+
+        result = gerar_nura_preventiva(context)
+        radar = result["records"]["regional_health_radar"]
+
+        self.assertEqual(radar["status"], "available")
+        self.assertEqual(radar["data_status"], "no_publications_found_in_search")
+        self.assertEqual(radar["items"], [])
+        self.assertIn("não comprova ausência", radar["confirmation_note"].lower())
+
+
 if __name__ == "__main__":
     unittest.main()
