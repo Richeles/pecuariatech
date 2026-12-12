@@ -266,7 +266,7 @@ async function getEngordaMarketReference() {
   return {
     source: "European Commission — Agri-food Data Portal",
     source_url: "https://agridata.ec.europa.eu/",
-    refreshed_at: new Date().toISOString(),
+    queried_at: new Date().toISOString(),
     status:
       cerealsResult.ok || beefResult.ok
         ? cerealsResult.ok && beefResult.ok ? "available" : "partial"
@@ -297,7 +297,7 @@ async function getEngordaMarketReference() {
         region: "Brasil",
         source: "CONAB",
         status: "external_reference_only",
-        reason: "A reutilização comercial exige licença compatível; ingestão automática não habilitada.",
+        reason: "A reutilização comercial dos dados é restrita; permanece apenas como referência externa até existir autorização compatível.",
       },
       {
         region: "Estados Unidos",
