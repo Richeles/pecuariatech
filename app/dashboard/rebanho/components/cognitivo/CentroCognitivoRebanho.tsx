@@ -267,7 +267,7 @@ function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data" | "ra
 function radarPublicationCategory(item: { title: string; summary: string }) {
   const content = `${item.title} ${item.summary}`
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
   if (/diario oficial|portaria|instrucao normativa|resolucao|decreto|ato normativo/.test(content)) {
