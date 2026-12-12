@@ -1257,7 +1257,9 @@ export async function GET(request: NextRequest) {
                   })),
                   relationship_note: "A correspondência por nome é apenas uma conferência textual; não substitui vínculo relacional animal-piquete validado.",
                 },
-                regional_health_radar: preventiveContext.regional_health_radar,
+                regional_health_radar:
+                  diagnostic.nura_preventiva?.records?.regional_health_radar ??
+                  preventiveContext.regional_health_radar,
                 climate: {
                   provider_configured: preventiveContext.climate.provider_configured,
                   data_available: preventiveContext.climate.data_available,
