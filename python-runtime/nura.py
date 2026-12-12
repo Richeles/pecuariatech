@@ -12,6 +12,7 @@ from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from groq import Groq
+from core.nutricao.br_corte_2023 import BrCorteInputError, calcular_brcorte_2023
 
 # Carrega variáveis de ambiente
 load_dotenv()
@@ -168,6 +169,7 @@ class Pergunta(BaseModel):
     texto: str
     fazenda_id: str = "demo_fazenda"
     plano: str = "basico"
+    calculo_brcorte: Optional[dict[str, Any]] = None
 
 def validar_acesso_interno(token_recebido: Optional[str]) -> None:
     """Permite chamadas ao motor somente pelo gateway autenticado."""
