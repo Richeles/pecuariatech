@@ -708,7 +708,7 @@ export default function CentroCognitivoRebanho({
             : topic.id === "actions"
               ? preventiveActionsStatus === "available"
                 ? preventiveActions.filter((item) => item.status === "pendente" || item.status === "em_andamento").length
-                : preventiveActionsStatus === "locked" ? "Pro" : "—"
+                : preventiveActionsStatus === "locked" ? "Ultra+" : "—"
               : topic.id === "gmd"
                 ? engordaStatus === "available" ? validatedEngordaCount : gmdRecordsWithoutValidatedUnit ?? "—"
                 : topic.id === "radar"
