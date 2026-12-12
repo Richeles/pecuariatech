@@ -155,12 +155,12 @@ type NuraRecords = NonNullable<NuraPreventiva["records"]>;
 type SanitaryAnimalProfile = NonNullable<NuraRecords["animals"]>[number];
 type IndividualSanitaryRow = {
   animal: SanitaryAnimalProfile;
+  vaccinations: NonNullable<NuraRecords["vaccinations"]>;
   treatments: NonNullable<NuraRecords["treatments"]>;
   genericVaccinationDates: NonNullable<NuraRecords["generic_vaccination_dates"]>;
   sanitaryEvents: NonNullable<NuraRecords["sanitary_events"]>;
   brucellosisCandidate?: NonNullable<NuraRecords["brucellosis_candidates"]>[number];
   brucellosisReview?: NonNullable<NuraRecords["brucellosis_regularization_review"]>[number];
-  linkedAlerts: PreventiveAlert[];
 };
 
 type Props = {
@@ -523,6 +523,7 @@ export default function CentroCognitivoRebanho({
 }: Props) {
   const [activeTopic, setActiveTopic] = useState<TopicId | null>(null);
   const [expandedAlert, setExpandedAlert] = useState<string | null>(null);
+  const [selectedSanitaryAnimalId, setSelectedSanitaryAnimalId] = useState("");
   const [vaccinationForm, setVaccinationForm] = useState({
     animal_id: "",
     imunogeno: "",
@@ -569,15 +570,22 @@ export default function CentroCognitivoRebanho({
       };
       const row: IndividualSanitaryRow = {
         animal,
+        vaccinations: [],
         treatments: [],
         genericVaccinationDates: [],
         sanitaryEvents: [],
-        linkedAlerts: [],
       };
       rows.set(animalId, row);
       return row;
     };
 
+    // Mantém todos os animais cadastrados selecionáveis, mesmo sem histórico.
+    for (const animal of records?.animals ?? []) {
+      ensureRow(animal.animal_id, animal);
+    }
+    for (const record of records?.vaccinations ?? []) {
+      ensureRow(record.animal_id, record)?.vaccinations.push(record);
+    }
     for (const record of records?.treatments ?? []) {
       ensureRow(record.animal_id, record)?.treatments.push(record);
     }
@@ -596,32 +604,16 @@ export default function CentroCognitivoRebanho({
       if (row) row.brucellosisReview = review;
     }
 
-    const alertsById = new Map(alerts.map((alert) => [alert.id, alert]));
-    for (const row of rows.values()) {
-      if (row.treatments.length || row.genericVaccinationDates.length || row.sanitaryEvents.length) {
-        const alert = alertsById.get("historico-sanitario-com-registros");
-        if (alert) row.linkedAlerts.push(alert);
-      }
-      if (row.brucellosisCandidate) {
-        const alert = alertsById.get("brucelose-faixa-etaria-individual");
-        if (alert) row.linkedAlerts.push(alert);
-      }
-      if (row.brucellosisReview) {
-        const alert = alertsById.get("brucelose-regularizacao-historico");
-        if (alert) row.linkedAlerts.push(alert);
-      }
-    }
-
-    return Array.from(rows.values())
-      .filter((row) => Boolean(
-        row.treatments.length || row.genericVaccinationDates.length || row.sanitaryEvents.length ||
-        row.brucellosisCandidate || row.brucellosisReview
-      ))
-      .sort((a, b) => (a.animal.brinco || a.animal.animal_id).localeCompare(b.animal.brinco || b.animal.animal_id, "pt-BR"));
-  }, [records, alerts]);
-  const linkedIndividualAlertIds = useMemo(
-    () => new Set(individualSanitaryRows.flatMap((row) => row.linkedAlerts.map((alert) => alert.id))),
-    [individualSanitaryRows]
+    return Array.from(rows.values()).sort((a, b) =>
+      (a.animal.brinco || a.animal.animal_id).localeCompare(
+        b.animal.brinco || b.animal.animal_id,
+        "pt-BR"
+      )
+    );
+  }, [records]);
+  const selectedSanitaryRow = useMemo(
+    () => individualSanitaryRows.find((row) => row.animal.animal_id === selectedSanitaryAnimalId) ?? null,
+    [individualSanitaryRows, selectedSanitaryAnimalId]
   );
   const scheduledVaccinationDoses = useMemo(() => {
     const today = new Intl.DateTimeFormat("en-CA", {
@@ -1574,77 +1566,79 @@ export default function CentroCognitivoRebanho({
                 <section className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Sanidade por animal</div>
-                      <p className="mt-1 text-[10px] leading-relaxed text-[#A9C5B5]">Abra um animal para consultar tratamentos, ocorrências e alertas vinculados pelo código do cadastro.</p>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Consulta individual de sanidade</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#A9C5B5]">Selecione um animal para encontrar o histórico e a situação sanitária em um único painel.</p>
                     </div>
-                    <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">{individualSanitaryRows.length} animais com evidências</span>
+                    <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">{individualSanitaryRows.length} animais cadastrados</span>
                   </div>
-                  {individualSanitaryRows.length > 0 ? (
-                    <div className="space-y-2">
-                      {individualSanitaryRows.slice(0, 20).map((row) => {
-                        const rowKey = `sanitary-animal:${row.animal.animal_id}`;
-                        const expanded = expandedAlert === rowKey;
-                        const recordCount = row.treatments.length + row.genericVaccinationDates.length + row.sanitaryEvents.length;
-                        return (
-                          <article key={row.animal.animal_id} className="overflow-hidden rounded-lg border border-[#355C46] bg-[#153A2A]">
-                            <button type="button" aria-expanded={expanded} onClick={() => setExpandedAlert(expanded ? null : rowKey)} className="flex w-full flex-wrap items-center justify-between gap-3 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]">
-                              <span className="min-w-0">
-                                <span className="block text-xs font-bold text-[#F0F7F2]">{row.animal.brinco ? `Brinco ${row.animal.brinco}` : `Animal ${row.animal.animal_id.slice(0, 8)}`}{row.animal.lote ? ` · Lote ${row.animal.lote}` : ""}</span>
-                                <span className="mt-1 block text-[10px] text-[#A9C5B5]">{row.animal.sexo || "Sexo não informado"} · Nascimento {civilDate(row.animal.data_nascimento) || "não informado"}</span>
-                              </span>
-                              <span className="flex flex-wrap items-center gap-2">
-                                <span className="rounded-full bg-[#204B37] px-2 py-1 text-[9px] font-bold text-[#BDEAD0]">{recordCount} registros</span>
-                                {row.linkedAlerts.length > 0 && <span className="rounded-full bg-[#FFF0D5] px-2 py-1 text-[9px] font-bold text-[#80520F]">{row.linkedAlerts.length} alertas ligados</span>}
-                                <span className="text-[10px] font-bold text-[#5BD7B2]">{expanded ? "Fechar" : "Ver animal"}</span>
-                              </span>
-                            </button>
-                            {expanded && (
-                              <div className="space-y-3 border-t border-[#355C46] p-3">
-                                {row.linkedAlerts.length > 0 && (
-                                  <div className="space-y-2">
-                                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Alertas do motor relacionados</div>
-                                    {row.linkedAlerts.map((alert) => (
-                                      <div key={alert.id} className="rounded-lg border border-[#806B39] bg-[#3C3520] p-2">
-                                        <div className="text-[11px] font-bold text-[#FFF4D8]">{alert.title}</div>
-                                        <p className="mt-1 text-[10px] leading-relaxed text-[#E4D7B5]">{alert.action}</p>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                                {row.brucellosisCandidate && (
-                                  <div className="rounded-lg border border-[#806B39] bg-[#3C3520] p-3">
-                                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Triagem PNCEBT vinculada</div>
-                                    <div className="mt-1 text-[11px] font-bold text-[#FFF4D8]">{row.brucellosisCandidate.status_registro === "registro_localizado_na_janela" ? "Registro localizado na janela" : row.brucellosisCandidate.status_registro === "registro_localizado_data_indeterminada" ? "Registro localizado · data indeterminada" : row.brucellosisCandidate.status_registro === "registro_localizado_fora_da_janela" ? "Registro localizado fora da janela" : row.brucellosisCandidate.status_registro === "registro_localizado_imunogeno_nao_confirmado" ? "Imunógeno não confirmado" : "Sem registro localizado no histórico consultado"}</div>
-                                    <p className="mt-1 text-[10px] text-[#E4D7B5]">{row.brucellosisCandidate.idade_meses} meses · Nascimento {civilDate(row.brucellosisCandidate.data_nascimento)}</p>
-                                    <p className="mt-1 text-[10px] leading-relaxed text-[#E4D7B5]">Triagem de registro; não comprova ausência de vacinação nem declara atraso.</p>
-                                  </div>
-                                )}
-                                {row.brucellosisReview && (
-                                  <div className="rounded-lg border border-[#806B39] bg-[#3C3520] p-3">
-                                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Revisão de histórico PNCEBT</div>
-                                    <div className="mt-1 text-[11px] font-bold text-[#FFF4D8]">{row.brucellosisReview.status_registro === "sem_registro_localizado" ? "Sem registro localizado" : "Imunógeno não confirmado"}</div>
-                                    <p className="mt-1 text-[10px] leading-relaxed text-[#E4D7B5]">{row.brucellosisReview.acao}</p>
-                                  </div>
-                                )}
-                                {row.treatments.map((record, index) => (
-                                  <IndividualRecord key={`treatment-${row.animal.animal_id}-${index}`} title={record.imunogeno || record.tipo || "Tratamento"} identifier={row.animal.brinco} lot={row.animal.lote} date={record.data_aplicacao} description={record.descricao} immunogen={record.imunogeno} immunogenBatch={record.lote_imunogeno} technicalResponsible={record.responsavel_tecnico} nextDose={record.proxima_dose} />
-                                ))}
-                                {row.genericVaccinationDates.map((record, index) => (
-                                  <IndividualRecord key={`generic-vaccine-${row.animal.animal_id}-${index}`} title="Data de vacina sem imunógeno identificado" identifier={row.animal.brinco} lot={row.animal.lote} date={record.data_vacina} description="A data existe no cadastro, mas não identifica qual imunógeno foi aplicado." />
-                                ))}
-                                {row.sanitaryEvents.map((record, index) => (
-                                  <IndividualRecord key={`event-${row.animal.animal_id}-${index}`} title={record.tipo || "Evento sanitário"} identifier={row.animal.brinco} lot={row.animal.lote} date={record.data_evento} description={record.descricao} />
-                                ))}
-                              </div>
-                            )}
-                          </article>
-                        );
-                      })}
+                  <label className="block">
+                    <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Animal</span>
+                    <select value={selectedSanitaryAnimalId} onChange={(event) => setSelectedSanitaryAnimalId(event.target.value)} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-3 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5BD7B2]">
+                      <option value="">Selecione o animal pelo brinco ou lote</option>
+                      {individualSanitaryRows.map((row) => (
+                        <option key={row.animal.animal_id} value={row.animal.animal_id}>
+                          {row.animal.brinco ? `Brinco ${row.animal.brinco}` : `Animal ${row.animal.animal_id.slice(0, 8)}`}{row.animal.lote ? ` · Lote ${row.animal.lote}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!selectedSanitaryAnimalId ? (
+                    <div className="rounded-lg border border-dashed border-[#47765B] bg-[#153A2A] p-4 text-center">
+                      <div className="text-sm font-bold text-[#F0F7F2]">Escolha um animal</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#A9C5B5]">O histórico, as vacinações, as ocorrências e a triagem individual aparecerão aqui.</p>
                     </div>
+                  ) : selectedSanitaryRow ? (
+                    (() => {
+                      const row = selectedSanitaryRow;
+                      const recordCount = row.vaccinations.length + row.treatments.length + row.genericVaccinationDates.length + row.sanitaryEvents.length;
+                      const hasIndividualReview = Boolean(row.brucellosisCandidate || row.brucellosisReview);
+                      return (
+                        <div className="space-y-3 rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <div className="text-sm font-black text-[#F0F7F2]">{row.animal.brinco ? `Brinco ${row.animal.brinco}` : `Animal ${row.animal.animal_id.slice(0, 8)}`}</div>
+                              <div className="mt-1 text-[10px] text-[#A9C5B5]">Lote {row.animal.lote || "não informado"} · {row.animal.sexo || "Sexo não informado"} · Nascimento {civilDate(row.animal.data_nascimento) || "não informado"}</div>
+                            </div>
+                            <span className="rounded-full bg-[#204B37] px-2 py-1 text-[9px] font-bold text-[#BDEAD0]">{recordCount} registros encontrados</span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                            <div className="rounded-lg bg-[#204B37] p-2"><div className="text-lg font-black text-[#F0F7F2]">{row.vaccinations.length}</div><div className="text-[9px] text-[#BBD2C4]">Vacinações</div></div>
+                            <div className="rounded-lg bg-[#204B37] p-2"><div className="text-lg font-black text-[#F0F7F2]">{row.treatments.length}</div><div className="text-[9px] text-[#BBD2C4]">Tratamentos</div></div>
+                            <div className="rounded-lg bg-[#204B37] p-2"><div className="text-lg font-black text-[#F0F7F2]">{row.sanitaryEvents.length}</div><div className="text-[9px] text-[#BBD2C4]">Ocorrências</div></div>
+                            <div className="rounded-lg bg-[#204B37] p-2"><div className="text-lg font-black text-[#F0F7F2]">{hasIndividualReview ? "Sim" : "—"}</div><div className="text-[9px] text-[#BBD2C4]">Triagem PNCEBT</div></div>
+                          </div>
+                          {hasIndividualReview && (
+                            <section className="space-y-2 rounded-lg border border-[#806B39] bg-[#3C3520] p-3">
+                              <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Acompanhamento individual PNCEBT</div>
+                              {row.brucellosisCandidate && (
+                                <div>
+                                  <div className="text-[11px] font-bold text-[#FFF4D8]">{row.brucellosisCandidate.status_registro === "registro_localizado_na_janela" ? "Registro localizado na janela" : row.brucellosisCandidate.status_registro === "registro_localizado_data_indeterminada" ? "Registro localizado · data indeterminada" : row.brucellosisCandidate.status_registro === "registro_localizado_fora_da_janela" ? "Registro localizado fora da janela" : row.brucellosisCandidate.status_registro === "registro_localizado_imunogeno_nao_confirmado" ? "Imunógeno não confirmado" : "Sem registro localizado no histórico consultado"}</div>
+                                  <p className="mt-1 text-[10px] leading-relaxed text-[#E4D7B5]">{row.brucellosisCandidate.idade_meses} meses · Nascimento {civilDate(row.brucellosisCandidate.data_nascimento) || "não informado"}. Triagem de registro; não comprova ausência de vacinação nem declara atraso.</p>
+                                  {row.brucellosisCandidate.registros_brucelose.map((vaccine, index) => <p key={index} className="mt-1 text-[10px] text-[#E4D7B5]">{vaccine.imunogeno || "Imunógeno não informado"} · Aplicação {civilDate(vaccine.data_aplicacao) || "data não informada"}{vaccine.lote_imunogeno ? ` · Lote ${vaccine.lote_imunogeno}` : ""}</p>)}
+                                </div>
+                              )}
+                              {row.brucellosisReview && (
+                                <div>
+                                  <div className="text-[11px] font-bold text-[#FFF4D8]">{row.brucellosisReview.status_registro === "sem_registro_localizado" ? "Sem registro localizado" : "Imunógeno não confirmado"}</div>
+                                  <p className="mt-1 text-[10px] leading-relaxed text-[#E4D7B5]">{row.brucellosisReview.acao}</p>
+                                </div>
+                              )}
+                            </section>
+                          )}
+                          <section className="space-y-2">
+                            <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#8DE0BF]">Histórico do animal</div>
+                            {row.vaccinations.map((record, index) => <IndividualRecord key={`vaccine-${row.animal.animal_id}-${index}`} title={record.imunogeno || record.tipo || "Vacinação registrada"} identifier={row.animal.brinco} lot={row.animal.lote} date={record.data_aplicacao} description={[record.descricao, record.lote_imunogeno ? "Lote do imunógeno: " + record.lote_imunogeno : null, record.responsavel_tecnico ? "Responsável: " + record.responsavel_tecnico : null, record.proxima_dose ? "Próxima dose: " + (civilDate(record.proxima_dose) ?? record.proxima_dose) : null].filter(Boolean).join(" · ")} />)}
+                            {row.treatments.map((record, index) => <IndividualRecord key={`treatment-${row.animal.animal_id}-${index}`} title={record.tipo || "Tratamento"} identifier={row.animal.brinco} lot={row.animal.lote} date={record.data_aplicacao} description={record.descricao} immunogen={record.imunogeno} immunogenBatch={record.lote_imunogeno} technicalResponsible={record.responsavel_tecnico} nextDose={record.proxima_dose} />)}
+                            {row.genericVaccinationDates.map((record, index) => <IndividualRecord key={`generic-vaccine-${row.animal.animal_id}-${index}`} title="Data de vacina sem imunógeno identificado" identifier={row.animal.brinco} lot={row.animal.lote} date={record.data_vacina} description="A data existe no cadastro, mas não identifica qual imunógeno foi aplicado." />)}
+                            {row.sanitaryEvents.map((record, index) => <IndividualRecord key={`event-${row.animal.animal_id}-${index}`} title={record.tipo || "Evento sanitário"} identifier={row.animal.brinco} lot={row.animal.lote} date={record.data_evento} description={record.descricao} />)}
+                            {recordCount === 0 && <EmptyTopic text="Nenhum tratamento, vacinação ou evento individual foi retornado para este animal." />}
+                          </section>
+                        </div>
+                      );
+                    })()
                   ) : (
-                    <EmptyTopic text="Nenhuma evidência individual vinculada por animal_id foi retornada. Alertas epidemiológicos gerais continuam na seção abaixo." />
+                    <EmptyTopic text="O animal selecionado não está presente no retorno atual da consulta." />
                   )}
-                  {individualSanitaryRows.length > 20 && <p className="text-[9px] text-[#91AD9C]">Exibindo 20 de {individualSanitaryRows.length} animais com registros ou triagem individual.</p>}
                 </section>
                 {(records?.treatments?.some((record) => !record.animal_id) || records?.sanitary_events?.some((record) => !record.animal_id)) && (
                   <section className="space-y-2 rounded-xl border border-[#806B39] bg-[#3C3520] p-3">
@@ -1702,9 +1696,9 @@ export default function CentroCognitivoRebanho({
                 ) : (
                   <EmptyTopic text="Cadastre ou importe os animais antes de registrar tratamentos ou ocorrências." />
                 )}
-{selectedAlerts.filter((alert) => !linkedIndividualAlertIds.has(alert.id)).length > 0 ? (
+{selectedAlerts.length > 0 ? (
                   <div className="divide-y divide-[#31523F] rounded-xl border border-[#31523F] bg-[#153A2A]">
-                    {selectedAlerts.filter((alert) => !linkedIndividualAlertIds.has(alert.id)).map((alert) => {
+                    {selectedAlerts.map((alert) => {
                       const expanded = expandedAlert === alert.id;
                       return (
                         <article key={alert.id} className="px-4 py-4">
@@ -1786,6 +1780,10 @@ export default function CentroCognitivoRebanho({
                         ? "Registros possuem valor de GMD, mas unidade e intervalo de pesagem ainda não validados. O motor não interpreta esses valores como kg/dia."
                         : "Nenhum registro com valor de GMD pendente de validação foi identificado na consulta atual."}
                   </p>
+                </div>
+                <div className="rounded-lg border border-[#355C46] bg-[#183D2C] p-3">
+                  <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#8DE0BF]">Alertas gerais da fazenda</div>
+                  <p className="mt-1 text-[10px] leading-relaxed text-[#A9C5B5]">Os avisos abaixo se aplicam à propriedade ou à região. Eles não possuem animal_id no retorno atual e, por isso, não são atribuídos individualmente.</p>
                 </div>
                 {selectedAlerts.length > 0 ? (
                   <div className="divide-y divide-[#31523F] rounded-xl border border-[#31523F] bg-[#153A2A]">
