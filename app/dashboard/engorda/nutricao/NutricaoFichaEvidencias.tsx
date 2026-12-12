@@ -38,6 +38,21 @@ type Analysis = {
 };
 
 type ApiBody<T> = { ok: boolean; data?: T; error?: string };
+type BrCorteResult = {
+  modelo: string;
+  edicao: string;
+  status: string;
+  resultados: {
+    consumo_ms_kg_dia: number;
+    energia_metabolizavel_total_mcal_dia: number;
+    ndt_kg_dia: number;
+    ndt_percent_ms: number;
+    proteina_metabolizavel_total_g_dia: number;
+  };
+  pronto_para_recomendacao: boolean;
+  bloqueios_recomendacao: string[];
+  fontes: { titulo: string; ano: number; url: string; doi: string };
+};
 
 const initialFicha = {
   quantidade_animais: "",
@@ -152,6 +167,9 @@ export default function NutricaoFichaEvidencias() {
   const [loading, setLoading] = useState(true);
   const [savingFicha, setSavingFicha] = useState(false);
   const [savingAnalise, setSavingAnalise] = useState(false);
+  const [calculatingBrCorte, setCalculatingBrCorte] = useState(false);
+  const [brCorteResult, setBrCorteResult] = useState<BrCorteResult | null>(null);
+  const [brCorteError, setBrCorteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -227,6 +245,8 @@ export default function NutricaoFichaEvidencias() {
   }, [loteId, fichas]);
 
   function updateFicha(field: keyof typeof initialFicha, value: string) {
+    setBrCorteResult(null);
+    setBrCorteError(null);
     setFicha((current) => ({ ...current, [field]: value }));
   }
 
@@ -311,6 +331,64 @@ export default function NutricaoFichaEvidencias() {
     }
   }
 
+  const fichaSalvaCorresponde =
+    Boolean(ultimaFicha) &&
+    Number(ultimaFicha?.peso_medio_kg) === Number(ficha.peso_medio_kg) &&
+    Number(ultimaFicha?.gmd_desejado_kg_dia) === Number(ficha.gmd_desejado_kg_dia) &&
+    (ultimaFicha?.raca_grupo_genetico ?? "").trim().toLocaleLowerCase() === ficha.raca_grupo_genetico.trim().toLocaleLowerCase() &&
+    (ultimaFicha?.categoria_sexual ?? "") === ficha.categoria_sexual &&
+    (ultimaFicha?.sistema_producao ?? "").trim().toLocaleLowerCase() === ficha.sistema_producao.trim().toLocaleLowerCase();
+
+  async function calculateBrCorte() {
+    if (calculatingBrCorte || !loteId) return;
+    setBrCorteError(null);
+    setBrCorteResult(null);
+
+    if (!ultimaFicha || !fichaSalvaCorresponde) {
+      setBrCorteError("Registre a ficha zootécnica com os dados atuais antes de executar o cálculo.");
+      return;
+    }
+
+    const peso = Number(ficha.peso_medio_kg);
+    const gmd = Number(ficha.gmd_desejado_kg_dia);
+    if (!Number.isFinite(peso) || !Number.isFinite(gmd) || peso <= 0 || gmd <= 0) {
+      setBrCorteError("Informe peso médio e GMD desejado válidos na ficha do lote.");
+      return;
+    }
+
+    setCalculatingBrCorte(true);
+    try {
+      const response = await fetch("/api/nura", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          pergunta: "Executar o cálculo determinístico de exigências BR-CORTE 2023 com os dados estruturados enviados. Não gerar prescrição de dieta.",
+          calculo_brcorte: {
+            grupo_genetico: ficha.raca_grupo_genetico,
+            classe_sexual: ficha.categoria_sexual,
+            sistema_producao: ficha.sistema_producao,
+            peso_corporal_kg: peso,
+            gmd_kg_dia: gmd,
+          },
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.error || body?.detail || "O motor BR-CORTE não aceitou os dados informados.");
+      }
+      if (!body?.calculo_brcorte?.resultados) {
+        throw new Error("A NURA não retornou o objeto de cálculo BR-CORTE esperado.");
+      }
+      setBrCorteResult(body.calculo_brcorte as BrCorteResult);
+    } catch (err) {
+      setBrCorteError(err instanceof Error ? err.message : "Não foi possível executar o BR-CORTE 2023.");
+    } finally {
+      setCalculatingBrCorte(false);
+    }
+  }
+
   const selectClass = "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15";
   const inputClass = "min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15";
 
@@ -326,7 +404,7 @@ export default function NutricaoFichaEvidencias() {
         </div>
         <div className="min-w-0 sm:w-72">
           <label className="mb-1.5 block text-sm font-semibold text-slate-700">Lote de Engorda</label>
-          <select className={selectClass} value={loteId} onChange={(event) => setLoteId(event.target.value)} disabled={loading || lotes.length === 0}>
+          <select className={selectClass} value={loteId} onChange={(event) => { setBrCorteResult(null); setBrCorteError(null); setLoteId(event.target.value); }} disabled={loading || lotes.length === 0}>
             <option value="">Selecione um lote</option>
             {lotes.map((lot) => <option key={lot.id} value={lot.id}>{lot.lote || lot.id.slice(0, 8)}</option>)}
           </select>
@@ -367,6 +445,51 @@ export default function NutricaoFichaEvidencias() {
             </button>
             <p className="text-xs leading-relaxed text-slate-500">Cada salvamento gera um novo registro histórico; não sobrescreve a ficha anterior.</p>
           </form>
+
+          <section className="space-y-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4 sm:p-5">
+            <div>
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-indigo-800">Motor determinístico</p>
+              <h3 className="mt-1 text-lg font-bold text-slate-900">BR-CORTE 2023 — exigências nutricionais</h3>
+              <p className="mt-1 text-sm text-slate-600">
+                Escopo homologado nesta versão: zebuíno puro, macho não castrado, em confinamento,
+                com PC de 251 a 593 kg e GMD de 0,63 a 2,32 kg/dia. O motor não presume raça,
+                categoria ou sistema produtivo e bloqueia entradas fora dessa faixa.
+              </p>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-600">
+              O cálculo usa peso médio e GMD registrados na ficha. Salve uma nova versão da ficha após alterar esses campos.
+              Não calcula dieta ou dose de suplemento e não aplica correção climática nesta versão.
+            </p>
+            <button type="button" onClick={calculateBrCorte} disabled={calculatingBrCorte || !fichaSalvaCorresponde || !ultimaFicha}
+              className="min-h-11 rounded-xl bg-indigo-800 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-900 disabled:cursor-not-allowed disabled:opacity-50">
+              {calculatingBrCorte ? "Calculando..." : "Calcular exigências BR-CORTE 2023"}
+            </button>
+            {!fichaSalvaCorresponde && ultimaFicha && (
+              <p className="text-xs text-amber-800">A ficha foi alterada após o último salvamento. Registre a nova versão antes de calcular.</p>
+            )}
+            {brCorteError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{brCorteError}</p>}
+            {brCorteResult && (
+              <div className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong className="text-sm text-slate-900">{brCorteResult.modelo} · {brCorteResult.edicao}</strong>
+                  <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">Exigências estimadas — sem prescrição</span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Consumo de matéria seca</p><p className="mt-1 text-xl font-black text-slate-900">{brCorteResult.resultados.consumo_ms_kg_dia.toLocaleString("pt-BR",{maximumFractionDigits:2})} <span className="text-xs font-semibold">kg MS/animal/dia</span></p></div>
+                  <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Energia metabolizável total</p><p className="mt-1 text-xl font-black text-slate-900">{brCorteResult.resultados.energia_metabolizavel_total_mcal_dia.toLocaleString("pt-BR",{maximumFractionDigits:2})} <span className="text-xs font-semibold">Mcal/dia</span></p></div>
+                  <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">NDT</p><p className="mt-1 text-xl font-black text-slate-900">{brCorteResult.resultados.ndt_kg_dia.toLocaleString("pt-BR",{maximumFractionDigits:2})} <span className="text-xs font-semibold">kg/dia</span></p><p className="mt-1 text-xs text-slate-500">{brCorteResult.resultados.ndt_percent_ms.toLocaleString("pt-BR",{maximumFractionDigits:1})}% da MS</p></div>
+                  <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Proteína metabolizável total</p><p className="mt-1 text-xl font-black text-slate-900">{brCorteResult.resultados.proteina_metabolizavel_total_g_dia.toLocaleString("pt-BR",{maximumFractionDigits:1})} <span className="text-xs font-semibold">g/animal/dia</span></p></div>
+                </div>
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
+                  <strong>Bloqueio de recomendação ativo.</strong> Estes valores são estimativas de exigências, não uma dieta balanceada. A NURA ainda precisa comparar composição e consumo real de cada alimento em base de matéria compatível, validar laudos e conferir ambiente/manejo antes de sugerir qualquer alternativa.
+                </div>
+                <p className="text-xs text-slate-500">
+                  Fonte: {brCorteResult.fontes.titulo}, {brCorteResult.fontes.ano}, capítulos 2 e 17.{" "}
+                  <a href={brCorteResult.fontes.url} target="_blank" rel="noreferrer" className="font-semibold text-indigo-800 underline">Consultar referência técnica</a>
+                </p>
+              </div>
+            )}
+          </section>
 
           <form onSubmit={saveAnalise} className="space-y-4 rounded-2xl border border-slate-200 p-4 sm:p-5">
             <div>
