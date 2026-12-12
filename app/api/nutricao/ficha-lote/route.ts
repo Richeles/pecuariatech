@@ -48,8 +48,8 @@ function dataValida(value: unknown): string {
   return value;
 }
 
-export async function GET() {
-  const auth = await getNutricaoContext(new Request("http://localhost/api/nutricao/ficha-lote"));
+export async function GET(request: Request) {
+  const auth = await getNutricaoContext(request);
   if (auth.ok === false) return auth.response;
 
   try {
