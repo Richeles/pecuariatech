@@ -83,7 +83,16 @@ function MarketRows({ records, kind }: { records: MarketRecord[]; kind: "cereal"
               <td className="py-2 pr-3 text-white">{text(record.memberStateName ?? record.memberStateCode)}</td>
               <td className="py-2 pr-3 text-[#A7F3D0]/80">
                 {kind === "cereal"
-                  ? text(record.productName)
+                  ? (
+                    <>
+                      <span>{text(record.productName)}</span>
+                      {record.stageName ? (
+                        <span className="mt-1 block max-w-[300px] text-[10px] font-normal text-[#A7F3D0]/40">
+                          {text(record.stageName)}
+                        </span>
+                      ) : null}
+                    </>
+                  )
                   : `${text(record.category)} · ${text(record.productCode)}`}
               </td>
               <td className="py-2 pr-3 font-semibold text-white">
