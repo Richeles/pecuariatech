@@ -251,13 +251,72 @@ const TOPICS: Topic[] = [
   },
 ];
 
+const ANNUAL_VACCINATION_GUIDE = [
+  {
+    name: "Brucelose · B19 / RB51",
+    status: "Obrigatória · PNCEBT",
+    audience: "Bezerras bovinas e bubalinas de 3 a 8 meses",
+    schedule: "Dose única B19; em bovinos, RB51 pode ser utilizada como alternativa. Bezerras cuja situação vacinal precise ser regularizada fora da janela devem ser avaliadas para RB51.",
+    note: "Aplicação sob responsabilidade de médico-veterinário cadastrado no Serviço Veterinário Estadual. Exige marcação e comprovação oficial. A campanha nacional de 2026 exclui UFs classificadas como risco A.",
+    source: "MAPA · PNCEBT e Portaria SDA/MAPA nº 1.633/2026",
+    href: "https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/pncebt/arquivos/vacinacao-contra-brucelose",
+  },
+  {
+    name: "Clostridioses",
+    status: "Recomendação técnica",
+    audience: "Bezerros no maternal e rebanho",
+    schedule: "Referência Embrapa: primovacinação no maternal, reforço após 30 dias e reforço anual no rebanho. Ajustar ao produto, histórico e orientação veterinária.",
+    note: "A composição das vacinas varia; confirme quais agentes estão cobertos pelo imunógeno utilizado.",
+    source: "Embrapa Gado de Corte · Calendário de manejos 2025",
+    href: "https://cloud.cnpgc.embrapa.br/calendario-manejo/files/2025/05/calendario_manejo_2025.pdf",
+  },
+  {
+    name: "IBR / BVD",
+    status: "Conforme risco e veterinário",
+    audience: "Maternal, recria e animais de reprodução",
+    schedule: "Referência Embrapa: dose no maternal, reforço após 30 dias e reforço anual. Protocolos reprodutivos devem considerar histórico, categoria e produto.",
+    note: "Não é uma obrigação vacinal federal uniforme para todas as propriedades.",
+    source: "Embrapa Gado de Corte · Calendário de manejos 2025",
+    href: "https://cloud.cnpgc.embrapa.br/calendario-manejo/files/2025/05/calendario_manejo_2025.pdf",
+  },
+  {
+    name: "Leptospirose",
+    status: "Conforme risco e veterinário",
+    audience: "Maternal e animais adultos, sobretudo reprodutores",
+    schedule: "Referência Embrapa: dose no maternal e reforço após 30 dias; reforços posteriores podem ser semestrais ou trimestrais conforme risco e avaliação veterinária.",
+    note: "Respeitar o intervalo indicado na bula do produto e pelo responsável técnico.",
+    source: "Embrapa Gado de Corte · Calendário de manejos 2025",
+    href: "https://cloud.cnpgc.embrapa.br/calendario-manejo/files/2025/05/calendario_manejo_2025.pdf",
+  },
+  {
+    name: "Diarreia neonatal",
+    status: "Pré-parto · quando indicada",
+    audience: "Novilhas e matrizes com parto previsto",
+    schedule: "Referência Embrapa: vacinação das novilhas 60 e 30 dias antes do parto; matrizes conforme reforço anual e protocolo do produto.",
+    note: "É um protocolo materno para proteção do bezerro via colostro, não uma vacina aplicada indistintamente a todo o rebanho.",
+    source: "Embrapa Gado de Corte · Calendário de manejos 2025",
+    href: "https://cloud.cnpgc.embrapa.br/calendario-manejo/files/2025/05/calendario_manejo_2025.pdf",
+  },
+  {
+    name: "Raiva dos herbívoros",
+    status: "Condicional · foco / área de risco",
+    audience: "Bovinos e outros herbívoros em área de risco",
+    schedule: "MAPA recomenda vacinação quando há focos; primovacinação preferencialmente a partir de 3 meses, reforço 30 dias depois e revacinação considerando duração máxima de imunidade de 12 meses.",
+    note: "A obrigatoriedade pode ser temporária e definida pelo Serviço Veterinário Estadual. Não presumir obrigação nacional para toda propriedade.",
+    source: "MAPA · Programa Nacional de Controle da Raiva dos Herbívoros",
+    href: "https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/raiva-dos-herbivoros-e-eeb/vacina-antirrabica",
+  },
+] as const;
+
 function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data" | "radar"> {
   const text = `${alert.id} ${alert.title} ${alert.message}`
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
-  if (/brucelose|aftosa|raiva|vacina|vacin/.test(text)) return "vaccination";
+  // Alertas de vigilância epidemiológica não são campanhas de vacinação.
+  if (alert.id === "febre-aftosa-sem-vacinacao" || alert.id === "raiva-focos-locais") return "health";
+  if (/brucelose|vacina|vacin/.test(text)) return "vaccination";
   if (/\bgmd\b|ganho medio|ganho de peso|peso evolutivo/.test(text)) return "gmd";
   if (/sanidade|sanitario|tratamento|historico sanit|evento sanit|imun/.test(text)) return "health";
   if (/clima|temperatura|telemetria|termic|thi/.test(text)) return "climate";
@@ -345,13 +404,28 @@ function IndividualRecord({
   lot,
   date,
   description,
+  immunogen,
+  immunogenBatch,
+  technicalResponsible,
+  nextDose,
 }: {
   title: string;
   identifier?: string | null;
   lot?: string | null;
   date?: string | null;
   description?: string | null;
+  immunogen?: string | null;
+  immunogenBatch?: string | null;
+  technicalResponsible?: string | null;
+  nextDose?: string | null;
 }) {
+  const evidence = [
+    { label: "Imunógeno", value: immunogen },
+    { label: "Lote do imunógeno", value: immunogenBatch },
+    { label: "Responsável técnico", value: technicalResponsible },
+    { label: "Próxima dose informada", value: nextDose ? civilDate(nextDose) : null },
+  ].filter((item) => Boolean(item.value));
+
   return (
     <article className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -363,6 +437,16 @@ function IndividualRecord({
       </div>
       {description && <p className="mt-1 text-[11px] leading-relaxed text-[#BBD2C4]">{description}</p>}
       {date && <p className="mt-2 text-[10px] text-[#8FAF9C]">Data registrada: {civilDate(date)}</p>}
+      {evidence.length > 0 && (
+        <dl className="mt-3 grid gap-2 border-t border-[#355C46] pt-3 sm:grid-cols-2">
+          {evidence.map((item) => (
+            <div key={item.label} className="min-w-0">
+              <dt className="text-[9px] font-bold uppercase tracking-wide text-[#8FAF9C]">{item.label}</dt>
+              <dd className="mt-0.5 break-words text-[11px] font-semibold text-[#DDECE1]">{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </article>
   );
 }
@@ -753,7 +837,7 @@ export default function CentroCognitivoRebanho({
                 {records?.sanitary_calendar && (
                   <div className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Calendário oficial versionado</div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Brucelose · calendário oficial versionado</div>
                       <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">
                         {records.sanitary_calendar.rule_id} · v{records.sanitary_calendar.rule_version}
                       </span>
@@ -802,6 +886,68 @@ export default function CentroCognitivoRebanho({
                     </a>
                   </div>
                 )}
+                <section className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Calendário vacinal anual de referência · {new Date().getUTCFullYear()}</div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[#C4D8CB]">
+                        Guia para bovinos e bubalinos. Não existe um único calendário mensal obrigatório para todas as fazendas: a agenda deve acompanhar idade, data da última dose, reprodução, risco epidemiológico, bula e regra do Serviço Veterinário Estadual.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">Guia orientativo + regra oficial</span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <article className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                      <div className="text-[10px] font-black uppercase text-[#8DE0BF]">Janeiro a junho</div>
+                      <div className="mt-1 text-xs font-bold text-[#F0F7F2]">Campanha de brucelose · 1º semestre</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#C4D8CB]">Vacinação das fêmeas elegíveis de 3 a 8 meses; comprovação ao SVE até 10 de julho do ano da aplicação.</p>
+                    </article>
+                    <article className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                      <div className="text-[10px] font-black uppercase text-[#8DE0BF]">Julho a dezembro</div>
+                      <div className="mt-1 text-xs font-bold text-[#F0F7F2]">Campanha de brucelose · 2º semestre</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#C4D8CB]">Vacinação das fêmeas elegíveis de 3 a 8 meses; comprovação ao SVE até 10 de janeiro do ano seguinte.</p>
+                    </article>
+                    <article className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                      <div className="text-[10px] font-black uppercase text-[#8DE0BF]">Por idade · maternal</div>
+                      <div className="mt-1 text-xs font-bold text-[#F0F7F2]">Série inicial e reforço</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#C4D8CB]">Conferir o protocolo de clostridioses, IBR/BVD e leptospirose no maternal (aprox. 3 a 5 meses) e o reforço indicado, frequentemente após 30 dias.</p>
+                    </article>
+                    <article className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                      <div className="text-[10px] font-black uppercase text-[#8DE0BF]">Por reprodução · pré-parto</div>
+                      <div className="mt-1 text-xs font-bold text-[#F0F7F2]">Diarreia neonatal</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#C4D8CB]">Quando indicada, planejar doses para 60 e 30 dias antes do parto, conforme protocolo veterinário e bula.</p>
+                    </article>
+                  </div>
+                  <div className="space-y-2">
+                    {ANNUAL_VACCINATION_GUIDE.map((item) => (
+                      <article key={item.name} className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-[#F0F7F2]">{item.name}</div>
+                          <span className="rounded-full border border-[#47765B] px-2 py-1 text-[9px] font-bold text-[#8DE0BF]">{item.status}</span>
+                        </div>
+                        <div className="mt-1 text-[10px] font-semibold text-[#BBD2C4]">{item.audience}</div>
+                        <p className="mt-2 text-[11px] leading-relaxed text-[#DDECE1]">{item.schedule}</p>
+                        <p className="mt-1 text-[10px] leading-relaxed text-[#A9C5B5]">{item.note}</p>
+                        <a href={item.href} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-[10px] font-bold text-[#5BD7B2] underline">
+                          {item.source} ↗
+                        </a>
+                      </article>
+                    ))}
+                  </div>
+                  <div className="rounded-lg border border-[#806B39] bg-[#3C3520] p-3">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Febre aftosa · não incluir vacinação de rotina</div>
+                    <p className="mt-1 text-[10px] leading-relaxed text-[#F2E4BD]">
+                      O Brasil é reconhecido como livre de febre aftosa sem vacinação desde maio de 2025. Mantenha vigilância e notifique suspeitas ao Serviço Veterinário Oficial; não agende vacina de rotina contra aftosa.
+                    </p>
+                    <a href="https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/febre-aftosa/combate-febre-aftosa" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-[10px] font-bold text-[#F0C978] underline">
+                      Consultar orientação do MAPA ↗
+                    </a>
+                  </div>
+                  <p className="text-[9px] leading-relaxed text-[#91AD9C]">
+                    Referências: MAPA (PNCEBT, atualização de 10/12/2026; Portaria SDA/MAPA nº 1.633/2026) e Embrapa Gado de Corte (Calendário de manejos 2025). As vacinas orientativas não são obrigações nacionais uniformes. O médico-veterinário deve validar o protocolo da fazenda, a bula e as exigências estaduais antes de aplicar.
+                  </p>
+                </section>
+
                 <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
                   <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Histórico individual disponível</div>
                   <p className="mt-2 text-xs leading-relaxed text-[#C4D8CB]">
@@ -1230,6 +1376,15 @@ export default function CentroCognitivoRebanho({
 
             {activeTopic === "health" ? (
               <div className="space-y-3 p-4 md:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                  <div>
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#8DE0BF]">Planejamento preventivo</div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#C4D8CB]">Consulte o calendário anual de vacinas, as faixas etárias e as regras oficiais antes de programar aplicações.</p>
+                  </div>
+                  <button type="button" onClick={() => selectTopic("vaccination")} className="shrink-0 rounded-lg bg-[#DFF3E5] px-3 py-2 text-[10px] font-black text-[#17613A]">
+                    Abrir calendário vacinal →
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
                     <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">
@@ -1279,7 +1434,18 @@ export default function CentroCognitivoRebanho({
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Histórico individual encontrado</div>
                     {records?.treatments?.slice(0, 8).map((record, index) => (
-                      <IndividualRecord key={`treatment-${record.animal_id ?? "na"}-${index}`} title={record.tipo || "Tratamento"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
+                      <IndividualRecord
+                        key={`treatment-${record.animal_id ?? "na"}-${index}`}
+                        title={record.tipo || "Tratamento"}
+                        identifier={record.brinco}
+                        lot={record.lote}
+                        date={record.data_aplicacao}
+                        description={record.descricao}
+                        immunogen={record.imunogeno}
+                        immunogenBatch={record.lote_imunogeno}
+                        technicalResponsible={record.responsavel_tecnico}
+                        nextDose={record.proxima_dose}
+                      />
                     ))}
                     {records?.sanitary_events?.slice(0, 8).map((record, index) => (
                       <IndividualRecord key={`event-${record.animal_id ?? "na"}-${index}`} title={record.tipo || "Evento sanitário"} identifier={record.brinco} lot={record.lote} date={record.data_evento} description={record.descricao} />
