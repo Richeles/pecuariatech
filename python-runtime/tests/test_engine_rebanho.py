@@ -386,5 +386,150 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
         )
 
 
+    def test_versioned_sanitary_calendar_keeps_uf_risk_classification_pending(self):
+        context = preventive_context(
+            property_location={
+                "source_available": True,
+                "source_table": "public.pastagem",
+                "ufs": ["MS"],
+                "primary_uf": "MS",
+                "municipalities": ["Costa Rica"],
+                "status": "single_uf",
+                "brucellosis_risk_class": None,
+                "brucellosis_risk_class_source": None,
+            },
+            herd={
+                "total_animals": 1,
+                "female_animals": 1,
+                "female_animals_records": [],
+                "brucellosis_vaccine_records": [],
+            },
+        )
+
+        result = gerar_nura_preventiva(context)
+        calendar = result["records"]["sanitary_calendar"]
+        alert = next(
+            item for item in result["alerts"]
+            if item["id"] == "brucelose-campanha-2026"
+        )
+
+        self.assertEqual(calendar["rule_id"], "PNCEBT-BRUC-2026")
+        self.assertEqual(calendar["rule_version"], "1.0.0")
+        self.assertEqual(calendar["valid_from"], "2026-06-16")
+        self.assertEqual(calendar["property_ufs"], ["MS"])
+        self.assertEqual(calendar["applicability_status"], "uf_risk_classification_pending")
+        self.assertIsNone(calendar["brucellosis_risk_class"])
+        self.assertEqual(alert["rule_id"], "PNCEBT-BRUC-2026")
+        self.assertEqual(alert["rule_version"], "1.0.0")
+        self.assertEqual(alert["property_uf"], "MS")
+        self.assertIn(
+            "classificação oficial de risco para brucelose da UF da propriedade",
+            result["data_gaps"],
+        )
+        self.assertIn("não classifica obrigação nem atraso", alert["message"].lower())
+
+    def test_risk_a_exemption_requires_an_officially_sourced_classification(self):
+        context = preventive_context(
+            property_location={
+                "source_available": True,
+                "ufs": ["SC"],
+                "primary_uf": "SC",
+                "brucellosis_risk_class": "A",
+                "brucellosis_risk_class_source": (
+                    "https://www.gov.br/agricultura/pt-br/assuntos/saude-animal"
+                ),
+            },
+            herd={"female_animals": 1},
+        )
+
+        result = gerar_nura_preventiva(context)
+        calendar = result["records"]["sanitary_calendar"]
+        alert = next(
+            item for item in result["alerts"]
+            if item["id"] == "brucelose-campanha-2026"
+        )
+
+        self.assertEqual(calendar["applicability_status"], "exempted_risk_a")
+        self.assertEqual(calendar["brucellosis_risk_class"], "A")
+        self.assertEqual(alert["rule_applicability_status"], "exempted_risk_a")
+        self.assertIn("risco A", alert["message"])
+
+    def test_generic_brucellosis_label_does_not_confirm_b19_or_rb51(self):
+        context = preventive_context(
+            generated_at="2026-12-07T12:00:00Z",
+            herd={
+                "total_animals": 1,
+                "female_animals": 1,
+                "female_animals_with_birth_date": 1,
+                "birth_date_field_available": True,
+                "vaccine_type_field_available": True,
+                "female_animals_records": [{
+                    "animal_id": "female-generic",
+                    "brinco": "F-GEN",
+                    "data_nascimento": "2026-06-15",
+                }],
+                "brucellosis_vaccine_records": [{
+                    "animal_id": "female-generic",
+                    "imunogeno": "Vacina contra brucelose",
+                    "data_aplicacao": "2026-10-15",
+                    "lote_imunogeno": "LOTE-GEN",
+                    "responsavel_tecnico": "RT",
+                }],
+            },
+        )
+
+        result = gerar_nura_preventiva(context)
+        candidate = result["records"]["brucellosis_candidates"][0]
+
+        self.assertEqual(
+            candidate["status_registro"],
+            "registro_localizado_imunogeno_nao_confirmado",
+        )
+        self.assertIsNone(
+            candidate["registros_brucelose"][0]["imunogeno_confirmado"]
+        )
+
+    def test_older_female_without_confirmed_window_record_is_sent_for_history_review(self):
+        context = preventive_context(
+            generated_at="2026-12-07T12:00:00Z",
+            herd={
+                "total_animals": 1,
+                "female_animals": 1,
+                "female_animals_with_birth_date": 1,
+                "birth_date_field_available": True,
+                "vaccine_type_field_available": True,
+                "female_animals_records": [{
+                    "animal_id": "female-older",
+                    "brinco": "F-OLD",
+                    "lote": "L-OLD",
+                    "data_nascimento": "2026-01-01",
+                }],
+                "brucellosis_vaccine_records": [],
+            },
+        )
+
+        result = gerar_nura_preventiva(context)
+        review = result["records"]["brucellosis_regularization_review"]
+
+        self.assertEqual(len(review), 1)
+        self.assertEqual(review[0]["animal_id"], "female-older")
+        self.assertEqual(review[0]["status_registro"], "sem_registro_localizado")
+        self.assertIn("não prova", next(
+            item["message"] for item in result["alerts"]
+            if item["id"] == "brucelose-regularizacao-historico"
+        ).lower())
+        self.assertNotIn("está atrasada", " ".join(
+            item["message"] for item in result["alerts"]
+        ).lower())
+
+    def test_b19_or_rb51_must_be_explicitly_identified(self):
+        from engine_rebanho import _imunogeno_brucelose_confirmado
+
+        self.assertEqual(_imunogeno_brucelose_confirmado("B19"), "B19")
+        self.assertEqual(_imunogeno_brucelose_confirmado("RB-51"), "RB51")
+        self.assertIsNone(_imunogeno_brucelose_confirmado("Brucelose"))
+        self.assertIsNone(_imunogeno_brucelose_confirmado("Vacina Bovina"))
+
+
 if __name__ == "__main__":
     unittest.main()

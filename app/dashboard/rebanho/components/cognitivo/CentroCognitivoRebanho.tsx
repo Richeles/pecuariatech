@@ -13,6 +13,12 @@ type PreventiveAlert = {
   source_name?: string | null;
   source_url?: string | null;
   source_date?: string | null;
+  rule_id?: string | null;
+  rule_version?: string | null;
+  rule_valid_from?: string | null;
+  rule_valid_until?: string | null;
+  rule_applicability_status?: string | null;
+  property_uf?: string | null;
 };
 
 type NuraPreventiva = {
@@ -25,7 +31,7 @@ type NuraPreventiva = {
       lote: string | null;
       data_nascimento: string;
       idade_meses: number;
-      status_registro: "registro_localizado_na_janela" | "registro_localizado_data_indeterminada" | "registro_localizado_fora_da_janela" | "sem_registro_localizado";
+      status_registro: "registro_localizado_na_janela" | "registro_localizado_data_indeterminada" | "registro_localizado_fora_da_janela" | "registro_localizado_imunogeno_nao_confirmado" | "sem_registro_localizado";
       registros_brucelose: Array<{
         imunogeno: string | null;
         data_aplicacao: string | null;
@@ -34,6 +40,40 @@ type NuraPreventiva = {
         idade_na_aplicacao_meses: number | null;
       }>;
     }>;
+    brucellosis_regularization_review?: Array<{
+      animal_id: string | null;
+      brinco: string | null;
+      lote: string | null;
+      data_nascimento: string;
+      idade_meses: number;
+      status_registro: "registro_sem_imunogeno_confirmado" | "sem_registro_localizado";
+      registros_encontrados: number;
+      acao: string;
+    }>;
+    sanitary_calendar?: {
+      rule_id: string;
+      rule_version: string;
+      valid_from: string;
+      valid_until: string | null;
+      norm: string;
+      source_name: string;
+      source_url: string;
+      source_date: string;
+      minimum_age_months: number;
+      maximum_age_months: number;
+      property_ufs: string[];
+      primary_uf: string | null;
+      brucellosis_risk_class: string | null;
+      applicability_status: string;
+      campaign_windows: Array<{
+        semester: string;
+        year: number;
+        vaccination_start: string;
+        vaccination_end: string;
+        proof_deadline_iso: string;
+        proof_deadline: string;
+      }>;
+    };
     vaccinations?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null; imunogeno: string | null; lote_imunogeno: string | null; responsavel_tecnico: string | null; proxima_dose: string | null }>;
     generic_vaccination_dates?: Array<{ animal_id: string; brinco: string | null; lote: string | null; data_vacina: string; data_nascimento: string | null; imunogeno_identificado: boolean }>;
     treatments?: Array<{ animal_id: string | null; brinco: string | null; lote: string | null; tipo: string | null; descricao: string | null; data_aplicacao: string | null; imunogeno: string | null; lote_imunogeno: string | null; responsavel_tecnico: string | null; proxima_dose: string | null }>;
@@ -653,6 +693,58 @@ export default function CentroCognitivoRebanho({
 
             {activeTopic === "vaccination" && (
               <div className="space-y-3 p-4 md:p-5">
+                {records?.sanitary_calendar && (
+                  <div className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Calendário oficial versionado</div>
+                      <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">
+                        {records.sanitary_calendar.rule_id} · v{records.sanitary_calendar.rule_version}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#C4D8CB]">
+                      {records.sanitary_calendar.norm} · Vigência desde {civilDate(records.sanitary_calendar.valid_from)}.
+                      A classificação da UF não é presumida pelo sistema.
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="rounded-lg bg-[#153A2A] p-3">
+                        <div className="text-[9px] font-black uppercase text-[#A9C5B5]">UF da propriedade</div>
+                        <div className="mt-1 text-sm font-bold text-[#F0F7F2]">
+                          {records.sanitary_calendar.property_ufs.length
+                            ? records.sanitary_calendar.property_ufs.join(", ")
+                            : "Não informada"}
+                        </div>
+                      </div>
+                      <div className="rounded-lg bg-[#153A2A] p-3">
+                        <div className="text-[9px] font-black uppercase text-[#A9C5B5]">Aplicabilidade</div>
+                        <div className="mt-1 text-xs font-bold text-[#F0F7F2]">
+                          {records.sanitary_calendar.applicability_status === "exempted_risk_a"
+                            ? "Exceção nacional · risco A"
+                            : records.sanitary_calendar.applicability_status === "campaign_applies"
+                              ? "Classificação recebida · conferir regra estadual"
+                              : records.sanitary_calendar.applicability_status === "multiple_ufs_require_site_review"
+                                ? "Revisão por estabelecimento necessária"
+                                : "Classificação oficial da UF pendente"}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {records.sanitary_calendar.campaign_windows.map((window) => (
+                        <div key={window.semester} className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                          <div className="text-[10px] font-bold text-[#8DE0BF]">{window.semester} · {window.year}</div>
+                          <div className="mt-1 text-[11px] text-[#E1EEE5]">
+                            Vacinação: {civilDate(window.vaccination_start)} a {civilDate(window.vaccination_end)}
+                          </div>
+                          <div className="mt-1 text-[10px] text-[#A9C5B5]">
+                            Comprovação federal: {civilDate(window.proof_deadline_iso)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <a href={records.sanitary_calendar.source_url} target="_blank" rel="noopener noreferrer" className="inline-flex text-[10px] font-bold text-[#5BD7B2] underline">
+                      Consultar norma e fonte oficial ↗
+                    </a>
+                  </div>
+                )}
                 <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
                   <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Histórico individual disponível</div>
                   <p className="mt-2 text-xs leading-relaxed text-[#C4D8CB]">
@@ -695,12 +787,14 @@ export default function CentroCognitivoRebanho({
                     {records.brucellosis_candidates.map((candidate, index) => {
                       const statusLabel =
                         candidate.status_registro === "registro_localizado_na_janela"
-                          ? "Registro localizado na janela"
-                          : candidate.status_registro === "registro_localizado_data_indeterminada"
-                            ? "Registro localizado · data indeterminada"
-                            : candidate.status_registro === "registro_localizado_fora_da_janela"
-                              ? "Registro localizado fora da janela"
-                              : "Sem registro localizado no sistema";
+                          ? "Imunógeno confirmado na janela"
+                          : candidate.status_registro === "registro_localizado_imunogeno_nao_confirmado"
+                            ? "Imunógeno não confirmado"
+                            : candidate.status_registro === "registro_localizado_data_indeterminada"
+                              ? "Registro localizado · data indeterminada"
+                              : candidate.status_registro === "registro_localizado_fora_da_janela"
+                                ? "Registro localizado fora da janela"
+                                : "Sem registro localizado no sistema";
                       const statusClass =
                         candidate.status_registro === "registro_localizado_na_janela"
                           ? "bg-[#DFF3E5] text-[#17613A]"
@@ -735,6 +829,32 @@ export default function CentroCognitivoRebanho({
                     <p className="text-[10px] leading-relaxed text-[#E4D7B5]">
                       “Sem registro localizado” significa ausência de evidência no histórico consultado, não comprovação de que a vacinação não ocorreu. Confirme o registro no Serviço Veterinário Estadual e com o responsável técnico.
                     </p>
+                  </div>
+                ) : null}
+                {records?.brucellosis_regularization_review?.length ? (
+                  <div className="space-y-2 rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
+                    <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#F0C978]">
+                      Conferência de histórico · fêmeas acima de 8 meses
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#E4D7B5]">
+                      A lista identifica lacunas de registro de B19/RB51 na janela de 3 a 8 meses. Não declara falha vacinal: confira prontuário, atestado e marcação antes de qualquer regularização.
+                    </p>
+                    {records.brucellosis_regularization_review.map((animal) => (
+                      <article key={animal.animal_id || animal.brinco || animal.data_nascimento} className="rounded-lg border border-[#79663A] bg-[#4A3E25] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-[#FFF4D8]">
+                            Brinco {animal.brinco || animal.animal_id?.slice(0, 8) || "Não identificado"}{animal.lote ? " · Lote " + animal.lote : ""}
+                          </div>
+                          <span className="rounded-full bg-[#FFF0D5] px-2 py-1 text-[9px] font-black text-[#80520F]">
+                            {animal.status_registro === "sem_registro_localizado" ? "Sem registro localizado" : "Imunógeno não confirmado"}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[10px] text-[#E4D7B5]">
+                          {animal.idade_meses} meses · Nascimento {civilDate(animal.data_nascimento)} · Registros consultados: {animal.registros_encontrados}
+                        </div>
+                        <p className="mt-2 text-[10px] leading-relaxed text-[#E4D7B5]">{animal.acao}</p>
+                      </article>
+                    ))}
                   </div>
                 ) : null}
                 {records?.animals?.length ? (
@@ -1074,6 +1194,9 @@ export default function CentroCognitivoRebanho({
                               {alert.action && <p className="font-semibold">Próxima ação: {alert.action}</p>}
                               {alert.source_name && <p>Fonte: {alert.source_name}</p>}
                               {alert.source_date && <p>Referência: {civilDate(alert.source_date)}</p>}
+                              {alert.rule_id && <p>Regra: {alert.rule_id} · versão {alert.rule_version || "não informada"}</p>}
+                              {alert.rule_valid_from && <p>Vigência: {civilDate(alert.rule_valid_from)}{alert.rule_valid_until ? " até " + civilDate(alert.rule_valid_until) : " · vigente sem data final cadastrada"}</p>}
+                              {alert.property_uf && <p>UF aplicada: {alert.property_uf} · {alert.rule_applicability_status || "aplicabilidade pendente"}</p>}
                               {alert.source_url && <a href={alert.source_url} target="_blank" rel="noopener noreferrer" className="font-bold text-[#5BD7B2] underline">Consultar fonte ↗</a>}
                             </div>
                           )}
