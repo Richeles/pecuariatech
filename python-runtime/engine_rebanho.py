@@ -22,9 +22,9 @@ SOURCES = {
         "date": "2026-06-12",
     },
     "brucellosis_program": {
-        "name": "MAPA — PNCEBT",
-        "url": "https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/pncebt/controle-e-erradicacao-da-brucelose-e-tuberculose-pncebt",
-        "date": "2025-10-21",
+        "name": "MAPA — PNCEBT (página oficial atualizada em 10/12/2026)",
+        "url": "https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/pncebt/arquivos/vacinacao-contra-brucelose",
+        "date": "2026-12-10",
     },
     "foot_and_mouth": {
         "name": "MAPA — Vigilância à Febre Aftosa",
@@ -40,6 +40,46 @@ SOURCES = {
         "name": "Embrapa Agricultura Digital — Documentos 187 (2022)",
         "url": "https://www.infoteca.cnptia.embrapa.br/infoteca/bitstream/doc/1149714/1/Doc187-2022.pdf",
         "date": "2022-12-01",
+    },
+}
+
+
+BRUCELLOSIS_CAMPAIGN_RULE = {
+    "rule_id": "PNCEBT-BRUC-2026",
+    "rule_version": "1.0.0",
+    "valid_from": "2026-06-16",
+    "valid_until": None,
+    "norm": "Portaria SDA/MAPA nº 1.633, de 12 de junho de 2026",
+    "source_name": "MAPA — Campanha Nacional de Vacinação contra Brucelose",
+    "source_url": "https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/pncebt/principais-normas-pncebt/portaria-1-633-de-12-de-junho-de-2026.pdf",
+    "source_date": "2026-06-16",
+    "minimum_age_months": 3,
+    "maximum_age_months": 8,
+    "eligible_sexes": ["fêmeas"],
+    "species_scope": ["bovinos", "bubalinos"],
+    "vaccines": {
+        "B19": "Vacina de referência para fêmeas bovinas e bubalinas na janela de 3 a 8 meses.",
+        "RB51": "Alternativa de regularização para fêmeas bovinas; não presumir uso em bubalinos.",
+    },
+    "campaign_windows": [
+        {
+            "semester": "1º semestre",
+            "vaccination_start_month": 1,
+            "vaccination_end_month": 6,
+            "proof_deadline": "10 de julho do ano da aplicação",
+        },
+        {
+            "semester": "2º semestre",
+            "vaccination_start_month": 7,
+            "vaccination_end_month": 12,
+            "proof_deadline": "10 de janeiro do ano seguinte",
+        },
+    ],
+    "risk_a_exemption": True,
+    "responsibility": "Médico-veterinário cadastrado no Serviço Veterinário Estadual.",
+    "marking": {
+        "B19": "Algarismo final do ano da vacinação, no lado esquerdo da face.",
+        "RB51": "Marca V, no lado esquerdo da face.",
     },
 }
 
@@ -73,6 +113,7 @@ def _alerta(
     fonte,
     confianca="high",
     referencia_override=None,
+    rule_metadata=None,
 ):
     referencia = (
         referencia_override
@@ -90,6 +131,18 @@ def _alerta(
         "source_url": referencia.get("url"),
         "source_date": referencia.get("date"),
     }
+    if isinstance(rule_metadata, dict):
+        for key in (
+            "rule_id",
+            "rule_version",
+            "rule_valid_from",
+            "rule_valid_until",
+            "rule_applicability_status",
+            "property_uf",
+        ):
+            if key in rule_metadata:
+                alert[key] = rule_metadata[key]
+    return alert
 
 
 def _data_contexto(contexto):
@@ -124,6 +177,95 @@ def _idade_em_meses(data_nascimento, data_referencia):
     return meses
 
 
+def _brucellosis_calendar(hoje, property_location):
+    """Build a traceable calendar snapshot from the currently versioned MAPA rule."""
+    location = property_location if isinstance(property_location, dict) else {}
+    raw_ufs = location.get("ufs")
+    ufs = sorted({
+        str(uf).strip().upper()
+        for uf in (raw_ufs if isinstance(raw_ufs, list) else [])
+        if re.fullmatch(r"[A-Z]{2}", str(uf).strip().upper())
+    })
+    primary_uf = location.get("primary_uf")
+    if not primary_uf and len(ufs) == 1:
+        primary_uf = ufs[0]
+    if primary_uf:
+        primary_uf = str(primary_uf).strip().upper()
+        if not re.fullmatch(r"[A-Z]{2}", primary_uf):
+            primary_uf = None
+
+    supplied_risk = str(location.get("brucellosis_risk_class") or "").strip().upper()
+    risk_source = location.get("brucellosis_risk_class_source")
+    risk_class = supplied_risk if supplied_risk in {"A", "B", "C", "D", "E"} and risk_source else None
+
+    if risk_class == "A":
+        applicability = "exempted_risk_a"
+    elif risk_class in {"B", "C", "D", "E"}:
+        applicability = "campaign_applies"
+    elif len(ufs) > 1:
+        applicability = "multiple_ufs_require_site_review"
+    elif primary_uf:
+        applicability = "uf_risk_classification_pending"
+    elif location.get("source_available") is False:
+        applicability = "location_source_unavailable"
+    else:
+        applicability = "property_uf_missing"
+
+    current_year = hoje.year
+    rule = BRUCELLOSIS_CAMPAIGN_RULE
+    return {
+        "rule_id": rule["rule_id"],
+        "rule_version": rule["rule_version"],
+        "valid_from": rule["valid_from"],
+        "valid_until": rule["valid_until"],
+        "norm": rule["norm"],
+        "source_name": rule["source_name"],
+        "source_url": rule["source_url"],
+        "source_date": rule["source_date"],
+        "minimum_age_months": rule["minimum_age_months"],
+        "maximum_age_months": rule["maximum_age_months"],
+        "eligible_sexes": rule["eligible_sexes"],
+        "species_scope": rule["species_scope"],
+        "vaccines": rule["vaccines"],
+        "campaign_windows": [
+            {
+                **rule["campaign_windows"][0],
+                "year": current_year,
+                "vaccination_start": f"{current_year}-01-01",
+                "vaccination_end": f"{current_year}-06-30",
+                "proof_deadline_iso": f"{current_year}-07-10",
+            },
+            {
+                **rule["campaign_windows"][1],
+                "year": current_year,
+                "vaccination_start": f"{current_year}-07-01",
+                "vaccination_end": f"{current_year}-12-31",
+                "proof_deadline_iso": f"{current_year + 1}-01-10",
+            },
+        ],
+        "risk_a_exemption": rule["risk_a_exemption"],
+        "responsibility": rule["responsibility"],
+        "marking": rule["marking"],
+        "property_ufs": ufs,
+        "primary_uf": primary_uf,
+        "brucellosis_risk_class": risk_class,
+        "risk_class_source": risk_source if risk_class else None,
+        "applicability_status": applicability,
+        "location_source": location.get("source_table"),
+        "location_status": location.get("status"),
+    }
+
+
+def _imunogeno_brucelose_confirmado(valor):
+    """Return B19/RB51 only when the stored immunogen is explicitly identified."""
+    texto = str(valor or "").upper()
+    if re.search(r"(?<![A-Z0-9])B\s*-?\s*19(?![A-Z0-9])", texto):
+        return "B19"
+    if re.search(r"(?<![A-Z0-9])RB\s*-?\s*51(?![A-Z0-9])", texto):
+        return "RB51"
+    return None
+
+
 def _acompanhar_janela_brucelose(femeas, registros, hoje):
     registros_por_animal = {}
     for registro in (registros if isinstance(registros, list) else []):
@@ -145,14 +287,21 @@ def _acompanhar_janela_brucelose(femeas, registros, hoje):
 
         identificados = registros_por_animal.get(str(animal.get("animal_id") or ""), [])
         aplicados_na_janela = []
+        imunogeno_indeterminado = []
         datas_indeterminadas = []
+        registros_fora_da_janela = []
+
         for registro in identificados:
             idade_na_aplicacao = _idade_em_meses(
                 nascimento,
                 registro.get("data_aplicacao"),
             )
+            imunogeno_confirmado = _imunogeno_brucelose_confirmado(
+                registro.get("imunogeno")
+            )
             detalhe = {
                 "imunogeno": registro.get("imunogeno"),
+                "imunogeno_confirmado": imunogeno_confirmado,
                 "data_aplicacao": registro.get("data_aplicacao"),
                 "lote_imunogeno": registro.get("lote_imunogeno"),
                 "responsavel_tecnico": registro.get("responsavel_tecnico"),
@@ -160,14 +309,20 @@ def _acompanhar_janela_brucelose(femeas, registros, hoje):
             }
             if idade_na_aplicacao is None:
                 datas_indeterminadas.append(detalhe)
-            elif 3 <= idade_na_aplicacao <= 8:
+            elif 3 <= idade_na_aplicacao <= 8 and imunogeno_confirmado:
                 aplicados_na_janela.append(detalhe)
+            elif 3 <= idade_na_aplicacao <= 8:
+                imunogeno_indeterminado.append(detalhe)
+            else:
+                registros_fora_da_janela.append(detalhe)
 
         if aplicados_na_janela:
             status = "registro_localizado_na_janela"
+        elif imunogeno_indeterminado:
+            status = "registro_localizado_imunogeno_nao_confirmado"
         elif datas_indeterminadas:
             status = "registro_localizado_data_indeterminada"
-        elif identificados:
+        elif registros_fora_da_janela:
             status = "registro_localizado_fora_da_janela"
         else:
             status = "sem_registro_localizado"
@@ -179,23 +334,76 @@ def _acompanhar_janela_brucelose(femeas, registros, hoje):
             "data_nascimento": nascimento.isoformat(),
             "idade_meses": idade_meses,
             "status_registro": status,
-            "registros_brucelose": aplicados_na_janela or datas_indeterminadas or [
-                {
-                    "imunogeno": item.get("imunogeno"),
-                    "data_aplicacao": item.get("data_aplicacao"),
-                    "lote_imunogeno": item.get("lote_imunogeno"),
-                    "responsavel_tecnico": item.get("responsavel_tecnico"),
-                    "idade_na_aplicacao_meses": _idade_em_meses(
-                        nascimento,
-                        item.get("data_aplicacao"),
-                    ),
-                }
-                for item in identificados
-            ],
+            "registros_brucelose": (
+                aplicados_na_janela
+                or imunogeno_indeterminado
+                or datas_indeterminadas
+                or registros_fora_da_janela
+            ),
         })
 
     return candidatos
 
+
+def _acompanhar_regularizacao_brucelose(femeas, registros, hoje):
+    """List older females whose 3–8-month vaccination history needs confirmation."""
+    registros_por_animal = {}
+    for registro in (registros if isinstance(registros, list) else []):
+        if not isinstance(registro, dict):
+            continue
+        animal_id = registro.get("animal_id")
+        if animal_id:
+            registros_por_animal.setdefault(str(animal_id), []).append(registro)
+
+    revisoes = []
+    for animal in (femeas if isinstance(femeas, list) else []):
+        if not isinstance(animal, dict):
+            continue
+        nascimento = _data_iso(animal.get("data_nascimento"))
+        idade_meses = _idade_em_meses(nascimento, hoje) if nascimento else None
+        if idade_meses is None or idade_meses <= 8:
+            continue
+
+        registros_animal = registros_por_animal.get(str(animal.get("animal_id") or ""), [])
+        registros_confirmados = []
+        for registro in registros_animal:
+            idade_na_aplicacao = _idade_em_meses(
+                nascimento,
+                registro.get("data_aplicacao"),
+            )
+            imunogeno = _imunogeno_brucelose_confirmado(registro.get("imunogeno"))
+            if imunogeno and idade_na_aplicacao is not None and 3 <= idade_na_aplicacao <= 8:
+                registros_confirmados.append({
+                    "imunogeno": imunogeno,
+                    "data_aplicacao": registro.get("data_aplicacao"),
+                    "lote_imunogeno": registro.get("lote_imunogeno"),
+                    "responsavel_tecnico": registro.get("responsavel_tecnico"),
+                    "idade_na_aplicacao_meses": idade_na_aplicacao,
+                })
+
+        if registros_confirmados:
+            continue
+
+        revisoes.append({
+            "animal_id": animal.get("animal_id"),
+            "brinco": animal.get("brinco"),
+            "lote": animal.get("lote"),
+            "data_nascimento": nascimento.isoformat(),
+            "idade_meses": idade_meses,
+            "status_registro": (
+                "registro_sem_imunogeno_confirmado"
+                if registros_animal
+                else "sem_registro_localizado"
+            ),
+            "registros_encontrados": len(registros_animal),
+            "acao": (
+                "Conferir histórico e atestado com o médico-veterinário cadastrado; "
+                "se a ausência de vacinação for confirmada, avaliar regularização "
+                "conforme PNCEBT e orientação do Serviço Veterinário Estadual."
+            ),
+        })
+
+    return revisoes
 
 def gerar_nura_preventiva(contexto):
     """Gera alertas preventivos rastreáveis sem inventar dados ou diagnósticos."""
@@ -205,13 +413,20 @@ def gerar_nura_preventiva(contexto):
     telemetry = contexto.get("telemetry") or {}
     pasture = contexto.get("pasture") or {}
     climate = contexto.get("climate") or {}
+    property_location = contexto.get("property_location") or {}
 
     hoje = _data_contexto(contexto)
+    sanitary_calendar = _brucellosis_calendar(hoje, property_location)
     alertas = []
     pendencias = []
     femeas_evidencia = herd.get("female_animals_records") or []
     registros_brucelose = herd.get("brucellosis_vaccine_records") or []
     candidatos_brucelose = _acompanhar_janela_brucelose(
+        femeas_evidencia,
+        registros_brucelose,
+        hoje,
+    )
+    revisoes_regularizacao_brucelose = _acompanhar_regularizacao_brucelose(
         femeas_evidencia,
         registros_brucelose,
         hoje,
@@ -270,42 +485,110 @@ def gerar_nura_preventiva(contexto):
         )
 
     if femeas > 0:
-        if hoje.month >= 7:
-            janela = (
-                f"A etapa de vacinação do segundo semestre de {hoje.year} "
-                f"vai de julho a dezembro; a comprovação federal está prevista "
-                f"até 10 de janeiro de {hoje.year + 1}, ressalvados prazos estaduais "
-                f"anteriores aplicáveis."
+        janela = (
+            f"Primeiro semestre: vacinação de janeiro a junho, com comprovação "
+            f"até 10 de julho de {hoje.year}; segundo semestre: vacinação de "
+            f"julho a dezembro, com comprovação até 10 de janeiro de {hoje.year + 1}. "
+            "Atos estaduais anteriores podem manter prazos próprios de comprovação, "
+            "mas não alteram os períodos nacionais de vacinação."
+        )
+        aplicabilidade = sanitary_calendar["applicability_status"]
+        uf = sanitary_calendar.get("primary_uf")
+        classe = sanitary_calendar.get("brucellosis_risk_class")
+
+        if aplicabilidade == "exempted_risk_a":
+            contexto_uf = (
+                f"A UF {uf} foi informada com classificação de risco A, "
+                "portanto a obrigatoriedade da campanha nacional é excepcionada "
+                "pela Portaria. As demais regras estaduais devem ser conferidas."
+            )
+        elif aplicabilidade == "campaign_applies":
+            contexto_uf = (
+                f"A UF {uf} foi informada com classificação de risco {classe}; "
+                "a exceção de risco A não foi indicada no contexto recebido."
+            )
+        elif aplicabilidade == "multiple_ufs_require_site_review":
+            contexto_uf = (
+                "Foram encontradas propriedades/pastagens em mais de uma UF. "
+                "A aplicabilidade precisa ser avaliada por estabelecimento, "
+                "sem aplicar uma única classificação a toda a conta."
+            )
+        elif uf:
+            contexto_uf = (
+                f"A UF {uf} está cadastrada na pastagem, mas sua classificação "
+                "de risco vigente para brucelose ainda não foi confirmada por fonte "
+                "oficial no contexto desta consulta. Como a Portaria excepciona "
+                "UFs de risco A, este aviso não classifica obrigação nem atraso."
             )
         else:
-            janela = (
-                f"A etapa de vacinação do primeiro semestre de {hoje.year} "
-                f"vai de janeiro a junho; a comprovação federal está prevista "
-                f"até 10 de julho de {hoje.year}, ressalvados prazos estaduais "
-                f"anteriores aplicáveis."
+            contexto_uf = (
+                "A UF da propriedade não está confirmada no cadastro de pastagem; "
+                "a aplicabilidade da campanha, inclusive a exceção de risco A, "
+                "permanece indeterminada."
             )
 
+        rule_metadata = {
+            "rule_id": sanitary_calendar["rule_id"],
+            "rule_version": sanitary_calendar["rule_version"],
+            "rule_valid_from": sanitary_calendar["valid_from"],
+            "rule_valid_until": sanitary_calendar["valid_until"],
+            "rule_applicability_status": aplicabilidade,
+            "property_uf": uf,
+        }
         alertas.append(
             _alerta(
                 "brucelose-campanha-2026",
                 "info",
-                "Calendário oficial de brucelose",
+                "Calendário sanitário versionado — PNCEBT / brucelose",
                 (
-                    "O PNCEBT prevê vacinação de fêmeas bovinas e bubalinas "
-                    "entre 3 e 8 meses. A Portaria SDA/MAPA nº 1.633/2026 "
-                    "estabelece as etapas semestrais, mas exclui da obrigatoriedade "
-                    "da campanha as UFs classificadas em risco A. "
+                    "A regra vigente prevê vacinação de fêmeas bovinas e bubalinas "
+                    "entre 3 e 8 meses. B19 é a vacina de referência; RB51 é alternativa "
+                    "de regularização para bovinos, sob responsabilidade de médico-veterinário "
+                    "cadastrado no Serviço Veterinário Estadual. "
                     + janela
-                    + " A UF e a classificação sanitária da propriedade ainda "
-                    "não estão cadastradas, portanto a aplicabilidade local "
-                    "precisa ser confirmada."
+                    + " "
+                    + contexto_uf
+                    + " A ausência de registro no sistema não comprova ausência de vacinação."
                 ),
                 (
-                    "Confirme a UF e a regra estadual vigente com o Serviço "
-                    "Veterinário Estadual e o médico-veterinário cadastrado."
+                    "Confira nascimento, imunógeno (B19/RB51), data, lote, marcação "
+                    "e responsável técnico. Confirme classificação da UF e comprovação "
+                    "com o Serviço Veterinário Estadual antes de concluir a situação."
                 ),
                 "brucellosis_campaign",
-                "high",
+                "high" if aplicabilidade in {"campaign_applies", "exempted_risk_a"} else "partial",
+                rule_metadata=rule_metadata,
+            )
+        )
+
+    if revisoes_regularizacao_brucelose:
+        alertas.append(
+            _alerta(
+                "brucelose-regularizacao-historico",
+                "attention",
+                "Conferir histórico de fêmeas acima de 8 meses",
+                (
+                    f"Foram identificadas {len(revisoes_regularizacao_brucelose)} fêmea(s) "
+                    "com mais de 8 meses sem registro confirmado de B19/RB51 aplicado "
+                    "entre 3 e 8 meses. Isso representa uma lacuna de evidência, não prova "
+                    "que a vacinação deixou de ocorrer. A orientação oficial prevê "
+                    "regularização com RB51 para bezerras bovinas não vacinadas na janela; "
+                    "a conduta deve ser confirmada pelo médico-veterinário cadastrado."
+                ),
+                (
+                    "Conferir prontuário, atestado e marcação do animal. Se a ausência "
+                    "de vacinação for confirmada, solicitar orientação ao médico-veterinário "
+                    "e ao Serviço Veterinário Estadual sobre a regularização."
+                ),
+                "brucellosis_program",
+                "partial",
+                rule_metadata={
+                    "rule_id": sanitary_calendar["rule_id"],
+                    "rule_version": sanitary_calendar["rule_version"],
+                    "rule_valid_from": sanitary_calendar["valid_from"],
+                    "rule_applicability_status": aplicabilidade if "aplicabilidade" in locals() else sanitary_calendar["applicability_status"],
+                    "property_uf": sanitary_calendar.get("primary_uf"),
+                },
             )
         )
 
@@ -675,11 +958,16 @@ def gerar_nura_preventiva(contexto):
         "data_gaps": sorted(set(pendencias)),
         "records": {
             "brucellosis_candidates": candidatos_brucelose,
+            "brucellosis_regularization_review": revisoes_regularizacao_brucelose,
+            "sanitary_calendar": sanitary_calendar,
         },
         "evidence": {
             "animals": total_animais,
             "females": femeas,
             "females_in_brucellosis_age_range": len(candidatos_brucelose),
+            "females_beyond_window_requiring_history_review": len(revisoes_regularizacao_brucelose),
+            "property_ufs": sanitary_calendar["property_ufs"],
+            "property_uf_applicability": sanitary_calendar["applicability_status"],
             "females_with_generic_vaccine_date": femeas_com_data,
             "birth_date_available": campo_nascimento,
             "vaccine_type_available": campo_tipo_vacina,
