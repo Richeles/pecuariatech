@@ -64,6 +64,8 @@ type PastureRow = {
   longitude: number | string | null;
   area: number | string | null;
   capacidade_suporte: number | string | null;
+  estado: string | null;
+  municipio: string | null;
 };
 
 type PaddockRow = {
@@ -307,7 +309,7 @@ export async function GET(request: NextRequest) {
           .maybeSingle(),
         dataClient
           .from("pastagem")
-          .select("id,nome,latitude,longitude,area,capacidade_suporte")
+          .select("id,nome,latitude,longitude,area,capacidade_suporte,estado,municipio")
           .eq("user_id", user.id)
           .limit(100),
         dataClient
@@ -388,6 +390,23 @@ export async function GET(request: NextRequest) {
     const telemetry = (telemetryResult.data ?? []) as SensorRow[];
     const pastures = (pasturesResult.data ?? []) as PastureRow[];
     const paddocks = (paddocksResult.data ?? []) as PaddockRow[];
+    const propertyUfs = Array.from(new Set(
+      pastures
+        .map((pasture) => (pasture.estado ?? "").trim().toUpperCase())
+        .filter((uf) => /^[A-Z]{2}$/.test(uf))
+    )).sort();
+    const propertyMunicipalities = Array.from(new Set(
+      pastures
+        .map((pasture) => (pasture.municipio ?? "").trim())
+        .filter((municipio) => municipio.length > 0)
+    )).sort((left, right) => left.localeCompare(right, "pt-BR"));
+    const propertyLocationStatus = pasturesResult.error
+      ? "source_unavailable"
+      : propertyUfs.length === 1
+        ? "single_uf"
+        : propertyUfs.length > 1
+          ? "multiple_ufs"
+          : "uf_missing";
 
     const vaccineTreatmentRecords = treatments.filter(includesVaccineLabel);
     const vaccineRecordsWithImmunogen = vaccineTreatmentRecords.filter(
@@ -538,6 +557,16 @@ export async function GET(request: NextRequest) {
 
     const preventiveContext = {
       generated_at: new Date().toISOString(),
+      property_location: {
+        source_available: !pasturesResult.error,
+        source_table: "public.pastagem",
+        ufs: propertyUfs,
+        primary_uf: propertyUfs.length === 1 ? propertyUfs[0] : null,
+        municipalities: propertyMunicipalities,
+        status: propertyLocationStatus,
+        brucellosis_risk_class: null,
+        brucellosis_risk_class_source: null,
+      },
       herd: {
         female_animals_records: females.map((animal) => ({
           animal_id: animal.id,
