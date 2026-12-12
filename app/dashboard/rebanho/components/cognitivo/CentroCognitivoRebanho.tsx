@@ -257,7 +257,9 @@ function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data" | "ra
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
-  if (/brucelose|aftosa|raiva|vacina|vacin/.test(text)) return "vaccination";
+  // Alertas de vigilância epidemiológica não são campanhas de vacinação.
+  if (alert.id === "febre-aftosa-sem-vacinacao" || alert.id === "raiva-focos-locais") return "health";
+  if (/brucelose|vacina|vacin/.test(text)) return "vaccination";
   if (/\bgmd\b|ganho medio|ganho de peso|peso evolutivo/.test(text)) return "gmd";
   if (/sanidade|sanitario|tratamento|historico sanit|evento sanit|imun/.test(text)) return "health";
   if (/clima|temperatura|telemetria|termic|thi/.test(text)) return "climate";
