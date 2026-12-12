@@ -624,7 +624,7 @@ export async function POST(req: NextRequest) {
         const alertTitle = asTrimmedText(body.alert_title, 240);
         const alertMessage = asTrimmedText(body.alert_message, 2000);
         const title = asTrimmedText(body.titulo, 180);
-        const description = asTrimmedText(body.descricao, 2000);
+        const description = asTrimmedText(body.descricao, 2000) || alertMessage;
         const responsible = asTrimmedText(body.responsavel, 180);
         const dueDate = body.prazo;
         const priority = body.prioridade ?? "normal";
@@ -779,6 +779,12 @@ export async function POST(req: NextRequest) {
           { status: 404 }
         );
       }
+      if (!isPreventiveActionStatus(currentAction.status)) {
+        return NextResponse.json(
+          { ok: false, error: "A situação atual da ação é inválida." },
+          { status: 409 }
+        );
+      }
       if (currentAction.status === "concluida" || currentAction.status === "cancelada") {
         return NextResponse.json(
           { ok: false, error: "Ações concluídas ou canceladas não podem ser reabertas nesta versão." },
@@ -839,7 +845,7 @@ export async function POST(req: NextRequest) {
 
       const nextDescription = body.descricao === undefined
         ? currentAction.descricao
-        : asTrimmedText(body.descricao, 2000);
+        : asTrimmedText(body.descricao, 2000) ?? currentAction.descricao;
       const nextEvidenceText = body.evidencia_texto === undefined
         ? currentAction.evidencia_texto
         : asTrimmedText(body.evidencia_texto, 2000);
