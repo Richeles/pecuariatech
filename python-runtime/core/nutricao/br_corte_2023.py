@@ -116,15 +116,17 @@ def calcular_brcorte_2023(data: dict[str, Any]) -> dict[str, Any]:
     pc = _finite_number(data.get("peso_corporal_kg"), "peso_corporal_kg")
     gmd = _finite_number(data.get("gmd_kg_dia"), "gmd_kg_dia")
 
-    if not 180 <= pc <= 700:
+    # Conservative operational envelope based on the zebu feedlot datasets
+    # summarized in BR-CORTE 2023, Chapter 2 (Tables 2.1 and 2.5).
+    if not 251 <= pc <= 593:
         raise BrCorteInputError(
-            "Peso corporal fora da faixa operacional configurada (180 a 700 kg). "
-            "Não extrapole o modelo automaticamente."
+            "Peso corporal fora da faixa observada adotada nesta homologação (251 a 593 kg). "
+            "O motor não extrapola automaticamente."
         )
-    if not 0.1 <= gmd <= 2.5:
+    if not 0.63 <= gmd <= 2.32:
         raise BrCorteInputError(
-            "GMD fora da faixa operacional configurada (0,1 a 2,5 kg/dia). "
-            "Não extrapole o modelo automaticamente."
+            "GMD fora da faixa observada adotada nesta homologação (0,63 a 2,32 kg/dia). "
+            "O motor não extrapola automaticamente."
         )
 
     # Chapter 2, Eq. 2.1: dry matter intake for zebu animals in feedlot.
@@ -241,7 +243,7 @@ def calcular_brcorte_2023(data: dict[str, Any]) -> dict[str, Any]:
         "bloqueios_recomendacao": [
             "O cálculo atual estima exigências; ainda não compara a dieta total efetivamente consumida.",
             "Não foi realizada validação técnica das análises laboratoriais.",
-            "Não há neste cálculo correção ambiental por calor, umidade, radiação ou manejo.",
+            "O fator ambiental da eficiência de mantença foi fixado em 1,0, conforme o exemplo de referência; não foi aplicada correção por calor, umidade, radiação ou manejo.",
             "A formulação de dose e a recomendação de suplemento ainda não estão habilitadas.",
         ],
         "premissas": [
@@ -249,6 +251,7 @@ def calcular_brcorte_2023(data: dict[str, Any]) -> dict[str, Any]:
             "Fator ambiental de eficiência da mantença fixado em 1,0, como no exemplo publicado.",
             "GMD é entrada explícita do operador: pode representar meta ou medição; o motor não o estima.",
             "PCVZ equivalente usa a referência de 517 kg para o exemplo zebuíno macho não castrado.",
+            "Faixa operacional desta homologação: PC 251–593 kg e GMD 0,63–2,32 kg/dia, baseada nos conjuntos de dados zebuínos em confinamento descritos no capítulo 2.",
             "O motor não converte composição em matéria natural para matéria seca sem fator de MS conhecido.",
         ],
         "equacoes": [
