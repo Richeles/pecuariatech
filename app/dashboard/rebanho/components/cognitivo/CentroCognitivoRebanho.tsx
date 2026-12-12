@@ -837,7 +837,7 @@ export default function CentroCognitivoRebanho({
                 {records?.sanitary_calendar && (
                   <div className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Calendário oficial versionado</div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Brucelose · calendário oficial versionado</div>
                       <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">
                         {records.sanitary_calendar.rule_id} · v{records.sanitary_calendar.rule_version}
                       </span>
@@ -886,6 +886,68 @@ export default function CentroCognitivoRebanho({
                     </a>
                   </div>
                 )}
+                <section className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Calendário vacinal anual de referência · {new Date().getUTCFullYear()}</div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[#C4D8CB]">
+                        Guia para bovinos e bubalinos. Não existe um único calendário mensal obrigatório para todas as fazendas: a agenda deve acompanhar idade, data da última dose, reprodução, risco epidemiológico, bula e regra do Serviço Veterinário Estadual.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">Guia orientativo + regra oficial</span>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <article className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                      <div className="text-[10px] font-black uppercase text-[#8DE0BF]">Janeiro a junho</div>
+                      <div className="mt-1 text-xs font-bold text-[#F0F7F2]">Campanha de brucelose · 1º semestre</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#C4D8CB]">Vacinação das fêmeas elegíveis de 3 a 8 meses; comprovação ao SVE até 10 de julho do ano da aplicação.</p>
+                    </article>
+                    <article className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                      <div className="text-[10px] font-black uppercase text-[#8DE0BF]">Julho a dezembro</div>
+                      <div className="mt-1 text-xs font-bold text-[#F0F7F2]">Campanha de brucelose · 2º semestre</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#C4D8CB]">Vacinação das fêmeas elegíveis de 3 a 8 meses; comprovação ao SVE até 10 de janeiro do ano seguinte.</p>
+                    </article>
+                    <article className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                      <div className="text-[10px] font-black uppercase text-[#8DE0BF]">Por idade · maternal</div>
+                      <div className="mt-1 text-xs font-bold text-[#F0F7F2]">Série inicial e reforço</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#C4D8CB]">Conferir o protocolo de clostridioses, IBR/BVD e leptospirose no maternal (aprox. 3 a 5 meses) e o reforço indicado, frequentemente após 30 dias.</p>
+                    </article>
+                    <article className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                      <div className="text-[10px] font-black uppercase text-[#8DE0BF]">Por reprodução · pré-parto</div>
+                      <div className="mt-1 text-xs font-bold text-[#F0F7F2]">Diarreia neonatal</div>
+                      <p className="mt-1 text-[10px] leading-relaxed text-[#C4D8CB]">Quando indicada, planejar doses para 60 e 30 dias antes do parto, conforme protocolo veterinário e bula.</p>
+                    </article>
+                  </div>
+                  <div className="space-y-2">
+                    {ANNUAL_VACCINATION_GUIDE.map((item) => (
+                      <article key={item.name} className="rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-[#F0F7F2]">{item.name}</div>
+                          <span className="rounded-full border border-[#47765B] px-2 py-1 text-[9px] font-bold text-[#8DE0BF]">{item.status}</span>
+                        </div>
+                        <div className="mt-1 text-[10px] font-semibold text-[#BBD2C4]">{item.audience}</div>
+                        <p className="mt-2 text-[11px] leading-relaxed text-[#DDECE1]">{item.schedule}</p>
+                        <p className="mt-1 text-[10px] leading-relaxed text-[#A9C5B5]">{item.note}</p>
+                        <a href={item.href} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-[10px] font-bold text-[#5BD7B2] underline">
+                          {item.source} ↗
+                        </a>
+                      </article>
+                    ))}
+                  </div>
+                  <div className="rounded-lg border border-[#806B39] bg-[#3C3520] p-3">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Febre aftosa · não incluir vacinação de rotina</div>
+                    <p className="mt-1 text-[10px] leading-relaxed text-[#F2E4BD]">
+                      O Brasil é reconhecido como livre de febre aftosa sem vacinação desde maio de 2025. Mantenha vigilância e notifique suspeitas ao Serviço Veterinário Oficial; não agende vacina de rotina contra aftosa.
+                    </p>
+                    <a href="https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/febre-aftosa/combate-febre-aftosa" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-[10px] font-bold text-[#F0C978] underline">
+                      Consultar orientação do MAPA ↗
+                    </a>
+                  </div>
+                  <p className="text-[9px] leading-relaxed text-[#91AD9C]">
+                    Referências: MAPA (PNCEBT, atualização de 10/12/2026; Portaria SDA/MAPA nº 1.633/2026) e Embrapa Gado de Corte (Calendário de manejos 2025). As vacinas orientativas não são obrigações nacionais uniformes. O médico-veterinário deve validar o protocolo da fazenda, a bula e as exigências estaduais antes de aplicar.
+                  </p>
+                </section>
+
                 <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
                   <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Histórico individual disponível</div>
                   <p className="mt-2 text-xs leading-relaxed text-[#C4D8CB]">
@@ -1314,6 +1376,15 @@ export default function CentroCognitivoRebanho({
 
             {activeTopic === "health" ? (
               <div className="space-y-3 p-4 md:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                  <div>
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#8DE0BF]">Planejamento preventivo</div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#C4D8CB]">Consulte o calendário anual de vacinas, as faixas etárias e as regras oficiais antes de programar aplicações.</p>
+                  </div>
+                  <button type="button" onClick={() => selectTopic("vaccination")} className="shrink-0 rounded-lg bg-[#DFF3E5] px-3 py-2 text-[10px] font-black text-[#17613A]">
+                    Abrir calendário vacinal →
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
                     <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">
