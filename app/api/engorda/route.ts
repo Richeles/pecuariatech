@@ -150,21 +150,41 @@ export async function GET(request: NextRequest) {
         { status: gate.httpStatus }
       );
     }
-    const { data, error } = await db
-      .from("engorda")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("data_inicio", { ascending: false });
+    const [lotesResult, resumoResult] = await Promise.all([
+      db
+        .from("engorda")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("data_inicio", { ascending: false }),
+      db
+        .from("vw_engorda")
+        .select("gmd_medio,peso_inicial_medio,peso_final_medio,duracao_media,total_lotes,ultima_atualizacao")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
 
-    if (error) {
-      console.error("[ENGORDA][GET]", error.code, error.message);
+    if (lotesResult.error) {
+      console.error("[ENGORDA][GET]", lotesResult.error.code, lotesResult.error.message);
       return errorResponse("Não foi possível consultar os lotes.", 500);
     }
 
-    return NextResponse.json({
-      ok: true,
-      rows: data ?? [],
-    });
+    if (resumoResult.error) {
+      console.error("[ENGORDA][RESUMO]", resumoResult.error.code);
+    }
+
+    return NextResponse.json(
+      {
+        ok: true,
+        rows: lotesResult.data ?? [],
+        summary: resumoResult.error ? null : resumoResult.data ?? null,
+        summary_status: resumoResult.error
+          ? "unavailable"
+          : resumoResult.data
+            ? "available"
+            : "empty",
+      },
+      { headers: { "Cache-Control": "private, no-store" } }
+    );
   } catch (error) {
     console.error("[ENGORDA][GET][INTERNAL]", error);
     return errorResponse("Erro interno ao consultar Engorda.", 500);
