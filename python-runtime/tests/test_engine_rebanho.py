@@ -426,7 +426,7 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
             "classificação oficial de risco para brucelose da UF da propriedade",
             result["data_gaps"],
         )
-        self.assertIn("não declara obrigação nem atraso", alert["message"].lower())
+        self.assertIn("não classifica obrigação nem atraso", alert["message"].lower())
 
     def test_risk_a_exemption_requires_an_officially_sourced_classification(self):
         context = preventive_context(
