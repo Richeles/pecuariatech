@@ -214,7 +214,7 @@ const TOPICS: Topic[] = [
     label: "Radar regional",
     subtitle: "Publicações oficiais de sanidade",
     emoji: "📡",
-    counterLabel: "fontes",
+    counterLabel: "publicações",
     accent: "blue",
   },
   {
@@ -262,6 +262,24 @@ function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data" | "ra
   if (/sanidade|sanitario|tratamento|historico sanit|evento sanit|imun/.test(text)) return "health";
   if (/clima|temperatura|telemetria|termic|thi/.test(text)) return "climate";
   return "management";
+}
+
+function radarPublicationCategory(item: { title: string; summary: string }) {
+  const content = `${item.title} ${item.summary}`
+    .normalize("NFD")
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase();
+
+  if (/diario oficial|portaria|instrucao normativa|resolucao|decreto|ato normativo/.test(content)) {
+    return "Ato oficial";
+  }
+  if (/foco|surto|ocorrencia|notificacao|investigacao|suspeita|alerta|vigilancia|febre aftosa|brucelose|tuberculose|raiva|influenza/.test(content)) {
+    return "Alerta ou vigilância";
+  }
+  if (/programa|manual|guia|campanha|orientacao|orientacoes/.test(content)) {
+    return "Programa ou referência técnica";
+  }
+  return "Informação institucional";
 }
 
 function civilDate(value?: string | null) {
@@ -1085,13 +1103,23 @@ export default function CentroCognitivoRebanho({
 
                 {records?.regional_health_radar?.items?.length ? (
                   <div className="space-y-2">
-                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">
-                      Publicações oficiais localizadas ({records.regional_health_radar.items.length})
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">
+                        Publicações oficiais localizadas ({records.regional_health_radar.items.length})
+                      </div>
+                      <p className="mt-1 text-[9px] leading-relaxed text-[#789F8A]">
+                        Classificação editorial automática pelo título e resumo; não representa confirmação epidemiológica.
+                      </p>
                     </div>
-                    {records.regional_health_radar.items.map((item, index) => (
+                    {records.regional_health_radar.items.map((item) => (
                       <article key={item.url} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[9px] font-bold text-[#8DE0BF]">{item.domain}</span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[9px] font-bold text-[#8DE0BF]">{item.domain}</span>
+                            <span className="rounded-full border border-[#3D7557] px-2 py-0.5 text-[8px] font-semibold text-[#C4D8CB]">
+                              {radarPublicationCategory(item)}
+                            </span>
+                          </div>
                           <span className="text-[9px] text-[#A9C5B5]">{item.published_at || "Data não informada pela busca"}</span>
                         </div>
                         <a href={item.url} target="_blank" rel="noopener noreferrer" className="mt-1 block text-xs font-bold leading-relaxed text-[#F0F7F2] underline decoration-[#5BD7B2] underline-offset-2">
