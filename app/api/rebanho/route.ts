@@ -65,6 +65,70 @@ function asTrimmedText(value: unknown, maxLength: number): string | null {
   return trimmed ? trimmed.slice(0, maxLength) : null;
 }
 
+type PreventiveActionStatus =
+  | "pendente"
+  | "em_andamento"
+  | "concluida"
+  | "cancelada";
+
+type PreventiveActionPriority = "baixa" | "normal" | "alta" | "critica";
+
+const PREVENTIVE_ACTION_PRIORITIES: PreventiveActionPriority[] = [
+  "baixa",
+  "normal",
+  "alta",
+  "critica",
+];
+
+const PREVENTIVE_ACTION_TRANSITIONS: Record<
+  PreventiveActionStatus,
+  PreventiveActionStatus[]
+> = {
+  pendente: ["em_andamento", "concluida", "cancelada"],
+  em_andamento: ["pendente", "concluida", "cancelada"],
+  concluida: [],
+  cancelada: [],
+};
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function isPreventiveActionStatus(value: unknown): value is PreventiveActionStatus {
+  return value === "pendente" ||
+    value === "em_andamento" ||
+    value === "concluida" ||
+    value === "cancelada";
+}
+
+function isPreventiveActionPriority(value: unknown): value is PreventiveActionPriority {
+  return typeof value === "string" &&
+    PREVENTIVE_ACTION_PRIORITIES.includes(value as PreventiveActionPriority);
+}
+
+function isSafeEvidenceUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 2048) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function appendPreventiveActionHistory(
+  current: unknown,
+  event: Record<string, unknown>
+): Record<string, unknown>[] {
+  const history = Array.isArray(current)
+    ? current.filter((item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === "object" && !Array.isArray(item)
+      )
+    : [];
+  return [...history.slice(-48), event];
+}
+
 type SensorReadingKind = "chip_rfid" | "peso" | "temperatura" | "gps";
 
 type SensorReadingRow = {
@@ -132,6 +196,92 @@ export async function GET(req: NextRequest) {
           error: "Usuário não autenticado",
         },
         { status: 401 }
+      );
+    }
+
+
+    if (req.nextUrl.searchParams.get("resource") === "acoes_preventivas") {
+      const actionGate = await requireBenefitSSR("motor_pi", req);
+      if (!actionGate.allowed) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: actionGate.reason,
+            code: "MOTOR_PI_BENEFIT_REQUIRED",
+          },
+          {
+            status: actionGate.httpStatus,
+            headers: { "Cache-Control": "private, no-store" },
+          }
+        );
+      }
+
+      const adminDb = createAdminDataClient();
+      const { data: actionRows, error: actionError } = await adminDb
+        .from("rebanho_acoes_preventivas")
+        .select(
+          "id,user_id,animal_id,alert_id,alert_title,alert_message,alert_level,alert_source,rule_id,rule_version,alert_snapshot,titulo,descricao,responsavel,prazo,prioridade,status,conclusao_observacao,evidencia_texto,evidencia_url,historico,started_at,completed_at,cancelled_at,created_at,updated_at"
+        )
+        .eq("user_id", user.id)
+        .order("prazo", { ascending: true, nullsFirst: false })
+        .order("created_at", { ascending: false })
+        .limit(100);
+
+      if (actionError) {
+        console.error("[REBANHO][ACOES_PREVENTIVAS][SELECT]", actionError.code);
+        return NextResponse.json(
+          { ok: false, error: "Não foi possível consultar as ações preventivas." },
+          { status: 500, headers: { "Cache-Control": "private, no-store" } }
+        );
+      }
+
+      const actionAnimalIds = Array.from(
+        new Set(
+          (actionRows ?? [])
+            .map((row) => row.animal_id)
+            .filter((id): id is string => typeof id === "string" && id.length > 0)
+        )
+      );
+      const animalById = new Map<string, { brinco: string | null; lote: string | null }>();
+
+      if (actionAnimalIds.length > 0) {
+        const { data: actionAnimals, error: actionAnimalsError } = await adminDb
+          .from("animais")
+          .select("id,brinco,lote")
+          .eq("user_id", user.id)
+          .in("id", actionAnimalIds);
+
+        if (actionAnimalsError) {
+          console.error("[REBANHO][ACOES_PREVENTIVAS][ANIMALS]", actionAnimalsError.code);
+        } else {
+          for (const animal of actionAnimals ?? []) {
+            animalById.set(animal.id, {
+              brinco: animal.brinco ?? null,
+              lote: animal.lote ?? null,
+            });
+          }
+        }
+      }
+
+      const actions = (actionRows ?? []).map((row) => ({
+        ...row,
+        animal: row.animal_id ? animalById.get(row.animal_id) ?? null : null,
+      }));
+
+      return NextResponse.json(
+        {
+          ok: true,
+          data: actions,
+          summary: {
+            total: actions.length,
+            pendentes: actions.filter((item) => item.status === "pendente").length,
+            em_andamento: actions.filter((item) => item.status === "em_andamento").length,
+            concluidas: actions.filter((item) => item.status === "concluida").length,
+            canceladas: actions.filter((item) => item.status === "cancelada").length,
+          },
+          timestamp: new Date().toISOString(),
+        },
+        { status: 200, headers: { "Cache-Control": "private, no-store" } }
       );
     }
 
@@ -449,6 +599,345 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
+
+
+    if (
+      body?.action === "criar_acao_preventiva" ||
+      body?.action === "atualizar_acao_preventiva"
+    ) {
+      const actionGate = await requireBenefitSSR("motor_pi", req);
+      if (!actionGate.allowed) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: actionGate.reason,
+            code: "MOTOR_PI_BENEFIT_REQUIRED",
+          },
+          { status: actionGate.httpStatus }
+        );
+      }
+
+      const adminDb = createAdminDataClient();
+
+      if (body.action === "criar_acao_preventiva") {
+        const alertId = asTrimmedText(body.alert_id, 180);
+        const alertTitle = asTrimmedText(body.alert_title, 240);
+        const alertMessage = asTrimmedText(body.alert_message, 2000);
+        const title = asTrimmedText(body.titulo, 180);
+        const description = asTrimmedText(body.descricao, 2000);
+        const responsible = asTrimmedText(body.responsavel, 180);
+        const dueDate = body.prazo;
+        const priority = body.prioridade ?? "normal";
+        const rawAnimalId = body.animal_id;
+        const animalId = rawAnimalId === null || rawAnimalId === "" || rawAnimalId === undefined
+          ? null
+          : rawAnimalId;
+        const alertLevel = body.alert_level;
+        const rawSnapshot = body.alert_snapshot;
+
+        if (!alertId || !alertTitle || !alertMessage || !title || !responsible) {
+          return NextResponse.json(
+            { ok: false, error: "Informe o alerta, o título da ação e o responsável." },
+            { status: 400 }
+          );
+        }
+        if (!isValidDateOnly(dueDate)) {
+          return NextResponse.json(
+            { ok: false, error: "Informe um prazo válido para a ação." },
+            { status: 400 }
+          );
+        }
+        if (!isPreventiveActionPriority(priority)) {
+          return NextResponse.json(
+            { ok: false, error: "Prioridade inválida." },
+            { status: 400 }
+          );
+        }
+        if (alertLevel !== "info" && alertLevel !== "attention" && alertLevel !== "critical") {
+          return NextResponse.json(
+            { ok: false, error: "Nível de alerta inválido." },
+            { status: 400 }
+          );
+        }
+        if (animalId !== null && !isUuid(animalId)) {
+          return NextResponse.json(
+            { ok: false, error: "ID do animal inválido." },
+            { status: 400 }
+          );
+        }
+
+        if (animalId) {
+          const { data: ownedAnimal, error: ownerError } = await adminDb
+            .from("animais")
+            .select("id")
+            .eq("id", animalId)
+            .eq("user_id", user.id)
+            .maybeSingle();
+
+          if (ownerError) {
+            console.error("[REBANHO][ACOES_PREVENTIVAS][OWNER]", ownerError.code);
+            return NextResponse.json(
+              { ok: false, error: "Não foi possível validar o animal selecionado." },
+              { status: 500 }
+            );
+          }
+          if (!ownedAnimal) {
+            return NextResponse.json(
+              { ok: false, error: "O animal selecionado não pertence a esta fazenda." },
+              { status: 404 }
+            );
+          }
+        }
+
+        const safeSnapshot =
+          rawSnapshot && typeof rawSnapshot === "object" && !Array.isArray(rawSnapshot)
+            ? rawSnapshot
+            : {};
+        const now = new Date().toISOString();
+        const initialHistory = [{
+          event: "acao_criada",
+          status: "pendente",
+          actor_id: user.id,
+          at: now,
+        }];
+
+        const { data: createdAction, error: insertError } = await adminDb
+          .from("rebanho_acoes_preventivas")
+          .insert({
+            user_id: user.id,
+            animal_id: animalId,
+            alert_id: alertId,
+            alert_title: alertTitle,
+            alert_message: alertMessage,
+            alert_level: alertLevel,
+            alert_source: "nura_rebanho",
+            rule_id: asTrimmedText(body.rule_id, 120),
+            rule_version: asTrimmedText(body.rule_version, 80),
+            alert_snapshot: safeSnapshot,
+            titulo: title,
+            descricao: description,
+            responsavel: responsible,
+            prazo: dueDate,
+            prioridade: priority,
+            status: "pendente",
+            created_by: user.id,
+            updated_by: user.id,
+            historico: initialHistory,
+            created_at: now,
+            updated_at: now,
+          })
+          .select(
+            "id,animal_id,alert_id,alert_title,alert_message,alert_level,titulo,descricao,responsavel,prazo,prioridade,status,historico,created_at,updated_at"
+          )
+          .single();
+
+        if (insertError) {
+          console.error("[REBANHO][ACOES_PREVENTIVAS][INSERT]", insertError.code);
+          return NextResponse.json(
+            { ok: false, error: "Não foi possível criar a ação preventiva." },
+            { status: 500 }
+          );
+        }
+
+        return NextResponse.json(
+          {
+            ok: true,
+            message: "Ação preventiva criada.",
+            data: createdAction,
+          },
+          { status: 201, headers: { "Cache-Control": "private, no-store" } }
+        );
+      }
+
+      const actionId = String(body.id ?? "").trim();
+      if (!isUuid(actionId)) {
+        return NextResponse.json(
+          { ok: false, error: "ID da ação preventiva inválido." },
+          { status: 400 }
+        );
+      }
+
+      const { data: currentAction, error: currentError } = await adminDb
+        .from("rebanho_acoes_preventivas")
+        .select(
+          "id,status,prazo,prioridade,responsavel,descricao,conclusao_observacao,evidencia_texto,evidencia_url,historico,started_at,completed_at,cancelled_at,updated_at"
+        )
+        .eq("id", actionId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (currentError) {
+        console.error("[REBANHO][ACOES_PREVENTIVAS][CURRENT]", currentError.code);
+        return NextResponse.json(
+          { ok: false, error: "Não foi possível carregar a ação preventiva." },
+          { status: 500 }
+        );
+      }
+      if (!currentAction) {
+        return NextResponse.json(
+          { ok: false, error: "Ação preventiva não encontrada nesta fazenda." },
+          { status: 404 }
+        );
+      }
+      if (currentAction.status === "concluida" || currentAction.status === "cancelada") {
+        return NextResponse.json(
+          { ok: false, error: "Ações concluídas ou canceladas não podem ser reabertas nesta versão." },
+          { status: 409 }
+        );
+      }
+
+      const requestedStatus = body.status;
+      if (requestedStatus !== undefined && !isPreventiveActionStatus(requestedStatus)) {
+        return NextResponse.json(
+          { ok: false, error: "Situação da ação inválida." },
+          { status: 400 }
+        );
+      }
+      const nextStatus = requestedStatus as PreventiveActionStatus | undefined;
+      if (
+        nextStatus &&
+        nextStatus !== currentAction.status &&
+        !PREVENTIVE_ACTION_TRANSITIONS[currentAction.status as PreventiveActionStatus].includes(nextStatus)
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "Transição de situação não permitida." },
+          { status: 409 }
+        );
+      }
+
+      const nextDueDate = body.prazo === undefined
+        ? currentAction.prazo
+        : body.prazo === null || body.prazo === ""
+          ? null
+          : body.prazo;
+      if (nextDueDate !== null && !isValidDateOnly(nextDueDate)) {
+        return NextResponse.json(
+          { ok: false, error: "Prazo inválido." },
+          { status: 400 }
+        );
+      }
+
+      const nextPriority = body.prioridade === undefined
+        ? currentAction.prioridade
+        : body.prioridade;
+      if (!isPreventiveActionPriority(nextPriority)) {
+        return NextResponse.json(
+          { ok: false, error: "Prioridade inválida." },
+          { status: 400 }
+        );
+      }
+
+      const nextResponsible = body.responsavel === undefined
+        ? currentAction.responsavel
+        : asTrimmedText(body.responsavel, 180);
+      if (!nextResponsible) {
+        return NextResponse.json(
+          { ok: false, error: "Informe o responsável pela ação." },
+          { status: 400 }
+        );
+      }
+
+      const nextDescription = body.descricao === undefined
+        ? currentAction.descricao
+        : asTrimmedText(body.descricao, 2000);
+      const nextEvidenceText = body.evidencia_texto === undefined
+        ? currentAction.evidencia_texto
+        : asTrimmedText(body.evidencia_texto, 2000);
+      const nextEvidenceUrl = body.evidencia_url === undefined
+        ? currentAction.evidencia_url
+        : body.evidencia_url === null || body.evidencia_url === ""
+          ? null
+          : body.evidencia_url;
+      if (nextEvidenceUrl !== null && !isSafeEvidenceUrl(nextEvidenceUrl)) {
+        return NextResponse.json(
+          { ok: false, error: "A evidência deve usar um endereço HTTPS válido." },
+          { status: 400 }
+        );
+      }
+
+      const nextConclusionNote = body.conclusao_observacao === undefined
+        ? currentAction.conclusao_observacao
+        : asTrimmedText(body.conclusao_observacao, 2000);
+
+      if (
+        nextStatus === "concluida" &&
+        !nextEvidenceText &&
+        !nextEvidenceUrl &&
+        !nextConclusionNote
+      ) {
+        return NextResponse.json(
+          { ok: false, error: "Registre a evidência ou observação da conclusão." },
+          { status: 400 }
+        );
+      }
+      if (nextStatus === "cancelada" && !nextConclusionNote) {
+        return NextResponse.json(
+          { ok: false, error: "Informe o motivo do cancelamento." },
+          { status: 400 }
+        );
+      }
+
+      const now = new Date().toISOString();
+      const historyEvent: Record<string, unknown> = {
+        event: "acao_atualizada",
+        actor_id: user.id,
+        at: now,
+      };
+      if (nextStatus && nextStatus !== currentAction.status) {
+        historyEvent.from_status = currentAction.status;
+        historyEvent.to_status = nextStatus;
+      }
+      const nextHistory = appendPreventiveActionHistory(currentAction.historico, historyEvent);
+      const updatePayload: Record<string, unknown> = {
+        prazo: nextDueDate,
+        prioridade: nextPriority,
+        responsavel: nextResponsible,
+        descricao: nextDescription,
+        conclusao_observacao: nextConclusionNote,
+        evidencia_texto: nextEvidenceText,
+        evidencia_url: nextEvidenceUrl,
+        updated_by: user.id,
+        updated_at: now,
+        historico: nextHistory,
+      };
+
+      if (nextStatus) updatePayload.status = nextStatus;
+      if (nextStatus === "em_andamento" && !currentAction.started_at) {
+        updatePayload.started_at = now;
+      }
+      if (nextStatus === "concluida") updatePayload.completed_at = now;
+      if (nextStatus === "cancelada") updatePayload.cancelled_at = now;
+
+      const { data: updatedAction, error: updateError } = await adminDb
+        .from("rebanho_acoes_preventivas")
+        .update(updatePayload)
+        .eq("id", actionId)
+        .eq("user_id", user.id)
+        .eq("updated_at", currentAction.updated_at)
+        .select(
+          "id,animal_id,alert_id,alert_title,alert_message,alert_level,titulo,descricao,responsavel,prazo,prioridade,status,conclusao_observacao,evidencia_texto,evidencia_url,historico,started_at,completed_at,cancelled_at,created_at,updated_at"
+        )
+        .maybeSingle();
+
+      if (updateError) {
+        console.error("[REBANHO][ACOES_PREVENTIVAS][UPDATE]", updateError.code);
+        return NextResponse.json(
+          { ok: false, error: "Não foi possível atualizar a ação preventiva." },
+          { status: 500 }
+        );
+      }
+      if (!updatedAction) {
+        return NextResponse.json(
+          { ok: false, error: "A ação foi atualizada em outra sessão. Atualize a lista e tente novamente." },
+          { status: 409 }
+        );
+      }
+
+      return NextResponse.json(
+        { ok: true, message: "Ação preventiva atualizada.", data: updatedAction },
+        { status: 200, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
 
     // Ações preventivas usam a mesma API operacional e a sessão do titular.
     // O cliente administrativo só é criado no servidor, depois da autorização,
