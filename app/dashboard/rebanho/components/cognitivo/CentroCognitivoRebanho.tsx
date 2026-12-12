@@ -347,13 +347,28 @@ function IndividualRecord({
   lot,
   date,
   description,
+  immunogen,
+  immunogenBatch,
+  technicalResponsible,
+  nextDose,
 }: {
   title: string;
   identifier?: string | null;
   lot?: string | null;
   date?: string | null;
   description?: string | null;
+  immunogen?: string | null;
+  immunogenBatch?: string | null;
+  technicalResponsible?: string | null;
+  nextDose?: string | null;
 }) {
+  const evidence = [
+    { label: "Imunógeno", value: immunogen },
+    { label: "Lote do imunógeno", value: immunogenBatch },
+    { label: "Responsável técnico", value: technicalResponsible },
+    { label: "Próxima dose informada", value: nextDose ? civilDate(nextDose) : null },
+  ].filter((item) => Boolean(item.value));
+
   return (
     <article className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -365,6 +380,16 @@ function IndividualRecord({
       </div>
       {description && <p className="mt-1 text-[11px] leading-relaxed text-[#BBD2C4]">{description}</p>}
       {date && <p className="mt-2 text-[10px] text-[#8FAF9C]">Data registrada: {civilDate(date)}</p>}
+      {evidence.length > 0 && (
+        <dl className="mt-3 grid gap-2 border-t border-[#355C46] pt-3 sm:grid-cols-2">
+          {evidence.map((item) => (
+            <div key={item.label} className="min-w-0">
+              <dt className="text-[9px] font-bold uppercase tracking-wide text-[#8FAF9C]">{item.label}</dt>
+              <dd className="mt-0.5 break-words text-[11px] font-semibold text-[#DDECE1]">{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </article>
   );
 }
@@ -1281,7 +1306,18 @@ export default function CentroCognitivoRebanho({
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Histórico individual encontrado</div>
                     {records?.treatments?.slice(0, 8).map((record, index) => (
-                      <IndividualRecord key={`treatment-${record.animal_id ?? "na"}-${index}`} title={record.tipo || "Tratamento"} identifier={record.brinco} lot={record.lote} date={record.data_aplicacao} description={record.descricao} />
+                      <IndividualRecord
+                        key={`treatment-${record.animal_id ?? "na"}-${index}`}
+                        title={record.tipo || "Tratamento"}
+                        identifier={record.brinco}
+                        lot={record.lote}
+                        date={record.data_aplicacao}
+                        description={record.descricao}
+                        immunogen={record.imunogeno}
+                        immunogenBatch={record.lote_imunogeno}
+                        technicalResponsible={record.responsavel_tecnico}
+                        nextDose={record.proxima_dose}
+                      />
                     ))}
                     {records?.sanitary_events?.slice(0, 8).map((record, index) => (
                       <IndividualRecord key={`event-${record.animal_id ?? "na"}-${index}`} title={record.tipo || "Evento sanitário"} identifier={record.brinco} lot={record.lote} date={record.data_evento} description={record.descricao} />
