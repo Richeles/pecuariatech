@@ -171,7 +171,8 @@ const MAPA_ANIMAL_HEALTH_SYSTEM_URL =
 
 async function fetchRegionalHealthRadar(
   propertyUfs: string[],
-  municipalities: string[]
+  municipalities: string[],
+  propertyRegions: Array<{ uf: string; municipality: string | null }>
 ): Promise<RegionalHealthRadar> {
   const retrievedAt = new Date().toISOString();
   const sourceName = "MAPA — Saúde Animal; busca de publicações em domínios oficiais";
@@ -212,17 +213,36 @@ async function fetchRegionalHealthRadar(
     };
   }
 
-  const selectedUfs = ufs.slice(0, 3);
-  const localities = municipalities.slice(0, 2).filter(Boolean);
-  const searches = await Promise.all(selectedUfs.map(async (uf) => {
-    const locality = localities.length ? localities.join(" ") : "";
+  const normalizedRegions = Array.from(new Map(
+    propertyRegions
+      .map((region) => ({
+        uf: String(region.uf || "").trim().toUpperCase(),
+        municipality: String(region.municipality || "").trim(),
+      }))
+      .filter((region) => /^[A-Z]{2}$/.test(region.uf))
+      .map((region) => [
+        `${region.uf}|${region.municipality.toLocaleLowerCase("pt-BR")}`,
+        region,
+      ])
+  ).values());
+  const selectedRegions = normalizedRegions.slice(0, 5);
+  if (selectedRegions.length === 0) {
+    return {
+      ...base,
+      status: "unavailable",
+      data_status: "unavailable",
+      reason: "property_region_missing",
+    };
+  }
+
+  const searches = await Promise.all(selectedRegions.map(async (region) => {
     const query = [
       "site:gov.br",
       '("saúde animal" OR "sanidade animal" OR "defesa agropecuária")',
       '(foco OR ocorrência OR vigilância OR notificação OR investigação)',
-      uf,
-      locality,
-      "bovinos OR rebanho",
+      region.uf,
+      region.municipality,
+      "(bovinos OR bovinocultura OR rebanho)",
     ].filter(Boolean).join(" ");
 
     const controller = new AbortController();
@@ -251,7 +271,7 @@ async function fetchRegionalHealthRadar(
       });
 
       if (!response.ok) {
-        return { uf, ok: false, items: [] as RegionalHealthRadarItem[] };
+        return { region, ok: false, items: [] as RegionalHealthRadarItem[] };
       }
 
       const payload = await response.json().catch(() => null);
@@ -291,9 +311,9 @@ async function fetchRegionalHealthRadar(
         });
       }
 
-      return { uf, ok: true, items };
+      return { region, ok: true, items };
     } catch {
-      return { uf, ok: false, items: [] as RegionalHealthRadarItem[] };
+      return { region, ok: false, items: [] as RegionalHealthRadarItem[] };
     } finally {
       clearTimeout(timeout);
     }
@@ -329,7 +349,9 @@ async function fetchRegionalHealthRadar(
   }
 
   const partial =
-    successfulSearches.length !== searches.length || ufs.length > selectedUfs.length;
+    successfulSearches.length !== searches.length ||
+    normalizedRegions.length > selectedRegions.length ||
+    ufs.length > 3;
 
   return {
     ...base,
@@ -762,9 +784,14 @@ export async function GET(request: NextRequest) {
     const pastureSourceAvailable = !pasturesResult.error;
     const paddockSourceAvailable = !paddocksResult.error;
 
+    const propertyRegions = pastures.map((pasture) => ({
+      uf: (pasture.estado ?? "").trim().toUpperCase(),
+      municipality: (pasture.municipio ?? "").trim() || null,
+    }));
     const regionalHealthRadarPromise = fetchRegionalHealthRadar(
       propertyUfs,
-      propertyMunicipalities
+      propertyMunicipalities,
+      propertyRegions
     );
 
     const preventiveContext = {
