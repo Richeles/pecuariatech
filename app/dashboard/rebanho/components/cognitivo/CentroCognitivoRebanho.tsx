@@ -537,6 +537,28 @@ export default function CentroCognitivoRebanho({
   const alerts = nuraPreventiva?.alerts ?? [];
   const dataGaps = nuraPreventiva?.data_gaps ?? [];
   const records = nuraPreventiva?.records;
+  const scheduledVaccinationDoses = useMemo(() => {
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Cuiaba",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const todayOrdinal = dateOrdinal(today);
+
+    return (records?.vaccinations ?? [])
+      .flatMap((record, index) => {
+        const dueOrdinal = dateOrdinal(record.proxima_dose);
+        if (dueOrdinal === null) return [];
+        return [{
+          ...record,
+          doseOrdinal: dueOrdinal,
+          recordKey: `${record.animal_id ?? "na"}-${record.proxima_dose}-${index}`,
+          dateStatus: todayOrdinal !== null && dueOrdinal < todayOrdinal ? "past" as const : "current" as const,
+        }];
+      })
+      .sort((a, b) => a.doseOrdinal - b.doseOrdinal);
+  }, [records?.vaccinations]);
   const validatedEngorda = useMemo(
     () => engordaRows.map((row) => ({ ...row, calculated_gmd: calculateGmd(row) })),
     [engordaRows]
@@ -954,6 +976,39 @@ export default function CentroCognitivoRebanho({
                     A NURA apresenta os registros encontrados por animal. Datas genéricas não identificam, sozinhas, qual imunógeno foi aplicado nem comprovam a elegibilidade para uma campanha.
                   </p>
                 </div>
+                {scheduledVaccinationDoses.length > 0 && (
+                  <section className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Próximas doses informadas</div>
+                        <p className="mt-1 text-[10px] leading-relaxed text-[#A9C5B5]">Acompanhamento baseado somente nas datas de próxima dose registradas no histórico. Nenhum reforço é calculado automaticamente.</p>
+                      </div>
+                      <div className="flex gap-2 text-[9px] font-bold">
+                        <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[#17613A]">{scheduledVaccinationDoses.filter((dose) => dose.dateStatus === "current").length} agendadas</span>
+                        <span className="rounded-full bg-[#FFF0D5] px-2 py-1 text-[#80520F]">{scheduledVaccinationDoses.filter((dose) => dose.dateStatus === "past").length} datas passadas</span>
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      {scheduledVaccinationDoses.slice(0, 12).map((dose) => (
+                        <article key={dose.recordKey} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#355C46] bg-[#153A2A] p-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#F0F7F2]">{dose.imunogeno || dose.tipo || dose.descricao || "Vacinação registrada"}</div>
+                            <div className="mt-1 text-[10px] text-[#A9C5B5]">Brinco {dose.brinco || "não identificado"}{dose.lote ? ` · Lote ${dose.lote}` : ""}</div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold text-[#DDECE1]">Próxima dose: {civilDate(dose.proxima_dose)}</span>
+                            <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${dose.dateStatus === "past" ? "bg-[#FFF0D5] text-[#80520F]" : "bg-[#DFF3E5] text-[#17613A]"}`}>
+                              {dose.dateStatus === "past" ? "Data informada passada" : "Data agendada"}
+                            </span>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                    {scheduledVaccinationDoses.length > 12 && (
+                      <p className="text-[9px] text-[#91AD9C]">Exibindo 12 de {scheduledVaccinationDoses.length} datas registradas.</p>
+                    )}
+                  </section>
+                )}
                 {records?.vaccinations?.length ? (
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Aplicações registradas em tratamentos</div>
