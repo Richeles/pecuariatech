@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type PreventiveAlert = {
   id: string;
@@ -810,105 +810,102 @@ export default function CentroCognitivoRebanho({
     }
   }
 
-  function selectTopic(topicId: TopicId) {
-    setActiveTopic((current) => (current === topicId ? null : topicId));
+  useEffect(() => {
+    const syncTopicFromLocation = () => {
+      const hash = window.location.hash.replace(/^#/, "");
+      const topicId = hash.startsWith("nura-rebanho-")
+        ? hash.slice("nura-rebanho-".length)
+        : "";
+      const topic = TOPICS.find((item) => item.id === topicId);
+      setActiveTopic(topic?.id ?? null);
+      setExpandedAlert(null);
+    };
+
+    syncTopicFromLocation();
+    window.addEventListener("hashchange", syncTopicFromLocation);
+    return () => window.removeEventListener("hashchange", syncTopicFromLocation);
+  }, []);
+
+  function selectTopic(topicId: TopicId | null) {
+    setActiveTopic(topicId);
     setExpandedAlert(null);
+    const target = topicId ? `#nura-rebanho-${topicId}` : "#nura-rebanho-overview";
+    if (window.location.hash !== target) window.location.hash = target;
   }
 
   return (
     <section id="nura-rebanho-overview" className="scroll-mt-6 overflow-hidden rounded-[26px] border border-[#284B3A] bg-[#0D251B] shadow-[0_20px_65px_rgba(4,35,22,0.18)]">
-      {/* Clean, reference-inspired header */}
-      <header className="relative overflow-hidden bg-[radial-gradient(circle_at_85%_15%,rgba(73,145,101,0.45),transparent_34%),linear-gradient(120deg,#102b20_0%,#18452f_55%,#24583d_100%)] px-5 py-5 text-white md:px-7 md:py-6">
-        <div className="pointer-events-none absolute -right-12 -top-24 h-64 w-64 rounded-full bg-[#153A2A]/10 blur-3xl" />
-        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#153A2A]/10 px-3 py-1 text-[9px] font-black tracking-[0.2em] text-white/90">
-              PECUARIATECH INTELLIGENCE
-            </div>
-            <h2 className="mt-2 text-xl font-black tracking-tight md:text-2xl">
-              NURA Preventiva 360°
-            </h2>
-            <p className="mt-1 text-xs text-white/80 md:text-sm">
-              Acompanhe o rebanho e veja quais ações merecem atenção na fazenda.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-[#153A2A]/10 px-3 py-2 text-[10px] font-bold text-white">
-              <span className={`h-2 w-2 rounded-full ${runtimeOnline === true ? "bg-[#B6F16C]" : "bg-amber-200"}`} />
-              {runtimeLabel}
-            </span>
-            <span className="rounded-full border border-white/25 bg-[#153A2A]/10 px-3 py-2 text-[10px] font-bold text-white">
-              {analysisLabel}
-            </span>
-          </div>
-        </div>
-      </header>
-
       <div className="p-4 md:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#57CDA8]">
-              Acompanhamento inteligente
+        {!selectedTopic && (
+          <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-black uppercase tracking-[0.18em] text-[#57CDA8]">
+                Acompanhamento inteligente
+              </div>
+              <h3 className="mt-1 text-base font-extrabold text-[#F0F7F2] md:text-lg">
+                O que precisa da sua atenção?
+              </h3>
             </div>
-            <h3 className="mt-1 text-base font-extrabold text-[#F0F7F2] md:text-lg">
-              O que precisa da sua atenção?
-            </h3>
+            {updatedAt && (
+              <span className="text-[10px] font-medium text-[#A9C5B5]">
+                Atualizado em {updatedAt}
+              </span>
+            )}
           </div>
-          {updatedAt && (
-            <span className="text-[10px] font-medium text-[#A9C5B5]">
-              Atualizado em {updatedAt}
-            </span>
-          )}
-        </div>
-
-        {/* Clickable topic tiles: no alert copy until the user selects a topic. */}
-        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-          {topicCounts.map((topic) => {
-            const selected = activeTopic === topic.id;
-            const palette = topicPalette(topic.accent, selected);
-            return (
-              <button
-                key={topic.id}
-                id={`nura-rebanho-${topic.id}`}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => selectTopic(topic.id)}
-                className={`group min-w-0 rounded-2xl border bg-[#153A2A] p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75] md:p-4 ${palette.border} ${palette.shadow}`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${palette.icon}`}>
-                    <span className="text-[25px] leading-none drop-shadow-sm" role="img" aria-label={topic.label}>{topic.emoji}</span>
-                  </span>
-                  <span className={`inline-flex items-baseline rounded-lg px-2 py-1 ${palette.count}`} aria-label={`${topic.count} ${topic.counterLabel}`}>
-                    <span className="text-xs font-black tabular-nums">{topic.count}</span>
-                    <span className="ml-1 text-[8px] font-bold uppercase tracking-wide">{topic.counterLabel}</span>
-                  </span>
-                </div>
-                <div className="mt-3 text-sm font-extrabold leading-tight text-[#F0F7F2]">
-                  {topic.label}
-                </div>
-                <p className="mt-1 min-h-[30px] text-[10px] leading-snug text-[#B0C8B8]">
-                  {topic.subtitle}
-                </p>
-                <div className="mt-3 flex items-center justify-between">
-                  <span className="text-[10px] font-bold text-[#5BD7B2]">
-                    {selected ? "Fechar" : "Ver acompanhamento"}
-                  </span>
-                  <span className="text-sm font-bold text-[#5BD7B2]" aria-hidden="true">
-                    {selected ? "−" : "↗"}
-                  </span>
-                </div>
-                <div className="mt-3 h-px w-full bg-[#315342]" />
-              </button>
-            );
-          })}
-        </div>
+  
+          {/* Clickable topic tiles: no alert copy until the user selects a topic. */}
+          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
+            {topicCounts.map((topic) => {
+              const selected = activeTopic === topic.id;
+              const palette = topicPalette(topic.accent, selected);
+              return (
+                <button
+                  key={topic.id}
+                  id={`nura-rebanho-${topic.id}`}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => selectTopic(topic.id)}
+                  className={`group min-w-0 rounded-2xl border bg-[#153A2A] p-3 text-left transition duration-150 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75] md:p-4 ${palette.border} ${palette.shadow}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${palette.icon}`}>
+                      <span className="text-[25px] leading-none drop-shadow-sm" role="img" aria-label={topic.label}>{topic.emoji}</span>
+                    </span>
+                    <span className={`inline-flex items-baseline rounded-lg px-2 py-1 ${palette.count}`} aria-label={`${topic.count} ${topic.counterLabel}`}>
+                      <span className="text-xs font-black tabular-nums">{topic.count}</span>
+                      <span className="ml-1 text-[8px] font-bold uppercase tracking-wide">{topic.counterLabel}</span>
+                    </span>
+                  </div>
+                  <div className="mt-3 text-sm font-extrabold leading-tight text-[#F0F7F2]">
+                    {topic.label}
+                  </div>
+                  <p className="mt-1 min-h-[30px] text-[10px] leading-snug text-[#B0C8B8]">
+                    {topic.subtitle}
+                  </p>
+                  <div className="mt-3 flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-[#5BD7B2]">
+                      {selected ? "Fechar" : "Ver acompanhamento"}
+                    </span>
+                    <span className="text-sm font-bold text-[#5BD7B2]" aria-hidden="true">
+                      {selected ? "−" : "↗"}
+                    </span>
+                  </div>
+                  <div className="mt-3 h-px w-full bg-[#315342]" />
+                </button>
+              );
+            })}
+          </div>
+  
+  
+          </>
+        )}
 
         {/* Selected topic: content appears only after click. */}
         {selectedTopic && (
           <section
-            id="nura-rebanho-detail"
-            className="scroll-mt-6 mt-5 overflow-hidden rounded-2xl border border-[#355C46] bg-[#153A2A] shadow-sm"
+            id={`nura-rebanho-${activeTopic}`}
+            className="scroll-mt-6 overflow-hidden rounded-2xl border border-[#355C46] bg-[#153A2A] shadow-sm"
             aria-live="polite"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#31523F] bg-[#183D2C] px-4 py-3 md:px-5">
@@ -922,13 +919,10 @@ export default function CentroCognitivoRebanho({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTopic(null);
-                  setExpandedAlert(null);
-                }}
+                onClick={() => selectTopic(null)}
                 className="rounded-lg border border-[#355C46] bg-[#153A2A] px-3 py-2 text-[10px] font-bold text-[#C3D8CA] transition hover:bg-[#F0F7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168D75]"
               >
-                Fechar tópico ×
+                ← Voltar à visão preventiva
               </button>
             </div>
 

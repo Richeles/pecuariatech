@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createSupabaseServer } from "@/app/lib/supabase-server";
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import NuraRebanhoDashboardClient from "@/app/dashboard/rebanho/components/NuraRebanhoDashboardClient";
+import NuraRebanhoNavigation from "@/app/dashboard/rebanho/components/NuraRebanhoNavigation";
 
 export const dynamic = "force-dynamic";
 
@@ -108,29 +109,7 @@ export default async function NuraRebanhoPage({
               </p>
             </div>
 
-            <nav aria-label="Navegação NURA Rebanho" className="mt-6 space-y-1">
-              <a href="#nura-rebanho-overview" className="block rounded-xl bg-emerald-300/15 px-3 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-300/20">
-                Visão preventiva
-              </a>
-              <a href="#nura-rebanho-vaccination" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
-                Vacinação
-              </a>
-              <a href="#nura-rebanho-health" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
-                Sanidade
-              </a>
-              <a href="#nura-rebanho-climate" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
-                Clima e conforto
-              </a>
-              <a href="#nura-rebanho-management" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
-                Manejo e lotação
-              </a>
-              <a href="#nura-rebanho-gmd" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
-                GMD e engorda
-              </a>
-              <a href="#nura-rebanho-data" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
-                Dados pendentes
-              </a>
-            </nav>
+            <NuraRebanhoNavigation variant="sidebar" />
 
             <div className="mt-6 border-t border-white/15 pt-5">
               <Link
@@ -149,14 +128,7 @@ export default async function NuraRebanhoPage({
         </aside>
 
         <div className="min-w-0 space-y-5">
-          <nav aria-label="Atalhos NURA Rebanho" className="flex gap-2 overflow-x-auto rounded-2xl border border-[#c4d7c8] bg-[#edf4ee] p-2 shadow-sm xl:hidden">
-            <a href="#nura-rebanho-overview" className="shrink-0 rounded-xl bg-[#153b2a] px-3 py-2 text-xs font-bold text-white">Visão geral</a>
-            <a href="#nura-rebanho-vaccination" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">Vacinação</a>
-            <a href="#nura-rebanho-health" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">Sanidade</a>
-            <a href="#nura-rebanho-climate" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">Clima</a>
-            <a href="#nura-rebanho-management" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">Manejo</a>
-            <a href="#nura-rebanho-data" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">Pendências</a>
-          </nav>
+          <NuraRebanhoNavigation variant="mobile" />
 
           <NuraRebanhoDashboardClient />
         </div>
