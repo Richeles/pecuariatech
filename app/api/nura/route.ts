@@ -145,6 +145,14 @@ export async function POST(req: NextRequest) {
     }
 
     if (!response.ok) {
+      const backendError = await response.json().catch(() => null);
+      if (response.status === 422 && typeof backendError?.detail === "string") {
+        return NextResponse.json(
+          { error: backendError.detail },
+          { status: 422 }
+        );
+      }
+
       console.error(
         "[NURA][PYTHON] Backend indisponível. HTTP:",
         response.status
