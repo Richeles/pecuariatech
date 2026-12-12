@@ -94,6 +94,9 @@ type NuraPreventiva = {
       source_name: string;
       source_url: string;
       information_system_url: string;
+      dashboard_data_type: "confirmed_foci_and_cases";
+      dashboard_update_cadence: "semestral";
+      dashboard_direct_api_available: boolean;
       retrieved_at: string | null;
       property_ufs: string[];
       property_municipalities: string[];
@@ -1068,6 +1071,16 @@ export default function CentroCognitivoRebanho({
                       Consulta realizada em {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Campo_Grande" }).format(new Date(records.regional_health_radar.retrieved_at))}
                     </p>
                   )}
+                </div>
+
+                <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Indicador epidemiológico oficial</div>
+                  <p className="mt-2 text-xs leading-relaxed text-[#C4D8CB]">
+                    O painel do MAPA publica quantitativos de focos e casos confirmados, com atualização semestral. A interface consultada não documenta uma API pública direta; por isso os quantitativos oficiais são consultados no próprio painel, sem extrair endpoints internos.
+                  </p>
+                  <p className="mt-2 text-[10px] text-[#A9C5B5]">
+                    API direta documentada: {records?.regional_health_radar?.dashboard_direct_api_available ? "disponível" : "não identificada"} · Atualização do painel: {records?.regional_health_radar?.dashboard_update_cadence || "semestral"}.
+                  </p>
                 </div>
 
                 {records?.regional_health_radar?.items?.length ? (
