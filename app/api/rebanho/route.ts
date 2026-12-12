@@ -893,6 +893,22 @@ export async function POST(req: NextRequest) {
         historyEvent.from_status = currentAction.status;
         historyEvent.to_status = nextStatus;
       }
+      const changedFields: Record<string, { before: unknown; after: unknown }> = {};
+      if (nextDueDate !== currentAction.prazo) {
+        changedFields.prazo = { before: currentAction.prazo, after: nextDueDate };
+      }
+      if (nextPriority !== currentAction.prioridade) {
+        changedFields.prioridade = { before: currentAction.prioridade, after: nextPriority };
+      }
+      if (nextResponsible !== currentAction.responsavel) {
+        changedFields.responsavel = { before: currentAction.responsavel, after: nextResponsible };
+      }
+      if (nextDescription !== currentAction.descricao) {
+        changedFields.descricao = { before: currentAction.descricao, after: nextDescription };
+      }
+      if (Object.keys(changedFields).length > 0) {
+        historyEvent.changes = changedFields;
+      }
       const nextHistory = appendPreventiveActionHistory(currentAction.historico, historyEvent);
       const updatePayload: Record<string, unknown> = {
         prazo: nextDueDate,
