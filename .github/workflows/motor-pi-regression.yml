@@ -12,6 +12,7 @@ on:
       - fix/importador-multissetorial-nura-gmd-20261207
       - ui/nura-icons-contrast-20261207
       - feat/nura-acompanhamento-individual-20261208
+      - feat/nura-regional-radar-20261211
 
 permissions:
   contents: read
