@@ -46,7 +46,7 @@ jobs:
       - name: Compile runtime and tests
         run: |
           python -m py_compile \
-            main.py engine_rebanho.py core/nutricao/br_corte_2023.py \
+            main.py nura.py engine_rebanho.py core/nutricao/br_corte_2023.py \
             core/omega/kernel.py \
             core/omega/motors/analytics.py \
             core/omega/motors/normalizer.py \
