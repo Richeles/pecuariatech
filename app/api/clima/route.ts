@@ -113,6 +113,18 @@ async function getEnsoContext() {
       .replace(/&deg;/gi, "°")
       .replace(/&#39;|&apos;/gi, "'")
       .replace(/&quot;/gi, '"')
+      .replace(/&#(?:x([0-9a-f]+)|(\d+));/gi, (entity, hex, decimal) => {
+        const codePoint = Number.parseInt(hex ?? decimal, hex ? 16 : 10);
+        if (
+          !Number.isInteger(codePoint) ||
+          codePoint < 0 ||
+          codePoint > 0x10ffff ||
+          (codePoint >= 0xd800 && codePoint <= 0xdfff)
+        ) {
+          return entity;
+        }
+        return String.fromCodePoint(codePoint);
+      })
       .replace(/[ \t]+/g, " ")
       .replace(/\n\s*/g, "\n")
       .trim();
