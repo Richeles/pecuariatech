@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 
 type Lot = { id: string; lote?: string | null; data_inicio?: string | null };
 type Ficha = {
@@ -233,7 +234,7 @@ export default function NutricaoFichaEvidencias() {
     setAnalise((current) => ({ ...current, [field]: value }));
   }
 
-  async function saveFicha(event: React.FormEvent<HTMLFormElement>) {
+  async function saveFicha(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!loteId || savingFicha) return;
     setSavingFicha(true);
