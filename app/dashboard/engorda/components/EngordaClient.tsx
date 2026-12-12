@@ -1,15 +1,22 @@
 "use client";
 
-import { useDashboard } from "../../DashboardContext";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import EngordaAnimalAssociationPanel from "./EngordaAnimalAssociationPanel";
+import EngordaLotesTable from "./EngordaLotesTable";
 import CentroCognitivoEngorda from "./cognitivo/CentroCognitivoEngorda";
 import EngordaExecutivePanel from "./cognitivo/EngordaExecutivePanel";
-import EngordaLotesTable from "./EngordaLotesTable";
-import EngordaAnimalAssociationPanel from "./EngordaAnimalAssociationPanel";
-import Link from "next/link";
-import { useState, useEffect } from "react";
+
+type EngordaLote = {
+  id: string;
+  lote: string | null;
+  eficiencia_conversao?: number | string | null;
+  [key: string]: unknown;
+};
 
 type EngordaSummary = {
   gmd_medio: number | string | null;
+  gmd_cadastrado_medio?: number | string | null;
   peso_inicial_medio: number | string | null;
   peso_final_medio: number | string | null;
   duracao_media: number | string | null;
@@ -17,269 +24,213 @@ type EngordaSummary = {
   ultima_atualizacao: string | null;
 };
 
+type EvidenceCount = {
+  count?: number;
+  status?: string;
+};
+
+type EngordaCognitive = {
+  gmd_informado?: { value: number | null; source: string; status: string; interpretation: string };
+  gmd_medido?: { value_kg_day: number | null; sample_count: number; status: string; method: string };
+  evidence?: {
+    associations?: EvidenceCount;
+    nutrition?: {
+      applications_overlapping_associations?: number;
+      linked_items?: number;
+      items_with_unit_cost?: number;
+      items_with_complete_composition?: number;
+      status?: string;
+    };
+    finance?: { lot_linked_events?: number; distinct_event_types?: string[]; margin_status?: string };
+    health?: { sanitary_events?: number; animal_treatments?: number; status?: string; risk_status?: string };
+    telemetry?: { linked_readings?: number; linked_weight_readings?: number; status?: string; used_for_gmd?: boolean };
+  };
+};
+
+type MarketRecord = Record<string, unknown>;
+
+type MarketReference = {
+  status?: string;
+  source?: string;
+  source_url?: string;
+  refreshed_at?: string;
+  comparability?: string;
+  notice?: string;
+  cereals?: { status?: string; currency?: string; unit?: string; records?: MarketRecord[] };
+  beef_carcasses?: { status?: string; currency?: string; unit?: string; records?: MarketRecord[]; notice?: string };
+  regional_connectors?: Array<{ region: string; source: string; status: string; reason: string }>;
+};
+
+function asNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export default function EngordaClient() {
-  const { data, loading } = useDashboard();
-  const [lotes, setLotes] = useState([]);
+  const [lotes, setLotes] = useState<EngordaLote[]>([]);
   const [summary, setSummary] = useState<EngordaSummary | null>(null);
-  const [loadingLotes, setLoadingLotes] = useState(true);
+  const [cognitive, setCognitive] = useState<EngordaCognitive | null>(null);
+  const [marketReference, setMarketReference] = useState<MarketReference | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
-    async function carregarLotes() {
+    let active = true;
+
+    async function load() {
+      setLoading(true);
+      setLoadError("");
       try {
-        const res = await fetch("/api/engorda", {
+        const response = await fetch("/api/engorda", {
           cache: "no-store",
           credentials: "include",
+          headers: { Accept: "application/json" },
         });
-        if (res.ok) {
-          const json = await res.json();
-          setLotes(json?.rows || json?.data || []);
-          setSummary(
-            json?.summary && typeof json.summary === "object"
-              ? json.summary as EngordaSummary
-              : null
+        const payload = await response.json().catch(() => null);
+
+        if (!response.ok || !payload?.ok) {
+          throw new Error(
+            payload?.error ?? payload?.reason ?? "Não foi possível consultar a Engorda."
           );
         }
+
+        if (!active) return;
+        setLotes(Array.isArray(payload.rows) ? payload.rows : []);
+        setSummary(payload.summary && typeof payload.summary === "object" ? payload.summary : null);
+        setCognitive(payload.cognitive && typeof payload.cognitive === "object" ? payload.cognitive : null);
+        setMarketReference(
+          payload.market_reference && typeof payload.market_reference === "object"
+            ? payload.market_reference
+            : null
+        );
       } catch (error) {
-        console.error("Erro ao carregar lotes:", error);
+        if (!active) return;
+        setLoadError(error instanceof Error ? error.message : "Falha ao carregar Engorda.");
+      } finally {
+        if (active) setLoading(false);
       }
-      setLoadingLotes(false);
     }
-    carregarLotes();
+
+    void load();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  if (loading || loadingLotes) {
+  if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh] bg-[#0F2A1A]">
+      <div className="flex min-h-[60vh] items-center justify-center bg-[#0F2A1A]">
         <div className="animate-pulse text-[#A7F3D0]/60">Carregando dados da engorda...</div>
       </div>
     );
   }
 
-  // Indicador da Engorda: resumo agregado da view canônica por titular.
-  const gmdValue = Number(summary?.gmd_medio);
-  const gmd =
-    summary?.gmd_medio !== null &&
-    summary?.gmd_medio !== undefined &&
-    summary?.gmd_medio !== "" &&
-    Number.isFinite(gmdValue) &&
-    gmdValue > 0
-      ? gmdValue
-      : null;
-  const scorePi =
-    typeof data?.score_pi === "number" && Number.isFinite(data.score_pi)
-      ? data.score_pi
-      : null;
-  const capitalScore =
-    typeof data?.capital_score === "number" && Number.isFinite(data.capital_score)
-      ? data.capital_score
-      : null;
-  const risco = data?.risco_estrutural?.trim()
-    ? data.risco_estrutural.toUpperCase()
-    : "INDISPONÍVEL";
-  const corRisco =
-    risco === "BAIXO"
-      ? "text-green-400"
-      : risco === "MODERADO"
-        ? "text-yellow-400"
-        : "text-[#A7F3D0]/60";
-  const descricaoRisco =
-    risco === "BAIXO"
-      ? "Risco estrutural controlado"
-      : risco === "MODERADO"
-        ? "Risco estrutural moderado"
-        : "Fonte de risco estrutural indisponível";
-
+  const gmdInformado = asNumber(
+    cognitive?.gmd_informado?.value ?? summary?.gmd_cadastrado_medio ?? summary?.gmd_medio
+  );
+  const gmdMedido = asNumber(cognitive?.gmd_medido?.value_kg_day);
+  const gmdMedidoAmostras = cognitive?.gmd_medido?.sample_count ?? 0;
   const conversoesValidas = lotes
-    .map((lote) => Number(lote?.eficiencia_conversao))
-    .filter((value) => Number.isFinite(value) && value > 0);
-  const conversaoMedia = conversoesValidas.length
+    .map((lote) => asNumber(lote.eficiencia_conversao))
+    .filter((value): value is number => value !== null && value > 0);
+  const conversaoInformada = conversoesValidas.length
     ? conversoesValidas.reduce((sum, value) => sum + value, 0) / conversoesValidas.length
     : null;
 
-  const interpretacaoGMD =
-    gmd === null
-      ? "AGUARDANDO DADOS"
-      : gmd > 1.2
-        ? "DESEMPENHO SUPERIOR"
-        : gmd > 0.8
-          ? "DESEMPENHO MODERADO"
-          : "ATENÇÃO";
-  const corGMD =
-    gmd === null
-      ? "text-[#A7F3D0]/55"
-      : gmd > 1.2
-        ? "text-emerald-400"
-        : gmd > 0.8
-          ? "text-yellow-400"
-          : "text-red-400";
-  const impactoGMD =
-    gmd === null
-      ? "Sem GMD consolidado disponível"
-      : gmd > 1.2
-        ? "Ganho acima do parâmetro de referência"
-        : gmd > 0.8
-          ? "Dentro da faixa de referência"
-          : "Abaixo da faixa de referência";
-  const acaoGMD =
-    gmd === null
-      ? "Registrar pesagens individuais válidas"
-      : gmd > 1.2
-        ? "Manter protocolo e acompanhar evolução"
-        : gmd > 0.8
-          ? "Revisar dados de dieta e evolução"
-          : "Validar pesagens e manejo alimentar";
+  const evidence = cognitive?.evidence;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0F2A1A] via-[#1A3F2A] to-[#0F2A1A] p-4 md:p-8">
-      <div className="max-w-7xl mx-auto space-y-8">
-        {/* HEADER EXECUTIVO */}
-        <div className="relative overflow-hidden rounded-3xl border border-[#34D399]/20 bg-gradient-to-br from-[#1A3F2A]/90 to-[#0F2A1A] p-6 md:p-10 shadow-2xl shadow-[#34D399]/5">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-[#34D399]/10 rounded-full blur-3xl" />
-          <div className="absolute bottom-0 left-0 w-48 h-48 bg-[#10B981]/10 rounded-full blur-3xl" />
-          
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="mx-auto max-w-7xl space-y-8">
+        <header className="relative overflow-hidden rounded-3xl border border-[#34D399]/20 bg-gradient-to-br from-[#1A3F2A]/90 to-[#0F2A1A] p-6 shadow-2xl shadow-[#34D399]/5 md:p-10">
+          <div className="absolute right-0 top-0 h-64 w-64 rounded-full bg-[#34D399]/10 blur-3xl" />
+          <div className="absolute bottom-0 left-0 h-48 w-48 rounded-full bg-[#10B981]/10 blur-3xl" />
+          <div className="relative z-10 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <div className="inline-flex rounded-full border border-emerald-400/20 bg-emerald-500/10 px-4 py-1.5 text-xs font-black tracking-[0.25em] text-emerald-200">
                 🧬 ULTRA BIOLOGICAL COGNITIVE RUNTIME
               </div>
-              <h1 className="text-3xl md:text-5xl font-black text-white mt-4 tracking-tight">
+              <h1 className="mt-4 text-3xl font-black tracking-tight text-white md:text-5xl">
                 Central PecuariaTech – Engorda
               </h1>
-              <p className="text-[#A7F3D0]/70 mt-2 max-w-3xl">
-                Performance e conversão animal com inteligência cognitiva
+              <p className="mt-2 max-w-3xl text-[#A7F3D0]/70">
+                Indicadores rastreáveis a lotes, associações históricas e evidências registradas.
               </p>
             </div>
-
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <Link
                 href="/dashboard/engorda/novo"
-                className="px-4 py-2 rounded-xl bg-[#34D399] text-[#0F2A1A] font-bold hover:bg-[#10B981] transition shadow-lg shadow-[#34D399]/30 flex items-center gap-2"
+                className="flex items-center gap-2 rounded-xl bg-[#34D399] px-4 py-2 font-bold text-[#0F2A1A] shadow-lg shadow-[#34D399]/30 transition hover:bg-[#10B981]"
               >
                 ➕ Novo Lote
               </Link>
               <Link
                 href="/dashboard/engorda/nutricao"
-                className="px-4 py-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 text-emerald-100 font-bold hover:bg-emerald-500/20 transition flex items-center gap-2"
+                className="flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 font-bold text-emerald-100 transition hover:bg-emerald-500/20"
               >
                 🌾 Nutrição + NURA
               </Link>
-              <span className="inline-flex rounded-full border border-emerald-400/20 bg-emerald-500/10 px-4 py-1.5 text-xs font-bold text-emerald-100">
-                DADOS DA FAZENDA
-              </span>
             </div>
           </div>
-        </div>
+        </header>
 
-        {/* KPIs EXECUTIVOS */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-5">
-            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">GMD</div>
-            <div className={`text-3xl font-bold ${corGMD} mt-1`}>{gmd === null ? "—" : `${gmd.toFixed(3)} kg/dia`}</div>
-            <div className="text-xs text-[#34D399] mt-1 font-bold">{interpretacaoGMD}</div>
-            <div className="text-xs text-[#A7F3D0]/40 mt-1">{impactoGMD}</div>
+        {loadError ? (
+          <div className="rounded-xl border border-red-400/20 bg-red-400/5 p-4 text-sm text-red-200">
+            {loadError}
           </div>
-          <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-5">
-            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Score π da fazenda</div>
-            <div className="text-3xl font-bold text-white mt-1">{scorePi === null ? "—" : scorePi.toFixed(1)}</div>
-            <div className="text-xs text-[#A7F3D0]/40 mt-1">
-              {scorePi === null ? "AGUARDANDO FONTE" : scorePi > 80 ? "EXCELENTE" : scorePi > 60 ? "BOM" : "ATENÇÃO"}
-            </div>
-          </div>
-          <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-5">
-            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Capital Score da fazenda</div>
-            <div className="text-3xl font-bold text-[#34D399] mt-1">{capitalScore === null ? "—" : capitalScore.toFixed(1)}</div>
-            <div className="text-xs text-[#A7F3D0]/40 mt-1">
-              {capitalScore === null ? "AGUARDANDO FONTE" : capitalScore > 80 ? "MATURIDADE ELEVADA" : capitalScore > 60 ? "MATURIDADE INTERMEDIÁRIA" : "ATENÇÃO"}
-            </div>
-          </div>
-          <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-5">
-            <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Risco estrutural da fazenda</div>
-            <div className={`text-3xl font-bold mt-1 ${corRisco}`}>
-              {risco}
-            </div>
-            <div className="text-xs text-[#A7F3D0]/40 mt-1">
-              {descricaoRisco}
-            </div>
-          </div>
-        </div>
+        ) : null}
 
-        {/* Xπ – INTERPRETAÇÃO EXECUTIVA */}
-        <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-6">
-          <div className="flex items-center gap-3 mb-4">
-            <span className="text-2xl">🧠</span>
-            <h2 className="text-xl font-bold text-white">Xπ – Interpretação Executiva</h2>
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-5">
+            <div className="text-xs uppercase tracking-wider text-[#A7F3D0]/50">Lotes cadastrados</div>
+            <div className="mt-1 text-3xl font-bold text-white">{lotes.length}</div>
+            <div className="mt-1 text-xs text-[#A7F3D0]/40">Fonte: public.engorda · titular autenticado</div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-[#0F2A1A]/50 rounded-xl p-4 border border-[#34D399]/10">
-              <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Interpretação</div>
-              <div className={`text-2xl font-bold ${corGMD} mt-1`}>{interpretacaoGMD}</div>
-              <div className="text-sm text-[#A7F3D0]/70 mt-2">{impactoGMD}</div>
-              <div className="text-sm text-[#A7F3D0]/60 mt-2">✅ {acaoGMD}</div>
+          <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-5">
+            <div className="text-xs uppercase tracking-wider text-[#A7F3D0]/50">GMD informado (média cadastrada)</div>
+            <div className="mt-1 text-3xl font-bold text-white">
+              {gmdInformado === null ? "—" : `${gmdInformado.toFixed(3)} kg/dia`}
             </div>
-            <div className="bg-[#0F2A1A]/50 rounded-xl p-4 border border-[#34D399]/10">
-              <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Benchmark</div>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-xs text-[#A7F3D0]/40">GMD consolidado da fazenda</div>
-                  <div className="text-lg font-bold text-white">{gmd === null ? "—" : gmd.toFixed(3)}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-[#A7F3D0]/40">Benchmark regional</div>
-                  <div className="text-sm font-semibold text-[#A7F3D0]/60">Fonte não configurada</div>
-                </div>
-                <div className="col-span-2 text-xs text-[#A7F3D0]/45">
-                  Referências comparativas só serão exibidas quando houver uma fonte regional identificada e validada.
-                </div>
-              </div>
+            <div className="mt-1 text-xs text-[#A7F3D0]/40">Fonte: vw_engorda · valores gravados nos lotes</div>
+          </div>
+          <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-5">
+            <div className="text-xs uppercase tracking-wider text-[#A7F3D0]/50">GMD medido por animal</div>
+            <div className="mt-1 text-3xl font-bold text-white">
+              {gmdMedido === null ? "—" : `${gmdMedido.toFixed(3)} kg/dia`}
+            </div>
+            <div className="mt-1 text-xs text-[#A7F3D0]/40">
+              {gmdMedidoAmostras} associação(ões) com duas pesagens válidas
             </div>
           </div>
-        </div>
+        </section>
 
-        {/* Xπ+ – DECISÃO EXECUTIVA */}
-        <div className="rounded-2xl border border-[#34D399]/20 bg-gradient-to-br from-[#1A3F2A]/90 to-[#0F2A1A] p-6 shadow-xl">
-          <div className="flex items-center gap-3 mb-4">
-            <span className="text-2xl">🎯</span>
-            <h2 className="text-xl font-bold text-white">Xπ+ – Decisão Executiva</h2>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="bg-[#0F2A1A]/50 rounded-xl p-4 border border-[#34D399]/10">
-              <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Lucro Projetado</div>
-              <div className="text-3xl font-bold text-[#A7F3D0]/60">—</div>
-              <div className="text-sm text-[#A7F3D0]/60 mt-2">Aguardando custos, receitas e pesagens por animal.</div>
-            </div>
-            <div className="bg-[#0F2A1A]/50 rounded-xl p-4 border border-[#34D399]/10">
-              <div className="text-xs text-[#A7F3D0]/50 uppercase tracking-wider">Recomendação</div>
-              <div className="text-xl font-bold text-white">Aguardando dados econômicos</div>
-              <div className="text-sm text-[#A7F3D0]/60 mt-2">
-                A decisão de venda exige margem, custos e histórico individual validados.
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* COMPONENTES OPERACIONAIS */}
         <CentroCognitivoEngorda
-          diagnostico={{
-            gmd,
-            conversao: conversaoMedia,
-            eficiencia: null,
-            risco: null,
-          }}
-          decisao="Aguardando conversão alimentar, consumo e dados térmicos validados para emitir recomendação."
+          gmdInformado={gmdInformado}
+          gmdMedido={gmdMedido}
+          gmdMedidoAmostras={gmdMedidoAmostras}
+          conversaoInformada={conversaoInformada}
+          evidence={evidence}
+          decisao={
+            gmdMedido === null
+              ? "GMD medido indisponível: ainda não há associações históricas com peso de entrada, peso de saída e datas válidas."
+              : "GMD medido calculado exclusivamente a partir das pesagens individuais associadas ao período de Engorda."
+          }
         />
+
         <EngordaExecutivePanel
           total={lotes.length}
-          margem={null}
-          risco={null}
-          pi={null}
-          compliance={null}
-          esg={null}
+          associationCount={evidence?.associations?.count ?? 0}
+          nutritionApplications={evidence?.nutrition?.applications_overlapping_associations ?? 0}
+          financeEvents={evidence?.finance?.lot_linked_events ?? 0}
+          sanitaryEvents={
+            (evidence?.health?.sanitary_events ?? 0) +
+            (evidence?.health?.animal_treatments ?? 0)
+          }
+          marketReference={marketReference}
         />
 
-        {/* RASTREABILIDADE INDIVIDUAL — REBANHO ↔ ENGORDA */}
         <EngordaAnimalAssociationPanel />
-
-        {/* 🌾 TABELA DE LOTES COM NUTRIÇÃO */}
         <EngordaLotesTable lotes={lotes} />
       </div>
     </div>
