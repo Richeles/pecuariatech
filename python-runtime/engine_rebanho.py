@@ -120,7 +120,7 @@ def _alerta(
         if isinstance(referencia_override, dict)
         else SOURCES.get(fonte, {})
     )
-    return {
+    alert = {
         "id": identificador,
         "level": nivel,
         "title": titulo,
@@ -561,37 +561,6 @@ def gerar_nura_preventiva(contexto):
             )
         )
 
-    if revisoes_regularizacao_brucelose:
-        alertas.append(
-            _alerta(
-                "brucelose-regularizacao-historico",
-                "attention",
-                "Conferir histórico de fêmeas acima de 8 meses",
-                (
-                    f"Foram identificadas {len(revisoes_regularizacao_brucelose)} fêmea(s) "
-                    "com mais de 8 meses sem registro confirmado de B19/RB51 aplicado "
-                    "entre 3 e 8 meses. Isso representa uma lacuna de evidência, não prova "
-                    "que a vacinação deixou de ocorrer. A orientação oficial prevê "
-                    "regularização com RB51 para bezerras bovinas não vacinadas na janela; "
-                    "a conduta deve ser confirmada pelo médico-veterinário cadastrado."
-                ),
-                (
-                    "Conferir prontuário, atestado e marcação do animal. Se a ausência "
-                    "de vacinação for confirmada, solicitar orientação ao médico-veterinário "
-                    "e ao Serviço Veterinário Estadual sobre a regularização."
-                ),
-                "brucellosis_program",
-                "partial",
-                rule_metadata={
-                    "rule_id": sanitary_calendar["rule_id"],
-                    "rule_version": sanitary_calendar["rule_version"],
-                    "rule_valid_from": sanitary_calendar["valid_from"],
-                    "rule_applicability_status": aplicabilidade if "aplicabilidade" in locals() else sanitary_calendar["applicability_status"],
-                    "property_uf": sanitary_calendar.get("primary_uf"),
-                },
-            )
-        )
-
         nascimento_incompleto = (
             not campo_nascimento or femeas_com_nascimento < femeas
         )
@@ -638,6 +607,36 @@ def gerar_nura_preventiva(contexto):
                 )
             )
 
+    if revisoes_regularizacao_brucelose:
+        alertas.append(
+            _alerta(
+                "brucelose-regularizacao-historico",
+                "attention",
+                "Conferir histórico de fêmeas acima de 8 meses",
+                (
+                    f"Foram identificadas {len(revisoes_regularizacao_brucelose)} fêmea(s) "
+                    "com mais de 8 meses sem registro confirmado de B19/RB51 aplicado "
+                    "entre 3 e 8 meses. Isso representa uma lacuna de evidência, não prova "
+                    "que a vacinação deixou de ocorrer. A orientação oficial prevê "
+                    "regularização com RB51 para bezerras bovinas não vacinadas na janela; "
+                    "a conduta deve ser confirmada pelo médico-veterinário cadastrado."
+                ),
+                (
+                    "Conferir prontuário, atestado e marcação do animal. Se a ausência "
+                    "de vacinação for confirmada, solicitar orientação ao médico-veterinário "
+                    "e ao Serviço Veterinário Estadual sobre a regularização."
+                ),
+                "brucellosis_program",
+                "partial",
+                rule_metadata={
+                    "rule_id": sanitary_calendar["rule_id"],
+                    "rule_version": sanitary_calendar["rule_version"],
+                    "rule_valid_from": sanitary_calendar["valid_from"],
+                    "rule_applicability_status": sanitary_calendar["applicability_status"],
+                    "property_uf": sanitary_calendar.get("primary_uf"),
+                },
+            )
+        )
     # -----------------------------------------------------
     # FEBRE AFTOSA — não sugerir vacinação de rotina
     # -----------------------------------------------------
