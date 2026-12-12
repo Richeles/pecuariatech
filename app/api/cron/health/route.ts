@@ -10,6 +10,16 @@ export const dynamic = "force-dynamic";
 
 const CHECK_TIMEOUT_MS = 8_000;
 const NURA_TIMEOUT_MS = 8_000;
+const MOTOR_PI_TIMEOUT_MS = 8_000;
+const HEALTH_MONITOR_SLUG = "pecuariatech-scheduled-health";
+const HEALTH_MONITOR_CONFIG = {
+  schedule: { type: "crontab" as const, value: "15 12 * * *" },
+  checkinMargin: 20,
+  maxRuntime: 5,
+  timezone: "Etc/UTC",
+  failureIssueThreshold: 2,
+  recoveryThreshold: 1,
+};
 
 // Health checks testam acesso ao schema e ao serviço. Não leem linhas de negócio.
 const SOURCE_TABLES = [
@@ -68,8 +78,89 @@ async function withTimeout<T>(
 async function authorizeRequest(request: Request): Promise<boolean> {
   if (isCronRequestAuthorized(request)) return true;
 
+  // A proteção da Vercel também pode inserir cookies. Só consultar o Admin
+  // Master quando houver o cookie de sessão emitido pelo Supabase SSR.
+  // Cookies de proteção/compartilhamento da Vercel não autenticam usuários da aplicação.
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  const hasSupabaseAuthCookie = cookieHeader
+    .split(";")
+    .some((cookie) =>
+      /^sb-[a-z0-9-]+-auth-token(?:\.\d+)?=/i.test(cookie.trim())
+    );
+
+  if (!hasSupabaseAuthCookie) return false;
+
   const admin = await requireAdminMaster();
   return admin.authorized;
+}
+
+
+async function checkMotorPiRuntime(): Promise<SourceCheck> {
+  const startedAt = Date.now();
+  const configuredUrl = process.env.PYTHON_API_URL?.trim();
+
+  if (!configuredUrl) {
+    return {
+      status: "degraded",
+      duration_ms: elapsedSince(startedAt),
+      reason: "motor_pi_url_missing",
+    };
+  }
+
+  try {
+    const base = new URL(configuredUrl);
+    if (
+      base.protocol !== "https:" ||
+      base.pathname !== "/" ||
+      base.search ||
+      base.hash
+    ) {
+      throw new Error("motor_pi_url_invalid");
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), MOTOR_PI_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(new URL("/health", base.origin), {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const payload = response.ok ? await response.json().catch(() => null) : null;
+    if (
+      !response.ok ||
+      payload?.status !== "healthy" ||
+      payload?.runtime !== "online"
+    ) {
+      return {
+        status: "degraded",
+        duration_ms: elapsedSince(startedAt),
+        reason: response.ok
+          ? "motor_pi_health_payload_invalid"
+          : `motor_pi_health_http_${response.status}`,
+      };
+    }
+
+    return {
+      status: "ok",
+      duration_ms: elapsedSince(startedAt),
+    };
+  } catch (error) {
+    return {
+      status: "degraded",
+      duration_ms: elapsedSince(startedAt),
+      reason:
+        error instanceof Error && error.name === "AbortError"
+          ? "motor_pi_health_timeout"
+          : "motor_pi_health_unavailable",
+    };
+  }
 }
 
 async function checkSupabaseTable(
@@ -244,6 +335,15 @@ export async function GET(request: Request) {
     );
   }
 
+  const monitorStartedAt = Date.now();
+  const monitorCheckInId = Sentry.captureCheckIn(
+    {
+      monitorSlug: HEALTH_MONITOR_SLUG,
+      status: "in_progress",
+    },
+    HEALTH_MONITOR_CONFIG
+  );
+
   const startedAt = Date.now();
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
@@ -286,9 +386,22 @@ export async function GET(request: Request) {
     }
   }
 
-  const nura = await checkNuraRuntime();
+  const [nura, motorPi] = await Promise.all([
+    checkNuraRuntime(),
+    checkMotorPiRuntime(),
+  ]);
+  const radarSearch: SourceCheck = process.env.SERPER_API_KEY?.trim()
+    ? { status: "ok", duration_ms: 0 }
+    : {
+        status: "degraded",
+        duration_ms: 0,
+        reason: "serper_api_key_missing",
+      };
   const overall: CheckStatus =
-    supabaseStatus === "ok" && nura.check.status === "ok"
+    supabaseStatus === "ok" &&
+    nura.check.status === "ok" &&
+    motorPi.status === "ok" &&
+    radarSearch.status === "ok"
       ? "ok"
       : "degraded";
 
@@ -321,13 +434,23 @@ export async function GET(request: Request) {
             failed_sources: failedSources,
             nura_status: nura.check.status,
             nura_reason: nura.check.reason ?? null,
+            motor_pi_status: motorPi.status,
+            motor_pi_reason: motorPi.reason ?? null,
+            regional_radar_search_status: radarSearch.status,
+            regional_radar_search_reason: radarSearch.reason ?? null,
           },
         }
       );
     });
-    // Garante que o evento seja descarregado antes do encerramento da função serverless.
-    await Sentry.flush(1_500).catch(() => false);
   }
+
+  Sentry.captureCheckIn({
+    monitorSlug: HEALTH_MONITOR_SLUG,
+    checkInId: monitorCheckInId,
+    status: overall === "ok" ? "ok" : "error",
+    duration: Math.max(0, (Date.now() - monitorStartedAt) / 1_000),
+  });
+  await Sentry.flush(1_500).catch(() => false);
 
   return NextResponse.json(
     {
@@ -345,6 +468,8 @@ export async function GET(request: Request) {
           ...nura.check,
           metadata: nura.metadata ?? null,
         },
+        motor_pi_runtime: motorPi,
+        regional_radar_search_provider: radarSearch,
         rag: {
           status:
             nura.metadata?.rag_loaded === true
