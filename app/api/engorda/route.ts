@@ -121,67 +121,461 @@ function buildPayload(body: Record<string, unknown>) {
   return payload;
 }
 
+
+type EngordaAssociationEvidence = {
+  id: string;
+  engorda_id: string;
+  animal_id: string;
+  data_entrada: string;
+  data_saida: string | null;
+  peso_entrada_kg: number | string | null;
+  peso_saida_kg: number | string | null;
+};
+
+function numericOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function dateOnlyUtc(value: string | null | undefined): number | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const timestamp = Date.UTC(year, month - 1, day);
+  return new Date(timestamp).toISOString().slice(0, 10) === value
+    ? timestamp
+    : null;
+}
+
+function gmdFromAssociation(association: EngordaAssociationEvidence): number | null {
+  const entryWeight = numericOrNull(association.peso_entrada_kg);
+  const exitWeight = numericOrNull(association.peso_saida_kg);
+  const entryDate = dateOnlyUtc(association.data_entrada);
+  const exitDate = dateOnlyUtc(association.data_saida);
+
+  if (
+    entryWeight === null || exitWeight === null ||
+    entryWeight <= 0 || exitWeight <= 0 ||
+    entryDate === null || exitDate === null
+  ) return null;
+
+  const elapsedDays = (exitDate - entryDate) / 86_400_000;
+  if (!Number.isInteger(elapsedDays) || elapsedDays <= 0) return null;
+
+  // Uses only explicit entry/exit weights and their recorded dates.
+  // Negative gain is preserved; no interpolation or fallback is applied.
+  return (exitWeight - entryWeight) / elapsedDays;
+}
+
+function parseEuropeanDate(value: unknown): number {
+  if (typeof value !== "string") return 0;
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  if (!match) return 0;
+  const [, day, month, year] = match;
+  return Date.UTC(Number(year), Number(month) - 1, Number(day));
+}
+
+function formatEuropeanDate(value: Date): string {
+  const day = String(value.getUTCDate()).padStart(2, "0");
+  const month = String(value.getUTCMonth() + 1).padStart(2, "0");
+  return `${day}/${month}/${value.getUTCFullYear()}`;
+}
+
+async function fetchMarketJson(
+  endpoint: string,
+  params: Record<string, string>
+): Promise<{ ok: true; rows: Record<string, unknown>[] } | { ok: false }> {
+  const url = new URL(endpoint);
+  Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5_500);
+
+  try {
+    const response = await fetch(url.toString(), {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+      next: { revalidate: 21_600 },
+    });
+    if (!response.ok) return { ok: false };
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) return { ok: false };
+    return {
+      ok: true,
+      rows: payload.filter(
+        (item): item is Record<string, unknown> =>
+          typeof item === "object" && item !== null && !Array.isArray(item)
+      ),
+    };
+  } catch {
+    return { ok: false };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function getEngordaMarketReference() {
+  const now = new Date();
+  const beginDate = formatEuropeanDate(new Date(now.getTime() - 42 * 86_400_000));
+  const endDate = formatEuropeanDate(now);
+  const countries = "PT,ES,FR,DE";
+
+  const [cerealsResult, beefResult] = await Promise.all([
+    fetchMarketJson("https://api.tech.ec.europa.eu/agrifood/api/cereal/prices", {
+      memberStateCodes: countries,
+      productCodes: "MAI,ORGFOUR",
+      beginDate,
+      endDate,
+    }),
+    fetchMarketJson("https://api.tech.ec.europa.eu/agrifood/api/beef/prices", {
+      memberStateCodes: countries,
+      categories: "heifers,cows",
+      beginDate,
+      endDate,
+    }),
+  ]);
+
+  const cereals = cerealsResult.ok
+    ? cerealsResult.rows
+        .filter((row) =>
+          ["feed maize", "feed barley"].includes(
+            String(row.productName ?? "").trim().toLowerCase()
+          )
+        )
+        .sort((a, b) =>
+          parseEuropeanDate(b.referencePeriod ?? b.endDate) -
+          parseEuropeanDate(a.referencePeriod ?? a.endDate)
+        )
+        .slice(0, 12)
+    : [];
+
+  const beefCarcasses = beefResult.ok
+    ? beefResult.rows
+        .filter((row) =>
+          ["heifers", "cows"].includes(
+            String(row.category ?? "").trim().toLowerCase()
+          )
+        )
+        .sort((a, b) =>
+          parseEuropeanDate(b.endDate ?? b.beginDate) -
+          parseEuropeanDate(a.endDate ?? a.beginDate)
+        )
+        .slice(0, 12)
+    : [];
+
+  return {
+    source: "European Commission — Agri-food Data Portal",
+    source_url: "https://agridata.ec.europa.eu/",
+    queried_at: new Date().toISOString(),
+    status:
+      cerealsResult.ok || beefResult.ok
+        ? cerealsResult.ok && beefResult.ok ? "available" : "partial"
+        : "unavailable",
+    comparability: "context_only",
+    notice:
+      "Referências europeias externas. Não representam preço local brasileiro, preço de animal vivo, custo da fazenda, receita ou margem do lote.",
+    cereals: {
+      status: cerealsResult.ok ? "available" : "unavailable",
+      endpoint: "https://api.tech.ec.europa.eu/agrifood/api/cereal/prices",
+      product_codes: { MAI: "Feed maize", ORGFOUR: "Feed barley" },
+      currency: "EUR",
+      unit: "TONNES",
+      records: cereals,
+    },
+    beef_carcasses: {
+      status: beefResult.ok ? "available" : "unavailable",
+      endpoint: "https://api.tech.ec.europa.eu/agrifood/api/beef/prices",
+      categories: ["heifers", "cows"],
+      currency: "EUR",
+      unit: "€/100Kg",
+      pricing_basis: "carcass_weight",
+      records: beefCarcasses,
+      notice: "Preço de carcaça SEUROP; não é preço por kg de peso vivo.",
+    },
+    regional_connectors: [
+      {
+        region: "Brasil",
+        source: "CONAB",
+        status: "external_reference_only",
+        reason: "A reutilização comercial dos dados é restrita; permanece apenas como referência externa até existir autorização compatível.",
+      },
+      {
+        region: "Estados Unidos",
+        source: "USDA AMS Market News",
+        status: "credentials_required",
+        reason: "Conector depende de cadastro e credenciais de API.",
+      },
+      {
+        region: "Ásia",
+        source: "AGMARKNET / KAMIS / WAGRI",
+        status: "credentials_or_terms_required",
+        reason: "Fontes identificadas; ingestão depende de credenciais e validação dos termos de reutilização.",
+      },
+      {
+        region: "Global",
+        source: "World Bank Commodity Price Data (Pink Sheet)",
+        status: "monthly_reference_candidate",
+        reason: "Série mensal de commodities; não representa preço local diário de boi vivo.",
+      },
+    ],
+  };
+}
+
 // GET — Listar somente lotes do usuário autenticado.
 export async function GET(request: NextRequest) {
   try {
-
-    // MPVEC_RTV_OPERATIONAL_GUARD: GET
     const operationalAccess = await requireNonRtvOperationalAccess();
     if ("reason" in operationalAccess) {
       return NextResponse.json(
         { ok: false, error: operationalAccess.reason },
-        {
-          status: operationalAccess.status,
-          headers: { "Cache-Control": "private, no-store" },
-        }
+        { status: operationalAccess.status, headers: { "Cache-Control": "private, no-store" } }
       );
     }
-    const { user, db } = await getAuthenticatedContext();
 
-    if (!user || !db) {
-      return errorResponse("Usuário não autenticado.", 401);
-    }
+    const { user, db } = await getAuthenticatedContext();
+    if (!user || !db) return errorResponse("Usuário não autenticado.", 401);
 
     const gate = await requireBenefitSSR("engorda_base", request);
-
     if (!gate.allowed) {
       return NextResponse.json(
         { ok: false, reason: gate.reason },
         { status: gate.httpStatus }
       );
     }
+
     const [lotesResult, resumoResult] = await Promise.all([
-      db
-        .from("engorda")
-        .select("*")
-        .eq("user_id", user.id)
+      db.from("engorda").select("*").eq("user_id", user.id)
         .order("data_inicio", { ascending: false }),
-      db
-        .from("vw_engorda")
+      db.from("vw_engorda")
         .select("gmd_medio,peso_inicial_medio,peso_final_medio,duracao_media,total_lotes,ultima_atualizacao")
         .eq("user_id", user.id)
         .maybeSingle(),
     ]);
 
     if (lotesResult.error) {
-      console.error("[ENGORDA][GET]", lotesResult.error.code, lotesResult.error.message);
+      console.error("[ENGORDA][GET]", lotesResult.error.code);
       return errorResponse("Não foi possível consultar os lotes.", 500);
     }
-
     if (resumoResult.error) {
       console.error("[ENGORDA][RESUMO]", resumoResult.error.code);
     }
 
+    const lotes = lotesResult.data ?? [];
+    const lotIds = lotes.map((lot) => lot.id).filter(Boolean);
+    const [associationResult, marketReference] = await Promise.all([
+      lotIds.length
+        ? db.from("engorda_animais")
+            .select("id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg")
+            .eq("user_id", user.id)
+            .in("engorda_id", lotIds)
+            .order("data_entrada", { ascending: true })
+        : Promise.resolve({ data: [], error: null }),
+      getEngordaMarketReference(),
+    ]);
+
+    const associations = associationResult.error || !Array.isArray(associationResult.data)
+      ? []
+      : associationResult.data as EngordaAssociationEvidence[];
+    if (associationResult.error) {
+      console.error("[ENGORDA][ASSOCIATIONS]", associationResult.error.code);
+    }
+
+    const measuredRows = associations.flatMap((association) => {
+      const measuredGmd = gmdFromAssociation(association);
+      return measuredGmd === null
+        ? []
+        : [{
+            association_id: association.id,
+            engorda_id: association.engorda_id,
+            animal_id: association.animal_id,
+            gmd_kg_dia: measuredGmd,
+          }];
+    });
+
+    const measuredGmdByLot = new Map<string, { total: number; samples: number }>();
+    for (const row of measuredRows) {
+      const current = measuredGmdByLot.get(row.engorda_id) ?? { total: 0, samples: 0 };
+      current.total += row.gmd_kg_dia;
+      current.samples += 1;
+      measuredGmdByLot.set(row.engorda_id, current);
+    }
+
+    const animalIds = [...new Set(associations.map((row) => row.animal_id))];
+    const [
+      nutritionResult,
+      financialResult,
+      healthByAnimalResult,
+      healthByLotResult,
+      treatmentResult,
+      telemetryResult,
+    ] = await Promise.all([
+      animalIds.length
+        ? db.from("nutricao_aplicacoes")
+            .select("id,item_id,animal_id,piquete_id,dose_dia,unidade_dose,data_inicio,data_fim,ativo")
+            .eq("owner_id", user.id)
+            .in("animal_id", animalIds)
+            .order("data_inicio", { ascending: false })
+            .limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+      lotIds.length
+        ? db.from("eventos_financeiros")
+            .select("id,lote_id,animal_id,tipo,valor,data_evento,origem")
+            .eq("user_id", user.id)
+            .in("lote_id", lotIds)
+            .order("data_evento", { ascending: false })
+            .limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+      animalIds.length
+        ? db.from("eventos_sanitarios")
+            .select("id,animal_id,lote_id,tipo,data_evento")
+            .in("animal_id", animalIds)
+            .limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+      lotIds.length
+        ? db.from("eventos_sanitarios")
+            .select("id,animal_id,lote_id,tipo,data_evento")
+            .in("lote_id", lotIds)
+            .limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+      animalIds.length
+        ? db.from("animal_tratamentos")
+            .select("id,animal_id,tipo,data_aplicacao,proxima_dose")
+            .in("animal_id", animalIds)
+            .limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+      animalIds.length
+        ? db.from("animal_dados")
+            .select("id,animal_id,tipo,valor_numero,unidade,leitura_em,qualidade_dado")
+            .in("animal_id", animalIds)
+            .order("leitura_em", { ascending: false, nullsFirst: false })
+            .limit(2000)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+    const nutritionRows = nutritionResult.data ?? [];
+    const overlappingNutrition = nutritionRows.filter((application) =>
+      associations.some((association) =>
+        application.animal_id === association.animal_id &&
+        (!association.data_saida || application.data_inicio < association.data_saida) &&
+        (!application.data_fim || application.data_fim > association.data_entrada)
+      )
+    );
+    const nutritionItemIds = [
+      ...new Set(overlappingNutrition.map((row) => row.item_id).filter(Boolean)),
+    ];
+    const nutritionItemsResult = nutritionItemIds.length
+      ? await db.from("nutricao_itens")
+          .select("id,custo_unitario_rs,pb_percent,ndt_percent,energia_mcal_kg")
+          .eq("owner_id", user.id)
+          .in("id", nutritionItemIds)
+      : { data: [], error: null };
+    const nutritionItems = nutritionItemsResult.data ?? [];
+
+    const healthEventIds = new Set<string>();
+    for (const event of [
+      ...(healthByAnimalResult.data ?? []),
+      ...(healthByLotResult.data ?? []),
+    ]) {
+      if (event.id) healthEventIds.add(event.id);
+    }
+
+    const telemetryRows = telemetryResult.data ?? [];
+    const telemetryWeightRows = telemetryRows.filter(
+      (row) => String(row.tipo ?? "").trim().toLowerCase() === "peso"
+    );
+    const measuredMean = measuredRows.length
+      ? measuredRows.reduce((sum, row) => sum + row.gmd_kg_dia, 0) / measuredRows.length
+      : null;
+
+    const measuredByLot = lotes.map((lot) => {
+      const values = measuredGmdByLot.get(lot.id);
+      return {
+        engorda_id: lot.id,
+        lote: lot.lote ?? null,
+        sample_count: values?.samples ?? 0,
+        gmd_kg_dia:
+          values && values.samples > 0 ? values.total / values.samples : null,
+      };
+    });
+
+    const summary = resumoResult.error || !resumoResult.data
+      ? null
+      : {
+          ...resumoResult.data,
+          // vw_engorda averages values entered in engorda.gmd; it is not a measured recalculation.
+          gmd_cadastrado_medio: resumoResult.data.gmd_medio,
+          gmd_origem: "engorda.gmd",
+        };
+
     return NextResponse.json(
       {
         ok: true,
-        rows: lotesResult.data ?? [],
-        summary: resumoResult.error ? null : resumoResult.data ?? null,
-        summary_status: resumoResult.error
-          ? "unavailable"
-          : resumoResult.data
-            ? "available"
-            : "empty",
+        rows: lotes,
+        summary,
+        summary_status: resumoResult.error ? "unavailable" : resumoResult.data ? "available" : "empty",
+        cognitive: {
+          gmd_informado: {
+            value: numericOrNull(summary?.gmd_cadastrado_medio),
+            source: "vw_engorda → engorda.gmd",
+            status: summary ? "available" : "unavailable",
+            interpretation: "Média dos valores de GMD cadastrados nos lotes; não é recálculo independente por pesagens.",
+          },
+          gmd_medido: {
+            value_kg_day: measuredMean,
+            sample_count: measuredRows.length,
+            status: associationResult.error
+              ? "unavailable"
+              : measuredRows.length > 0
+                ? "available"
+                : associations.length > 0
+                  ? "pending_valid_weights"
+                  : "pending_associations",
+            method: "Diferença entre peso de saída e entrada da mesma associação individual, dividida pelos dias entre as datas registradas.",
+            by_lot: measuredByLot,
+          },
+          evidence: {
+            associations: {
+              count: associations.length,
+              status: associationResult.error ? "unavailable" : associations.length > 0 ? "available" : "pending",
+            },
+            nutrition: {
+              applications_overlapping_associations: overlappingNutrition.length,
+              linked_items: nutritionItems.length,
+              items_with_unit_cost: nutritionItems.filter((item) => item.custo_unitario_rs !== null).length,
+              items_with_complete_composition: nutritionItems.filter(
+                (item) => item.pb_percent !== null && item.ndt_percent !== null && item.energia_mcal_kg !== null
+              ).length,
+              status: nutritionResult.error || nutritionItemsResult.error
+                ? "unavailable"
+                : overlappingNutrition.length > 0
+                  ? "available"
+                  : "pending_association_or_application",
+            },
+            finance: {
+              lot_linked_events: (financialResult.data ?? []).length,
+              distinct_event_types: [...new Set((financialResult.data ?? []).map((row) => row.tipo).filter(Boolean))],
+              margin_status: financialResult.error ? "unavailable" : "pending_classified_costs_and_revenues",
+            },
+            health: {
+              sanitary_events: healthEventIds.size,
+              animal_treatments: (treatmentResult.data ?? []).length,
+              status: healthByAnimalResult.error || healthByLotResult.error || treatmentResult.error
+                ? "unavailable"
+                : healthEventIds.size > 0 || (treatmentResult.data ?? []).length > 0
+                  ? "available"
+                  : "pending_linked_records",
+              risk_status: "not_calculated",
+            },
+            telemetry: {
+              linked_readings: telemetryRows.length,
+              linked_weight_readings: telemetryWeightRows.length,
+              status: telemetryResult.error ? "unavailable" : telemetryRows.length > 0 ? "available" : "pending_association",
+              used_for_gmd: false,
+            },
+          },
+        },
+        market_reference: marketReference,
+        generated_at: new Date().toISOString(),
       },
       { headers: { "Cache-Control": "private, no-store" } }
     );
@@ -190,7 +584,6 @@ export async function GET(request: NextRequest) {
     return errorResponse("Erro interno ao consultar Engorda.", 500);
   }
 }
-
 // POST — Cadastrar lote atribuindo user_id exclusivamente pela sessão.
 export async function POST(req: NextRequest) {
   try {
