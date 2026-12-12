@@ -251,6 +251,63 @@ const TOPICS: Topic[] = [
   },
 ];
 
+const ANNUAL_VACCINATION_GUIDE = [
+  {
+    name: "Brucelose · B19 / RB51",
+    status: "Obrigatória · PNCEBT",
+    audience: "Bezerras bovinas e bubalinas de 3 a 8 meses",
+    schedule: "Dose única B19; em bovinos, RB51 pode ser utilizada como alternativa. Bezerras cuja situação vacinal precise ser regularizada fora da janela devem ser avaliadas para RB51.",
+    note: "Aplicação sob responsabilidade de médico-veterinário cadastrado no Serviço Veterinário Estadual. Exige marcação e comprovação oficial. A campanha nacional de 2026 exclui UFs classificadas como risco A.",
+    source: "MAPA · PNCEBT e Portaria SDA/MAPA nº 1.633/2026",
+    href: "https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/pncebt/arquivos/vacinacao-contra-brucelose",
+  },
+  {
+    name: "Clostridioses",
+    status: "Recomendação técnica",
+    audience: "Bezerros no maternal e rebanho",
+    schedule: "Referência Embrapa: primovacinação no maternal, reforço após 30 dias e reforço anual no rebanho. Ajustar ao produto, histórico e orientação veterinária.",
+    note: "A composição das vacinas varia; confirme quais agentes estão cobertos pelo imunógeno utilizado.",
+    source: "Embrapa Gado de Corte · Calendário de manejos 2025",
+    href: "https://cloud.cnpgc.embrapa.br/calendario-manejo/files/2025/05/calendario_manejo_2025.pdf",
+  },
+  {
+    name: "IBR / BVD",
+    status: "Conforme risco e veterinário",
+    audience: "Maternal, recria e animais de reprodução",
+    schedule: "Referência Embrapa: dose no maternal, reforço após 30 dias e reforço anual. Protocolos reprodutivos devem considerar histórico, categoria e produto.",
+    note: "Não é uma obrigação vacinal federal uniforme para todas as propriedades.",
+    source: "Embrapa Gado de Corte · Calendário de manejos 2025",
+    href: "https://cloud.cnpgc.embrapa.br/calendario-manejo/files/2025/05/calendario_manejo_2025.pdf",
+  },
+  {
+    name: "Leptospirose",
+    status: "Conforme risco e veterinário",
+    audience: "Maternal e animais adultos, sobretudo reprodutores",
+    schedule: "Referência Embrapa: dose no maternal e reforço após 30 dias; reforços posteriores podem ser semestrais ou trimestrais conforme risco e avaliação veterinária.",
+    note: "Respeitar o intervalo indicado na bula do produto e pelo responsável técnico.",
+    source: "Embrapa Gado de Corte · Calendário de manejos 2025",
+    href: "https://cloud.cnpgc.embrapa.br/calendario-manejo/files/2025/05/calendario_manejo_2025.pdf",
+  },
+  {
+    name: "Diarreia neonatal",
+    status: "Pré-parto · quando indicada",
+    audience: "Novilhas e matrizes com parto previsto",
+    schedule: "Referência Embrapa: vacinação das novilhas 60 e 30 dias antes do parto; matrizes conforme reforço anual e protocolo do produto.",
+    note: "É um protocolo materno para proteção do bezerro via colostro, não uma vacina aplicada indistintamente a todo o rebanho.",
+    source: "Embrapa Gado de Corte · Calendário de manejos 2025",
+    href: "https://cloud.cnpgc.embrapa.br/calendario-manejo/files/2025/05/calendario_manejo_2025.pdf",
+  },
+  {
+    name: "Raiva dos herbívoros",
+    status: "Condicional · foco / área de risco",
+    audience: "Bovinos e outros herbívoros em área de risco",
+    schedule: "MAPA recomenda vacinação quando há focos; primovacinação preferencialmente a partir de 3 meses, reforço 30 dias depois e revacinação considerando duração máxima de imunidade de 12 meses.",
+    note: "A obrigatoriedade pode ser temporária e definida pelo Serviço Veterinário Estadual. Não presumir obrigação nacional para toda propriedade.",
+    source: "MAPA · Programa Nacional de Controle da Raiva dos Herbívoros",
+    href: "https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/programas-de-saude-animal/raiva-dos-herbivoros-e-eeb/vacina-antirrabica",
+  },
+] as const;
+
 function categoryForAlert(alert: PreventiveAlert): Exclude<TopicId, "data" | "radar"> {
   const text = `${alert.id} ${alert.title} ${alert.message}`
     .normalize("NFD")
