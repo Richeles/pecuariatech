@@ -834,7 +834,7 @@ export default function CentroCognitivoRebanho({
   }
 
   return (
-    <section id="nura-rebanho-overview" className="scroll-mt-6 overflow-hidden rounded-[26px] border border-[#284B3A] bg-[#0D251B] shadow-[0_20px_65px_rgba(4,35,22,0.18)]">
+    <section id="nura-rebanho-cognitive-panel" className="scroll-mt-6 overflow-hidden rounded-[26px] border border-[#284B3A] bg-[#0D251B] shadow-[0_20px_65px_rgba(4,35,22,0.18)]">
       <div className="p-4 md:p-6">
         {!selectedTopic && (
           <>
