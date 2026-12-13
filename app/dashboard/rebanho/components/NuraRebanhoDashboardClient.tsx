@@ -28,6 +28,10 @@ type RuntimeAI = {
   } | null;
   resumo_operacional?: {
     gmd_records_without_validated_unit?: number;
+    gmd_medido_kg_dia?: number | null;
+    gmd_medido_amostras?: number;
+    gmd_medido_associacoes?: number;
+    gmd_medido_status?: "available" | "not_included" | "unavailable" | "pending_valid_weights" | "pending_associations";
   };
 };
 
@@ -214,6 +218,10 @@ export default function NuraRebanhoDashboardClient() {
         gmdRecordsWithoutValidatedUnit={
           runtimeAI?.resumo_operacional?.gmd_records_without_validated_unit ?? null
         }
+        measuredGmdKgDay={runtimeAI?.resumo_operacional?.gmd_medido_kg_dia ?? null}
+        measuredGmdSamples={runtimeAI?.resumo_operacional?.gmd_medido_amostras ?? 0}
+        measuredGmdAssociations={runtimeAI?.resumo_operacional?.gmd_medido_associacoes ?? 0}
+        measuredGmdStatus={runtimeAI ? runtimeAI.resumo_operacional?.gmd_medido_status ?? "pending_associations" : "loading"}
         engordaRows={engordaRows}
         engordaStatus={engordaStatus}
         onRefresh={refresh}
