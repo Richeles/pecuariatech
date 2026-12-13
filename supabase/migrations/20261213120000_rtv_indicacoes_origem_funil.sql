@@ -115,7 +115,7 @@ create policy rtv_indicacoes_update_owner_or_master
 create or replace function public.rtv_indicacoes_set_atualizado_em()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path to 'pg_catalog', 'public'
 as $function$
 begin
@@ -262,7 +262,7 @@ $function$;
 create or replace function public.rtv_indicacoes_marcar_conversao()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path to 'pg_catalog', 'public'
 as $function$
 begin
@@ -289,6 +289,11 @@ after insert on public.rtv_notificacoes
 for each row
 when (new.tipo in ('venda_confirmada', 'pagamento_confirmado'))
 execute function public.rtv_indicacoes_marcar_conversao();
+
+-- Trigger functions are not public RPC endpoints. The database triggers execute
+-- them internally; API roles do not need direct EXECUTE privileges.
+revoke all on function public.rtv_indicacoes_set_atualizado_em() from public, anon, authenticated, service_role;
+revoke all on function public.rtv_indicacoes_marcar_conversao() from public, anon, authenticated, service_role;
 
 comment on table public.rtv_indicacoes is
   'Origem do cadastro, indicação RTV, parâmetros UTM e funil comercial. Não substitui rtv_carteira nem rtv_atribuicoes_vendas.';
