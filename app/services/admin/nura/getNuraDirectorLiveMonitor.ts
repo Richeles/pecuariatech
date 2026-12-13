@@ -378,6 +378,8 @@ export async function getNuraDirectorLiveMonitor(): Promise<NuraLiveMonitorRepor
         countProbe(db, "rtv_wallet", "Carteiras RTV", "rtv_carteira"),
         countProbe(db, "rtv_attributions", "Atribuições RTV", "rtv_atribuicoes_vendas"),
         countProbe(db, "rtv_commissions", "Comissões RTV", "rtv_comissoes"),
+        countProbe(db, "rtv_referrals", "Indicações e origem RTV", "rtv_indicacoes"),
+        countProbe(db, "rtv_activities", "Atividades comerciais RTV", "rtv_atividades"),
         paymentEventsProbe(db),
         ownerIntegrityProbe(db),
         performanceTelemetryProbe(db),
