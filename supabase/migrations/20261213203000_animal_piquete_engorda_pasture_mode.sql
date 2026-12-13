@@ -233,10 +233,11 @@ BEGIN
   SELECT piquete.*
     INTO v_piquete
     FROM public.piquetes AS piquete
+    JOIN public.pastagem AS pastagem
+      ON pastagem.id = piquete.pastagem_id AND pastagem.user_id = piquete.user_id
    WHERE piquete.id = p_piquete_id
      AND piquete.user_id = p_user_id
-     AND piquete.pastagem_id IS NOT NULL
-   FOR SHARE;
+   FOR SHARE OF piquete, pastagem;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'paddock_not_owned_or_not_linked_to_pasture'
@@ -313,8 +314,7 @@ GRANT EXECUTE ON FUNCTION public.registrar_movimentacao_animal_piquete(
   uuid, uuid, uuid, date, text, boolean
 ) TO service_role;
 
--- Start the productive Engorda phase without ending the physical pasture
--- location. The active paddock is snapshotted as origin, not closed.
+-- Record the productive phase and any explicitly requested location change.
 CREATE OR REPLACE FUNCTION public.registrar_engorda_animal_com_origem(
   p_user_id uuid,
   p_animal_id uuid,
@@ -326,7 +326,8 @@ CREATE OR REPLACE FUNCTION public.registrar_engorda_animal_com_origem(
   p_base_alimentar text DEFAULT 'nao_informada',
   p_piquete_id uuid DEFAULT NULL,
   p_data_movimentacao date DEFAULT NULL,
-  p_confirmar_piquete_atual boolean DEFAULT false
+  p_confirmar_piquete_atual boolean DEFAULT false,
+  p_encerrar_piquete boolean DEFAULT false
 )
 RETURNS uuid
 LANGUAGE plpgsql
@@ -337,7 +338,6 @@ DECLARE
   v_lote public.engorda%ROWTYPE;
   v_localizacao public.animal_piquete_historico%ROWTYPE;
   v_id uuid;
-  v_localizacao_id uuid;
   v_tem_localizacao boolean := false;
   v_sistema text := coalesce(p_sistema_manejo, 'nao_informado');
   v_base text := coalesce(p_base_alimentar, 'nao_informada');
@@ -346,6 +346,10 @@ BEGIN
      OR p_data_entrada IS NULL THEN
     RAISE EXCEPTION 'engorda_required_fields_missing'
       USING ERRCODE = '22023';
+  END IF;
+
+  IF p_data_entrada > (pg_catalog.now() AT TIME ZONE 'America/Cuiaba')::date THEN
+    RAISE EXCEPTION 'invalid_engorda_entry_date' USING ERRCODE = '22007';
   END IF;
 
   IF v_sistema NOT IN ('a_pasto', 'semi_confinamento', 'confinamento', 'nao_informado') THEN
@@ -404,41 +408,79 @@ BEGIN
       USING ERRCODE = '22007';
   END IF;
 
-  IF p_piquete_id IS NOT NULL THEN
-    IF v_sistema <> 'a_pasto' THEN
+  IF p_data_movimentacao IS NOT NULL AND (
+    p_data_movimentacao > (pg_catalog.now() AT TIME ZONE 'America/Cuiaba')::date
+    OR p_data_movimentacao > p_data_entrada
+  ) THEN
+    RAISE EXCEPTION 'invalid_paddock_movement_date'
+      USING ERRCODE = '22007';
+  END IF;
+
+  IF p_encerrar_piquete IS TRUE THEN
+    IF v_sistema NOT IN ('semi_confinamento', 'confinamento')
+       OR p_piquete_id IS NULL OR p_data_movimentacao IS NULL
+       OR p_confirmar_piquete_atual IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'invalid_pasture_departure'
+        USING ERRCODE = '22023';
+    END IF;
+
+    UPDATE public.animal_piquete_historico
+       SET data_saida = p_data_movimentacao,
+           updated_at = pg_catalog.now()
+     WHERE user_id = p_user_id
+       AND animal_id = p_animal_id
+       AND piquete_id = p_piquete_id
+       AND data_saida IS NULL
+       AND data_entrada < p_data_movimentacao
+     RETURNING * INTO v_localizacao;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'pasture_departure_requires_active_location'
+        USING ERRCODE = 'P0001';
+    END IF;
+
+    v_tem_localizacao := true;
+    UPDATE public.animais
+       SET piquete_atual = NULL
+     WHERE id = p_animal_id AND user_id = p_user_id;
+  ELSE
+    IF p_piquete_id IS NOT NULL AND v_sistema <> 'a_pasto' THEN
       RAISE EXCEPTION 'paddock_registration_requires_pasture_system'
         USING ERRCODE = '22023';
     END IF;
-    IF p_data_movimentacao IS NULL OR p_data_movimentacao > CURRENT_DATE
-       OR p_data_movimentacao > p_data_entrada THEN
-      RAISE EXCEPTION 'invalid_paddock_movement_date'
-        USING ERRCODE = '22007';
+
+    IF p_data_movimentacao IS NOT NULL THEN
+      IF p_piquete_id IS NULL THEN
+        RAISE EXCEPTION 'paddock_required_for_movement_date'
+          USING ERRCODE = '22023';
+      END IF;
+
+      PERFORM public.registrar_movimentacao_animal_piquete(
+        p_user_id, p_animal_id, p_piquete_id, p_data_movimentacao,
+        p_observacoes, p_confirmar_piquete_atual
+      );
     END IF;
-    -- One SQL transaction: any later association error rolls this movement back.
-    v_localizacao_id := public.registrar_movimentacao_animal_piquete(
-      p_user_id, p_animal_id, p_piquete_id, p_data_movimentacao,
-      p_observacoes, p_confirmar_piquete_atual
-    );
-  ELSIF p_data_movimentacao IS NOT NULL THEN
-    RAISE EXCEPTION 'paddock_required_for_movement_date'
-      USING ERRCODE = '22023';
-  END IF;
 
-  SELECT location.*
-    INTO v_localizacao
-    FROM public.animal_piquete_historico AS location
-   WHERE location.user_id = p_user_id
-     AND location.animal_id = p_animal_id
-     AND location.data_entrada <= p_data_entrada
-     AND (location.data_saida IS NULL OR location.data_saida > p_data_entrada)
-   ORDER BY location.data_entrada DESC
-   LIMIT 1
-   FOR SHARE;
+    SELECT location.*
+      INTO v_localizacao
+      FROM public.animal_piquete_historico AS location
+     WHERE location.user_id = p_user_id
+       AND location.animal_id = p_animal_id
+       AND location.data_entrada <= p_data_entrada
+       AND (location.data_saida IS NULL OR location.data_saida > p_data_entrada)
+     ORDER BY location.data_entrada DESC
+     LIMIT 1
+     FOR SHARE;
 
-  v_tem_localizacao := FOUND;
-  IF v_sistema = 'a_pasto' AND NOT v_tem_localizacao THEN
-    RAISE EXCEPTION 'active_pasture_location_required_for_pasture_engorda'
-      USING ERRCODE = 'P0001';
+    v_tem_localizacao := FOUND;
+    IF v_sistema = 'a_pasto' AND NOT v_tem_localizacao THEN
+      RAISE EXCEPTION 'active_pasture_location_required_for_pasture_engorda'
+        USING ERRCODE = 'P0001';
+    END IF;
+    IF p_piquete_id IS NOT NULL AND v_localizacao.piquete_id IS DISTINCT FROM p_piquete_id THEN
+      RAISE EXCEPTION 'paddock_at_engorda_entry_mismatch'
+        USING ERRCODE = 'P0001';
+    END IF;
   END IF;
 
   INSERT INTO public.engorda_animais (
@@ -459,10 +501,107 @@ END;
 $function$;
 
 REVOKE ALL ON FUNCTION public.registrar_engorda_animal_com_origem(
-  uuid, uuid, uuid, date, numeric, text, text, text, uuid, date, boolean
+  uuid, uuid, uuid, date, numeric, text, text, text, uuid, date, boolean, boolean
 ) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.registrar_engorda_animal_com_origem(
-  uuid, uuid, uuid, date, numeric, text, text, text, uuid, date, boolean
+  uuid, uuid, uuid, date, numeric, text, text, text, uuid, date, boolean, boolean
 ) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.encerrar_engorda_animal(
+  p_user_id uuid,
+  p_association_id uuid,
+  p_data_saida date,
+  p_peso_saida_kg numeric DEFAULT NULL,
+  p_piquete_id uuid DEFAULT NULL,
+  p_data_movimentacao date DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_association public.engorda_animais%ROWTYPE;
+  v_lot_end date;
+  v_today date := (pg_catalog.now() AT TIME ZONE 'America/Cuiaba')::date;
+BEGIN
+  IF p_data_saida IS NULL OR p_data_saida > v_today THEN
+    RAISE EXCEPTION 'invalid_engorda_exit_date' USING ERRCODE = '22007';
+  END IF;
+  IF (p_piquete_id IS NULL) <> (p_data_movimentacao IS NULL)
+     OR p_data_movimentacao < p_data_saida OR p_data_movimentacao > v_today THEN
+    RAISE EXCEPTION 'invalid_pasture_return_date' USING ERRCODE = '22007';
+  END IF;
+
+  -- Acquire the animal lock before updating its association or location.
+  PERFORM 1
+    FROM public.animais AS animal
+    JOIN public.engorda_animais AS association
+      ON association.animal_id = animal.id AND association.user_id = animal.user_id
+   WHERE association.id = p_association_id AND animal.user_id = p_user_id
+   FOR UPDATE OF animal;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'engorda_association_not_found' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT * INTO v_association
+    FROM public.engorda_animais
+   WHERE id = p_association_id AND user_id = p_user_id
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'engorda_association_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  IF v_association.data_saida IS NOT NULL THEN
+    RAISE EXCEPTION 'engorda_association_closed' USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT data_fim INTO v_lot_end
+    FROM public.engorda
+   WHERE id = v_association.engorda_id AND user_id = p_user_id
+   FOR SHARE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'engorda_lot_owner_not_found' USING ERRCODE = 'P0002';
+  END IF;
+  IF p_data_saida <= v_association.data_entrada
+     OR p_data_saida > v_lot_end THEN
+    RAISE EXCEPTION 'invalid_engorda_exit_date' USING ERRCODE = '22007';
+  END IF;
+
+  IF p_piquete_id IS NOT NULL THEN
+    IF EXISTS (
+      SELECT 1 FROM public.engorda_animais
+       WHERE user_id = p_user_id
+         AND animal_id = v_association.animal_id
+         AND id <> p_association_id
+         AND data_entrada <= p_data_movimentacao
+         AND (data_saida IS NULL OR data_saida > p_data_movimentacao)
+    ) THEN
+      RAISE EXCEPTION 'pasture_return_conflicts_with_engorda' USING ERRCODE = '23P01';
+    END IF;
+
+    -- The API supplies a paddock only after explicit confirmation.
+    PERFORM public.registrar_movimentacao_animal_piquete(
+      p_user_id, v_association.animal_id, p_piquete_id, p_data_movimentacao, NULL, true
+    );
+  END IF;
+
+  UPDATE public.engorda_animais
+     SET data_saida = p_data_saida,
+         peso_saida_kg = p_peso_saida_kg,
+         updated_at = pg_catalog.now()
+   WHERE id = p_association_id AND user_id = p_user_id
+   RETURNING * INTO v_association;
+
+  RETURN pg_catalog.to_jsonb(v_association);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.encerrar_engorda_animal(uuid, uuid, date, numeric, uuid, date)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.encerrar_engorda_animal(uuid, uuid, date, numeric, uuid, date)
+  TO service_role;
 
 COMMIT;
