@@ -52,19 +52,17 @@ export async function GET() {
           .from("rtv_indicacoes")
           .select("id,rtv_id,produtor_user_id,codigo_indicacao,origem,vinculo_status,etapa_funil,utm_source,utm_medium,utm_campaign,criado_em")
           .order("criado_em", { ascending: false })
-          .range(from, to)),
+          .range(from, to))
+          .then((data) => ({ data, error: null }))
+          .catch((error) => ({ data: [], error })),
         readAllRtvRows((from, to) => auth.service
           .from("rtv_atividades")
           .select("id,rtv_id,produtor_user_id,tipo,titulo,descricao,proxima_acao,status,criado_em")
           .order("criado_em", { ascending: false })
-          .range(from, to)),
-      ]).then(([indicacoes, atividades]) => ({
-        indicacoes: { data: indicacoes, error: null },
-        atividades: { data: atividades, error: null },
-      })).catch((error) => ({
-        indicacoes: { data: [], error },
-        atividades: { data: [], error },
-      })),
+          .range(from, to))
+          .then((data) => ({ data, error: null }))
+          .catch((error) => ({ data: [], error })),
+      ]).then(([indicacoes, atividades]) => ({ indicacoes, atividades })),
     ]);
 
     if (rtvResult.error || adminResult.error || activeAssignments.error || subscriptionsResult.error || salesResult.error) {
