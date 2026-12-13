@@ -13,6 +13,17 @@ const REGIONAL_RADAR_TIMEOUT_MS = 5_000;
 const ANIMAL_QUERY_LIMIT = 5_000;
 const RELATED_RECORD_LIMIT = 1_000;
 
+// Ponto regional aproximado da sede PecuariaTech no Residencial Ramez Tebet.
+// Usado somente como fallback meteorológico para Costa Rica/MS quando a
+// propriedade ainda não possui coordenadas próprias. Não representa GPS rural.
+const PECUARIATECH_CLIMATE_REFERENCE = {
+  latitude: -18.5296194,
+  longitude: -53.1372974,
+  municipality: "COSTA RICA",
+  state: "MS",
+  name: "Costa Rica–MS — referência regional aproximada da sede PecuariaTech",
+} as const;
+
 type AnimalMetricRow = {
   id: string;
   brinco: string | null;
@@ -750,8 +761,7 @@ export async function GET(request: NextRequest) {
       console.error("[AI_REBANHO][SANIDADE_VIEW]", sanidadeResult.error.code);
     }
 
-    // Coordenadas só são utilizadas quando cadastradas na própria pastagem.
-    // Nenhuma localização do navegador ou cidade presumida entra no diagnóstico.
+    // Coordenadas próprias da Pastagem sempre têm prioridade.
     const pasturesWithCoordinates = pastures.filter((pasture) => {
       const latitude = finiteNumber(pasture.latitude);
       const longitude = finiteNumber(pasture.longitude);
@@ -764,6 +774,35 @@ export async function GET(request: NextRequest) {
         longitude <= 180
       );
     });
+
+    // Quando o produtor informou somente município/UF, usa-se um ponto
+    // regional explicitamente aproximado. O fallback da sede PecuariaTech
+    // é restrito a Costa Rica/MS e nunca é aplicado a outros municípios.
+    const hasCostaRicaMsPasture = pastures.some((pasture) =>
+      (pasture.estado ?? "").trim().toUpperCase() === PECUARIATECH_CLIMATE_REFERENCE.state &&
+      (pasture.municipio ?? "").trim().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toUpperCase() ===
+        PECUARIATECH_CLIMATE_REFERENCE.municipality
+    );
+    const approximateClimateReference =
+      pasturesWithCoordinates.length === 0 && hasCostaRicaMsPasture
+        ? {
+            nome: PECUARIATECH_CLIMATE_REFERENCE.name,
+            latitude: PECUARIATECH_CLIMATE_REFERENCE.latitude,
+            longitude: PECUARIATECH_CLIMATE_REFERENCE.longitude,
+          }
+        : null;
+    const weatherLocation =
+      pasturesWithCoordinates[0] ?? approximateClimateReference;
+    const climateLocationPrecision = pasturesWithCoordinates.length
+      ? "property_coordinates" as const
+      : approximateClimateReference
+        ? "approximate_region" as const
+        : null;
+    const climateLocationBasis = pasturesWithCoordinates.length
+      ? "pasture_coordinates" as const
+      : approximateClimateReference
+        ? "pecuariatech_headquarters_reference" as const
+        : null;
 
     const areaRecords = pastures.filter((pasture) => {
       const area = finiteNumber(pasture.area);
@@ -891,7 +930,7 @@ export async function GET(request: NextRequest) {
       climate: {
         provider_configured: false,
         data_available: false,
-        reason: (pasturesWithCoordinates.length
+        reason: (weatherLocation
           ? "weather_contact_identity_not_configured"
           : "pasture_coordinates_missing") as string | null,
         source_name: null as string | null,
@@ -911,6 +950,8 @@ export async function GET(request: NextRequest) {
           forecast_time: string;
         }>,
         location_name: null as string | null,
+        location_precision: climateLocationPrecision,
+        location_basis: climateLocationBasis,
       },
     };
 
@@ -934,7 +975,6 @@ export async function GET(request: NextRequest) {
         (contactDomain.includes(".") && !contactDomain.includes(" "))
       )
     );
-    const weatherLocation = pasturesWithCoordinates[0] ?? null;
     if (weatherLocation && weatherUserAgent && weatherUserAgentHasContact) {
       const latitude = Number(Number(weatherLocation.latitude).toFixed(4));
       const longitude = Number(Number(weatherLocation.longitude).toFixed(4));
@@ -958,6 +998,8 @@ export async function GET(request: NextRequest) {
           "MET Norway — Locationforecast 2.0, dados sob licença CC BY 4.0";
         preventiveContext.climate.forecast_model = "ECMWF — previsão global";
         preventiveContext.climate.location_name = weatherLocation.nome;
+        preventiveContext.climate.location_precision = climateLocationPrecision;
+        preventiveContext.climate.location_basis = climateLocationBasis;
         preventiveContext.climate.reason = "weather_provider_pending_response";
 
         try {
@@ -1271,6 +1313,15 @@ export async function GET(request: NextRequest) {
                   forecast_model: preventiveContext.climate.forecast_model,
                   reason: preventiveContext.climate.reason,
                   location_name: preventiveContext.climate.location_name,
+                  location_precision: preventiveContext.climate.location_precision,
+                  location_basis: preventiveContext.climate.location_basis,
+                  reference_location: approximateClimateReference
+                    ? {
+                        nome: approximateClimateReference.nome,
+                        latitude: Number(approximateClimateReference.latitude.toFixed(4)),
+                        longitude: Number(approximateClimateReference.longitude.toFixed(4)),
+                      }
+                    : null,
                   current_weather: preventiveContext.climate.current_weather,
                   daily_forecast: preventiveContext.climate.daily_forecast,
                   locations: pasturesWithCoordinates.slice(0, 20).map((pasture) => ({
