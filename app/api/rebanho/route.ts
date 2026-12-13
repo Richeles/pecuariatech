@@ -65,6 +65,25 @@ function asTrimmedText(value: unknown, maxLength: number): string | null {
   return trimmed ? trimmed.slice(0, maxLength) : null;
 }
 
+const ANIMAL_TREATMENT_TYPES = ["medicamento", "manejo"] as const;
+const SANITARY_EVENT_TYPES = [
+  "vacinacao",
+  "vermifugacao",
+  "exame",
+  "tratamento",
+  "mortalidade",
+] as const;
+
+function normalizeSanitaryType(value: unknown): string {
+  return typeof value === "string"
+    ? value
+        .trim()
+        .normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .toLocaleLowerCase("pt-BR")
+    : "";
+}
+
 type PreventiveActionStatus =
   | "pendente"
   | "em_andamento"
@@ -1045,7 +1064,8 @@ export async function POST(req: NextRequest) {
         .from("animal_tratamentos")
         .insert({
           animal_id: ownedAnimal.id,
-          tipo: "vacinacao",
+          // O schema de animal_tratamentos aceita o tipo canônico "vacina".
+          tipo: "vacina",
           descricao,
           data_aplicacao: dataAplicacao,
           imunogeno,
@@ -1067,15 +1087,29 @@ export async function POST(req: NextRequest) {
     if (body?.action === "registrar_tratamento" || body?.action === "registrar_evento_sanitario") {
       const isSanitaryEvent = body.action === "registrar_evento_sanitario";
       const animalId = String(body.animal_id ?? "").trim();
-      const tipo = asTrimmedText(body.tipo, 120);
+      const tipo = normalizeSanitaryType(body.tipo);
       const descricao = asTrimmedText(body.descricao, 500);
       const dataRegistro = isSanitaryEvent ? body.data_evento : body.data_aplicacao;
+      const allowedType = isSanitaryEvent
+        ? SANITARY_EVENT_TYPES.some((allowed) => allowed === tipo)
+        : ANIMAL_TREATMENT_TYPES.some((allowed) => allowed === tipo);
 
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(animalId)) {
         return NextResponse.json({ ok: false, error: "ID do animal inválido." }, { status: 400 });
       }
-      if (!tipo || !descricao) {
-        return NextResponse.json({ ok: false, error: "Informe o tipo e a descrição do registro." }, { status: 400 });
+      if (!descricao) {
+        return NextResponse.json({ ok: false, error: "Informe a descrição do registro." }, { status: 400 });
+      }
+      if (!allowedType) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: isSanitaryEvent
+              ? "Tipo de ocorrência inválido. Selecione vacinação, vermifugação, exame, tratamento ou mortalidade."
+              : "Tipo de tratamento inválido. Selecione medicamento ou manejo.",
+          },
+          { status: 400 }
+        );
       }
       if (!isValidDateOnly(dataRegistro)) {
         return NextResponse.json({ ok: false, error: "Data do registro inválida." }, { status: 400 });
