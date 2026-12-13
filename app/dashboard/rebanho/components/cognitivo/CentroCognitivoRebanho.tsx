@@ -152,6 +152,9 @@ type NuraPreventiva = {
       forecast_model?: string | null;
       reason?: string | null;
       location_name?: string | null;
+      location_precision?: "property_coordinates" | "approximate_region" | null;
+      location_basis?: "pasture_coordinates" | "pecuariatech_headquarters_reference" | null;
+      reference_location?: { nome: string; latitude: number; longitude: number } | null;
       current_weather?: { time: string | null; temperature_2m: number | null; relative_humidity_2m: number | null; dew_point_temperature: number | null; temperature_humidity_index: number | null; apparent_temperature: number | null; precipitation: number | null; wind_speed_10m: number | null } | null;
       daily_forecast?: Array<{ date: string; temperature_max: number | null; temperature_min: number | null; precipitation_mm: number | null }>;
       locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }>;
@@ -1455,8 +1458,12 @@ export default function CentroCognitivoRebanho({
                   <div className="mt-2 text-sm font-bold text-[#F0F7F2]">{records?.climate?.source_name || (records?.climate?.reason === "weather_contact_identity_not_configured" ? "MET Norway — identificação pública pendente" : "Provedor meteorológico não configurado")}</div>
                   <p className="mt-1 text-xs leading-relaxed text-[#C4D8CB]">
                     {records?.climate?.data_available
-                      ? "Previsão meteorológica obtida para as coordenadas da propriedade. O horário e o modelo de previsão acompanham a fonte."
-                      : "O painel ainda não recebeu uma previsão local validada. Confira as coordenadas da pastagem e a identificação pública exigida pelo provedor; não usamos um clima genérico como substituto."}
+                      ? records.climate.location_precision === "approximate_region"
+                        ? "Previsão meteorológica regional aproximada para Costa Rica–MS, usando o ponto de referência da sede PecuariaTech. Ela representa a área próxima, não a posição GPS exata de uma fazenda ou de cada piquete."
+                        : "Previsão meteorológica obtida para as coordenadas cadastradas da propriedade. O horário e o modelo de previsão acompanham a fonte."
+                      : records?.climate?.location_precision === "approximate_region"
+                        ? "O ponto regional aproximado foi localizado, mas o provedor ainda não retornou uma previsão validada."
+                        : "O painel ainda não recebeu uma previsão local validada. Confira a localização da propriedade e a identificação pública exigida pelo provedor."}
                   </p>
                   {records?.climate?.source_date && (
                     <p className="mt-2 text-[10px] text-[#A9C5B5]">
@@ -1464,7 +1471,20 @@ export default function CentroCognitivoRebanho({
                     </p>
                   )}
                 </div>
-                {records?.climate?.locations?.length ? (
+                {records?.climate?.reference_location ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Ponto de referência meteorológica — aproximado</div>
+                    <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-3">
+                      <div className="text-xs font-bold text-[#F0F7F2]">{records.climate.reference_location.nome}</div>
+                      <div className="mt-1 text-[10px] text-[#D7CBA7]">
+                        {Number(records.climate.reference_location.latitude).toFixed(4)}, {Number(records.climate.reference_location.longitude).toFixed(4)}
+                      </div>
+                      <p className="mt-2 text-[10px] leading-relaxed text-[#F0DDAE]">
+                        Ponto regional usado porque a pastagem não possui GPS próprio. Substitua-o pelas coordenadas aproximadas da propriedade quando estiverem disponíveis.
+                      </p>
+                    </div>
+                  </div>
+                ) : records?.climate?.locations?.length ? (
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Localizações cadastradas em Pastagem</div>
                     {records.climate.locations.map((location, index) => (
@@ -1475,12 +1495,14 @@ export default function CentroCognitivoRebanho({
                     ))}
                   </div>
                 ) : (
-                  <EmptyTopic text="Cadastre a localização da propriedade ou das pastagens para permitir uma consulta climática local." />
+                  <EmptyTopic text="Cadastre o município e a UF da propriedade ou das pastagens para habilitar uma referência climática regional; coordenadas próprias oferecem maior precisão." />
                 )}
                 {records?.climate?.current_weather && (
                   <div className="rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Previsão mais próxima da propriedade</div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">
+                        {records.climate.location_precision === "approximate_region" ? "Previsão da região de referência" : "Previsão mais próxima da propriedade"}
+                      </div>
                       <span className="text-[9px] text-[#A9C5B5]">{records.climate.current_weather.time || "Horário não informado"}</span>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -1492,7 +1514,12 @@ export default function CentroCognitivoRebanho({
                       <div><div className="text-[9px] text-[#A9C5B5]">Precipitação</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.precipitation == null ? "—" : `${records.climate.current_weather.precipitation} mm`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Vento</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.wind_speed_10m == null ? "—" : `${records.climate.current_weather.wind_speed_10m} km/h`}</div></div>
                     </div>
-                    <p className="mt-3 text-[9px] text-[#A9C5B5]">Previsão do modelo para a coordenada-base cadastrada; não é uma medição direta em cada piquete ou animal. O THI combina temperatura do ar e ponto de orvalho pela fórmula da Embrapa e não determina, isoladamente, estresse térmico.</p>
+                    <p className="mt-3 text-[9px] text-[#A9C5B5]">
+                      {records.climate.location_precision === "approximate_region"
+                        ? "Previsão do modelo para um ponto regional aproximado da sede PecuariaTech; representa a área próxima e não a posição GPS exata da propriedade, de cada piquete ou animal. "
+                        : "Previsão do modelo para a coordenada-base cadastrada; não é uma medição direta em cada piquete ou animal. "}
+                      O THI combina temperatura do ar e ponto de orvalho pela fórmula da Embrapa e não determina, isoladamente, estresse térmico.
+                    </p>
                   </div>
                 )}
                 {records?.climate?.daily_forecast?.length ? (
