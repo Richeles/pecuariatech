@@ -9,6 +9,29 @@ import {
 import { createClient } from "@/app/lib/supabase-browser";
 
 const supabase = createClient();
+const ATTRIBUTION_STORAGE_KEY = "pecuariatech_attribution_v1";
+
+type StoredAttribution = {
+  ref?: string;
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+  utm_content?: string;
+  utm_term?: string;
+};
+
+function readStoredAttribution(): StoredAttribution {
+  try {
+    const raw = window.sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as StoredAttribution
+      : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function RegisterClient() {
   const router = useRouter();
@@ -83,15 +106,24 @@ export default function RegisterClient() {
           ? "es"
           : "pt";
 
-      // A indicação é opcional. A ausência de ref/UTM mantém o cadastro comum.
-      const referralCode = searchParams.get("ref")?.trim().toUpperCase().slice(0, 64) || null;
+      // A indicação é opcional. Se o produtor navegou por outras páginas,
+      // reaproveita a origem capturada na mesma aba. Falhas de storage não bloqueiam signup.
+      const storedAttribution = readStoredAttribution();
+      const getAttributionValue = (key: keyof StoredAttribution, maxLength: number) =>
+        (searchParams.get(key)?.trim() || storedAttribution[key] || "").slice(0, maxLength);
+      const referralCode = getAttributionValue("ref", 64).toUpperCase() || null;
+      const utmSource = getAttributionValue("utm_source", 120);
+      const utmMedium = getAttributionValue("utm_medium", 120);
+      const utmCampaign = getAttributionValue("utm_campaign", 160);
+      const utmContent = getAttributionValue("utm_content", 160);
+      const utmTerm = getAttributionValue("utm_term", 160);
       const attribution = {
         ...(referralCode ? { pecuariatech_rtv_ref: referralCode } : {}),
-        ...(searchParams.get("utm_source")?.trim() ? { pecuariatech_utm_source: searchParams.get("utm_source")!.trim().slice(0, 120) } : {}),
-        ...(searchParams.get("utm_medium")?.trim() ? { pecuariatech_utm_medium: searchParams.get("utm_medium")!.trim().slice(0, 120) } : {}),
-        ...(searchParams.get("utm_campaign")?.trim() ? { pecuariatech_utm_campaign: searchParams.get("utm_campaign")!.trim().slice(0, 160) } : {}),
-        ...(searchParams.get("utm_content")?.trim() ? { pecuariatech_utm_content: searchParams.get("utm_content")!.trim().slice(0, 160) } : {}),
-        ...(searchParams.get("utm_term")?.trim() ? { pecuariatech_utm_term: searchParams.get("utm_term")!.trim().slice(0, 160) } : {}),
+        ...(utmSource ? { pecuariatech_utm_source: utmSource } : {}),
+        ...(utmMedium ? { pecuariatech_utm_medium: utmMedium } : {}),
+        ...(utmCampaign ? { pecuariatech_utm_campaign: utmCampaign } : {}),
+        ...(utmContent ? { pecuariatech_utm_content: utmContent } : {}),
+        ...(utmTerm ? { pecuariatech_utm_term: utmTerm } : {}),
       };
 
       /* ==========================================
@@ -121,6 +153,12 @@ export default function RegisterClient() {
         );
         setLoading(false);
         return;
+      }
+
+      try {
+        window.sessionStorage.removeItem(ATTRIBUTION_STORAGE_KEY);
+      } catch {
+        // Signup already succeeded; a storage cleanup failure is non-blocking.
       }
 
       /* ==========================================

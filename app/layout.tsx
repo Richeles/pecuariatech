@@ -4,6 +4,7 @@ import type { Metadata, Viewport } from "next";
 
 import { LanguageProvider } from "@/app/providers/LanguageProvider";
 import AuthProviderWrapper from "@/app/providers/AuthProviderWrapper";
+import AttributionCapture from "@/app/components/AttributionCapture";
 
 export const metadata: Metadata = {
   applicationName: "PecuariaTech",
@@ -31,6 +32,7 @@ export default function RootLayout({
   return (
     <html lang="pt">
       <body>
+        <AttributionCapture />
         <AuthProviderWrapper>
           <LanguageProvider>{children}</LanguageProvider>
         </AuthProviderWrapper>

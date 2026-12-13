@@ -124,7 +124,7 @@ function formatDate(value: string | null) {
 }
 
 function referralUrl(code: string) {
-  return `https://www.pecuariatech.com/register?ref=${encodeURIComponent(code)}`;
+  return `https://www.pecuariatech.com/cadastro?ref=${encodeURIComponent(code)}`;
 }
 
 function formatCurrency(value: number | string) {

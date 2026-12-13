@@ -57,7 +57,7 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const referralUrl = data?.codigo_indicacao
-    ? `https://www.pecuariatech.com/register?ref=${encodeURIComponent(data.codigo_indicacao)}&locale=${isEs ? "es" : "pt"}`
+    ? `https://www.pecuariatech.com/cadastro?ref=${encodeURIComponent(data.codigo_indicacao)}&locale=${isEs ? "es" : "pt"}`
     : "";
 
   const load = useCallback(async () => {
