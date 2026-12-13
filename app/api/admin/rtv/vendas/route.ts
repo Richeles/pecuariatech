@@ -15,7 +15,7 @@ type SaleRow = {
   produtor_user_id: string;
   assinatura_id: string;
   atribuido_em: string;
-  rtv_colaboradores?: { nome?: string; email?: string } | null;
+  rtv_colaboradores?: { nome?: string; email?: string }[] | null;
 };
 
 type CommissionRow = {
