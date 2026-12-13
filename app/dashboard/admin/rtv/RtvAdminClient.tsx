@@ -355,7 +355,8 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
                   <td className="py-3 pr-3 text-[#557564]">{item.email}</td>
                   <td className="py-3 pr-3">
                     <div className="font-mono text-xs text-[#28553b]">{item.codigo_indicacao ?? "Disponível após ativação da migration"}</div>
-                    {item.codigo_indicacao && <button type="button" className="mt-1 text-[10px] font-bold text-[#28553b] underline" onClick={() => void copyReferralLink(item.codigo_indicacao!)}>Copiar link permanente</button>}
+                    {item.codigo_indicacao && item.ativo && <button type="button" className="mt-1 text-[10px] font-bold text-[#28553b] underline" onClick={() => void copyReferralLink(item.codigo_indicacao!)}>Copiar link permanente</button>}
+                    {item.codigo_indicacao && !item.ativo && <span className="mt-1 block text-[10px] text-[#718578]">Link suspenso enquanto o RTV estiver inativo</span>}
                   </td>
                   <td className="py-3 pr-3"><span className={item.ativo ? "rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-800" : "rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-600"}>{item.ativo ? "Ativo" : "Inativo"}</span></td>
                   <td className="py-3"><button type="button" className="text-sm font-bold text-[#28553b] underline" disabled={!!busy} onClick={() => void toggleRtv(item)}>{busy === item.id ? "Salvando..." : item.ativo ? "Desativar" : "Ativar"}</button></td>

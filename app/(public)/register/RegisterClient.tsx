@@ -109,14 +109,17 @@ export default function RegisterClient() {
       // A indicação é opcional. Se o produtor navegou por outras páginas,
       // reaproveita a origem capturada na mesma aba. Falhas de storage não bloqueiam signup.
       const storedAttribution = readStoredAttribution();
-      const getAttributionValue = (key: keyof StoredAttribution, maxLength: number) =>
-        (searchParams.get(key)?.trim() || storedAttribution[key] || "").slice(0, maxLength);
-      const referralCode = getAttributionValue("ref", 64).toUpperCase() || null;
-      const utmSource = getAttributionValue("utm_source", 120);
-      const utmMedium = getAttributionValue("utm_medium", 120);
-      const utmCampaign = getAttributionValue("utm_campaign", 160);
-      const utmContent = getAttributionValue("utm_content", 160);
-      const utmTerm = getAttributionValue("utm_term", 160);
+      const referralCode = (
+        searchParams.get("ref")?.trim() || storedAttribution.ref || ""
+      ).slice(0, 64).toUpperCase() || null;
+      // Preserve the first campaign touch captured on the landing page.
+      const getCampaignValue = (key: Exclude<keyof StoredAttribution, "ref">, maxLength: number) =>
+        (storedAttribution[key] || searchParams.get(key)?.trim() || "").slice(0, maxLength);
+      const utmSource = getCampaignValue("utm_source", 120);
+      const utmMedium = getCampaignValue("utm_medium", 120);
+      const utmCampaign = getCampaignValue("utm_campaign", 160);
+      const utmContent = getCampaignValue("utm_content", 160);
+      const utmTerm = getCampaignValue("utm_term", 160);
       const attribution = {
         ...(referralCode ? { pecuariatech_rtv_ref: referralCode } : {}),
         ...(utmSource ? { pecuariatech_utm_source: utmSource } : {}),
