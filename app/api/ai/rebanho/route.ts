@@ -1137,7 +1137,11 @@ export async function GET(request: NextRequest) {
             // O contrato da rota passa a alimentar a engine sem criar API paralela.
             // THI = temperatura do ar + 0,36 × ponto de orvalho + 41,5 (Embrapa, Doc. 187).
             // É uma previsão ambiental da coordenada-base, não medição no animal.
-            if (thermalIndex !== null && dewPoint !== null) {
+            if (
+              thermalIndex !== null &&
+              dewPoint !== null &&
+              dewPointSource !== "unavailable"
+            ) {
               preventiveContext.climate.readings = [{
                 pasture_name: weatherLocation.nome,
                 temperature_c: temperature,
