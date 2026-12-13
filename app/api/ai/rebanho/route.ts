@@ -610,7 +610,9 @@ export async function GET(request: NextRequest) {
       .map((animal) => finiteNumber(animal.peso_atual))
       .filter((value): value is number => value !== null && value > 0);
 
-    const gmdAssociations = (gmdAssociationsResult.data ?? []) as EngordaWeightAssociation[];
+    const gmdAssociations = gmdAssociationsResult.error
+      ? []
+      : (gmdAssociationsResult.data ?? []) as EngordaWeightAssociation[];
     const measuredGmdValues = gmdAssociations
       .map((association) => gmdFromAssociation(association))
       .filter((value): value is number => value !== null);
