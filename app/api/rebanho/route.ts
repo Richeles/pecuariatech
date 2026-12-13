@@ -79,7 +79,7 @@ function normalizeSanitaryType(value: unknown): string {
     ? value
         .trim()
         .normalize("NFD")
-        .replace(/[\\u0300-\\u036f]/g, "")
+        .replace(/[\u0300-\u036f]/g, "")
         .toLocaleLowerCase("pt-BR")
     : "";
 }
