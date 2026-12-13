@@ -152,6 +152,8 @@ type NuraExecutiveAuditDetails = {
   carteiraRTV: AuditDataset;
   atribuicoesRTV: AuditDataset;
   comissoesRTV: AuditDataset;
+  indicacoesRTV: AuditDataset;
+  atividadesRTV: AuditDataset;
   leadsCheckout: AuditDataset;
 };
 
@@ -187,6 +189,8 @@ export type NuraOperationalSnapshot =
         carteira: CountMetric;
         atribuicoes: CountMetric;
         comissoes: CountMetric;
+        indicacoes: CountMetric;
+        atividades: CountMetric;
       };
       telemetria: {
         status: "partial" | "not_connected";
@@ -381,6 +385,8 @@ function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
     carteiraRTV: unavailableAuditDataset("public.rtv_carteira", note),
     atribuicoesRTV: unavailableAuditDataset("public.rtv_atribuicoes_vendas", note),
     comissoesRTV: unavailableAuditDataset("public.rtv_comissoes", note),
+    indicacoesRTV: unavailableAuditDataset("public.rtv_indicacoes", note),
+    atividadesRTV: unavailableAuditDataset("public.rtv_atividades", note),
     leadsCheckout: unavailableAuditDataset("public.leads_checkout_abandonado", note),
   };
 }
@@ -389,7 +395,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
   const [financeiroLancamentosTitulares, financeiroLancamentosAdmin,
     movimentacoesTitulares, movimentacoesAdmin, assinaturas, concessoesGratuitas, trials,
     pagamentosGateway, rebanho, engorda, pastagens, piquetes, itensNutricao, aplicacoesNutricao,
-    colaboradoresRTV, carteiraRTV, atribuicoesRTV, comissoesRTV, leadsCheckout] = await Promise.all([
+    colaboradoresRTV, carteiraRTV, atribuicoesRTV, comissoesRTV, indicacoesRTV, atividadesRTV, leadsCheckout] = await Promise.all([
     readAuditDataset(
       db, "public.financeiro_lancamentos (titulares)",
       "Lançamentos financeiros exclusivamente das contas de produtores, excluída a conta Admin Master; não representam escrituração corporativa.",
@@ -757,6 +763,46 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       })
     ),
     readAuditDataset(
+      db, "public.rtv_indicacoes",
+      "Indicações de produtores, origem do cadastro, estado do vínculo e etapa comercial. Identidades são pseudonimizadas; UTMs registram parâmetros informados no link e não comprovam investimento publicitário.",
+      () => db.from("rtv_indicacoes")
+        .select("id,produtor_user_id,rtv_id,codigo_indicacao,origem,vinculo_status,etapa_funil,utm_source,utm_medium,utm_campaign,criado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(60),
+      60,
+      row => ({
+        indicacao_ref: auditRef("indicacao_rtv", row.id),
+        rtv_ref: auditRef("rtv", row.rtv_id),
+        titular_ref: auditRef("titular", row.produtor_user_id),
+        codigo_indicacao: auditText(row.codigo_indicacao, 40),
+        origem: row.origem ?? null,
+        vinculo_status: row.vinculo_status ?? null,
+        etapa_funil: row.etapa_funil ?? null,
+        utm_source: auditText(row.utm_source, 80),
+        utm_medium: auditText(row.utm_medium, 80),
+        utm_campaign: auditText(row.utm_campaign, 120),
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.rtv_atividades",
+      "Histórico de atividades comerciais registradas pelos RTVs, com produtor e colaborador pseudonimizados. A amostra não substitui o histórico completo.",
+      () => db.from("rtv_atividades")
+        .select("id,rtv_id,produtor_user_id,tipo,titulo,descricao,proxima_acao,status,criado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(60),
+      60,
+      row => ({
+        atividade_ref: auditRef("atividade_rtv", row.id),
+        rtv_ref: auditRef("rtv", row.rtv_id),
+        titular_ref: auditRef("titular", row.produtor_user_id),
+        tipo: row.tipo ?? null,
+        titulo: auditText(row.titulo, 120),
+        descricao: auditText(row.descricao, 220),
+        proxima_acao: row.proxima_acao ?? null,
+        status: row.status ?? null,
+        criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
       db, "public.leads_checkout_abandonado",
       "Registros de checkout sem e-mail ou outro contato pessoal; não representam todos os leads comerciais.",
       () => db.from("leads_checkout_abandonado")
@@ -909,6 +955,8 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
     carteiraRTV: aggregateOnly(carteiraRTV.dataset),
     atribuicoesRTV: aggregateOnly(atribuicoesRTV.dataset),
     comissoesRTV: aggregateOnly(comissoesRTV.dataset),
+    indicacoesRTV: indicacoesRTV.dataset,
+    atividadesRTV: atividadesRTV.dataset,
     leadsCheckout: aggregateOnly(leadsCheckout.dataset),
   };
 
@@ -1492,6 +1540,8 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
         carteira: unavailable("public.rtv_carteira"),
         atribuicoes: unavailable("public.rtv_atribuicoes_vendas"),
         comissoes: unavailable("public.rtv_comissoes"),
+        indicacoes: unavailable("public.rtv_indicacoes"),
+        atividades: unavailable("public.rtv_atividades"),
       },
       telemetria: {
         status: "partial",
@@ -1538,6 +1588,8 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       carteira,
       atribuicoes,
       comissoes,
+      indicacoes,
+      atividades,
     ] = await Promise.all([
       readSubscriptions(db),
       readGatewayEvents(db),
@@ -1552,6 +1604,8 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       countRows(db, "rtv_carteira"),
       countRows(db, "rtv_atribuicoes_vendas"),
       countRows(db, "rtv_comissoes"),
+      countRows(db, "rtv_indicacoes"),
+      countRows(db, "rtv_atividades"),
     ]);
 
     const modulos = Object.fromEntries(moduleResults) as Record<string, CountMetric>;
@@ -1597,7 +1651,7 @@ export async function getNuraDirectorOperationalSnapshot(): Promise<NuraOperatio
       financeiroAdmin,
       produtores,
       leadsCheckout,
-      rtv: { colaboradoresAtivos, carteira, atribuicoes, comissoes },
+      rtv: { colaboradoresAtivos, carteira, atribuicoes, comissoes, indicacoes, atividades },
       telemetria: {
         status: "partial",
         applicationLogs: true,

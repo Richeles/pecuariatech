@@ -85,6 +85,8 @@ export default async function NuraDirectorPage() {
     carteiraRTV: "Carteiras RTV",
     atribuicoesRTV: "Atribuições comerciais RTV",
     comissoesRTV: "Comissões RTV",
+    indicacoesRTV: "Indicações e origem RTV",
+    atividadesRTV: "Atividades comerciais RTV",
     leadsCheckout: "Checkouts abandonados",
   };
   const auditEntries = Object.entries(report.auditoriaDetalhada);
@@ -547,6 +549,8 @@ export default async function NuraDirectorPage() {
                 <p>Carteira: <strong>{countText(report.rtv.carteira.records)}</strong></p>
                 <p>Atribuições: <strong>{countText(report.rtv.atribuicoes.records)}</strong></p>
                 <p>Comissões: <strong>{countText(report.rtv.comissoes.records)}</strong></p>
+                <p>Indicações: <strong>{countText(report.rtv.indicacoes.records)}</strong></p>
+                <p>Atividades: <strong>{countText(report.rtv.atividades.records)}</strong></p>
               </div>
             </article>
           </div>
