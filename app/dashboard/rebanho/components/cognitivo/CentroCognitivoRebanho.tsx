@@ -1854,7 +1854,16 @@ export default function CentroCognitivoRebanho({
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Tipo de registro</span>
-                        <select value={healthForm.action} onChange={(event) => setHealthForm((current) => ({ ...current, action: event.target.value as "registrar_tratamento" | "registrar_evento_sanitario" }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                        <select
+                          value={healthForm.action}
+                          onChange={(event) => {
+                            const action = event.target.value as
+                              | "registrar_tratamento"
+                              | "registrar_evento_sanitario";
+                            setHealthForm((current) => ({ ...current, action, tipo: "" }));
+                          }}
+                          className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white"
+                        >
                           <option value="registrar_tratamento">Tratamento / aplicação</option>
                           <option value="registrar_evento_sanitario">Ocorrência sanitária</option>
                         </select>
@@ -1872,7 +1881,27 @@ export default function CentroCognitivoRebanho({
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Tipo</span>
-                        <input required maxLength={120} value={healthForm.tipo} onChange={(event) => setHealthForm((current) => ({ ...current, tipo: event.target.value }))} placeholder={healthForm.action === "registrar_evento_sanitario" ? "Ex.: ocorrência, observação" : "Ex.: tratamento, vermifugação"} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                        <select
+                          required
+                          value={healthForm.tipo}
+                          onChange={(event) => setHealthForm((current) => ({ ...current, tipo: event.target.value }))}
+                          className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white"
+                        >
+                          <option value="">Selecione o tipo</option>
+                          {healthForm.action === "registrar_evento_sanitario" ? (
+                            <>
+                              <option value="vermifugacao">Vermifugação</option>
+                              <option value="exame">Exame</option>
+                              <option value="tratamento">Tratamento</option>
+                              <option value="mortalidade">Mortalidade</option>
+                            </>
+                          ) : (
+                            <>
+                              <option value="medicamento">Medicamento / tratamento medicamentoso</option>
+                              <option value="manejo">Manejo</option>
+                            </>
+                          )}
+                        </select>
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Data</span>
