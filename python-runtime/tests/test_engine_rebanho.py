@@ -336,6 +336,7 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
                     "pasture_name": "Pasto Sede",
                     "temperature_c": 33.2,
                     "dew_point_c": 21.0,
+                    "dew_point_source": "provider",
                     "thi": 82.3,
                     "reading_type": "forecast",
                     "forecast_time": "2026-12-11T15:00:00Z",
@@ -350,13 +351,50 @@ class RebanhoCognitiveEngineTests(unittest.TestCase):
         )
 
         self.assertIn("Previsão do modelo para 2026-12-11T15:00:00Z", alert["message"])
-        self.assertIn("Ponto de orvalho: 21.0 °C", alert["message"])
+        self.assertIn("Ponto de orvalho informado pelo provedor: 21.0 °C", alert["message"])
         self.assertIn("THI calculado: 82.3", alert["message"])
         self.assertEqual(
             alert["source_name"],
             "MET Norway — Locationforecast 2.0",
         )
         self.assertEqual(alert["source_date"], "2026-12-11T12:00:00Z")
+
+    def test_estimated_dew_point_is_explicitly_identified_as_estimate(self):
+        context = preventive_context(
+            climate={
+                "provider_configured": True,
+                "data_available": True,
+                "reason": "weather_dew_point_estimated_from_temperature_humidity",
+                "source_name": "MET Norway — Locationforecast 2.0",
+                "source_url": "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+                "source_date": "2026-12-13T12:00:00Z",
+                "readings": [{
+                    "pasture_name": "Pasto Sede",
+                    "temperature_c": 33.2,
+                    "dew_point_c": 21.0,
+                    "dew_point_source": "estimated_from_temperature_humidity",
+                    "thi": 82.3,
+                    "reading_type": "forecast",
+                    "forecast_time": "2026-12-13T15:00:00Z",
+                }],
+            }
+        )
+
+        result = gerar_nura_preventiva(context)
+        alert = next(
+            item for item in result["alerts"]
+            if item["id"] == "clima-thi-1"
+        )
+
+        self.assertIn(
+            "Ponto de orvalho estimado por temperatura e umidade relativa: 21.0 °C",
+            alert["message"],
+        )
+        self.assertIn("THI calculado: 82.3", alert["message"])
+        self.assertEqual(
+            alert["source_name"],
+            "MET Norway — Locationforecast 2.0",
+        )
 
     def test_climate_data_without_valid_thi_is_explicitly_partial(self):
         context = preventive_context(
