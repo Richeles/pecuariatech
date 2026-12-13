@@ -120,6 +120,10 @@ function formatDate(value: string | null) {
   return new Date(value).toLocaleDateString("pt-BR");
 }
 
+function referralUrl(code: string) {
+  return `https://www.pecuariatech.com/register?ref=${encodeURIComponent(code)}`;
+}
+
 function formatCurrency(value: number | string) {
   const amount = Number(value);
   return new Intl.NumberFormat("pt-BR", {
@@ -160,6 +164,16 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  async function copyReferralLink(code: string) {
+    try {
+      await navigator.clipboard.writeText(referralUrl(code));
+      setMessage("Link individual do RTV copiado.");
+      setError("");
+    } catch {
+      setError("Não foi possível copiar o link do RTV.");
+    }
+  }
 
   const load = useCallback(async () => {
     setError("");
@@ -336,7 +350,10 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
                 <tr key={item.id} className="border-b border-[#edf2ee]">
                   <td className="py-3 pr-3 font-semibold text-[#173222]">{item.nome}</td>
                   <td className="py-3 pr-3 text-[#557564]">{item.email}</td>
-                  <td className="py-3 pr-3 font-mono text-xs text-[#28553b]">{item.codigo_indicacao ?? "Disponível após ativação da migration"}</td>
+                  <td className="py-3 pr-3">
+                    <div className="font-mono text-xs text-[#28553b]">{item.codigo_indicacao ?? "Disponível após ativação da migration"}</div>
+                    {item.codigo_indicacao && <button type="button" className="mt-1 text-[10px] font-bold text-[#28553b] underline" onClick={() => void copyReferralLink(item.codigo_indicacao!)}>Copiar link permanente</button>}
+                  </td>
                   <td className="py-3 pr-3"><span className={item.ativo ? "rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-800" : "rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-600"}>{item.ativo ? "Ativo" : "Inativo"}</span></td>
                   <td className="py-3"><button type="button" className="text-sm font-bold text-[#28553b] underline" disabled={!!busy} onClick={() => void toggleRtv(item)}>{busy === item.id ? "Salvando..." : item.ativo ? "Desativar" : "Ativar"}</button></td>
                 </tr>
@@ -365,7 +382,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
                 <tbody>
                   {data.indicacoes.map((item) => <tr key={item.id} className="border-b border-[#edf2ee]">
                     <td className="py-2 pr-2">{item.rtv_nome ?? "—"}</td>
-                    <td className="py-2 pr-2">{item.produtor_email || item.produtor_user_id}</td>
+                    <td className="py-2 pr-2"><span>{item.produtor_email || item.produtor_user_id}</span><span className="mt-1 block font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</span></td>
                     <td className="py-2 pr-2">{[item.origem, item.utm_source, item.utm_medium, item.utm_campaign].filter(Boolean).join(" · ")}</td>
                     <td className="py-2 pr-2">{item.vinculo_status}</td>
                     <td className="py-2">{item.etapa_funil}</td>
@@ -380,7 +397,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
             <div className="mt-3 space-y-2">
               {data.atividades.map((item) => <article key={item.id} className="rounded-xl border border-[#edf2ee] p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div><p className="text-sm font-bold text-[#173222]">{item.titulo}</p><p className="mt-1 text-xs text-[#557564]">{item.rtv_nome} · {item.produtor_email || item.produtor_user_id} · {item.tipo}</p></div>
+                  <div><p className="text-sm font-bold text-[#173222]">{item.titulo}</p><p className="mt-1 text-xs text-[#557564]">{item.rtv_nome} · {item.produtor_email || item.produtor_user_id} · {item.tipo}</p><p className="mt-1 font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</p></div>
                   <span className="rounded-full bg-[#edf5ef] px-2 py-1 text-[10px] font-bold text-[#28553b]">{item.status}</span>
                 </div>
                 {item.descricao && <p className="mt-2 whitespace-pre-wrap text-xs text-[#557564]">{item.descricao}</p>}

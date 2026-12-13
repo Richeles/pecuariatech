@@ -200,7 +200,7 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
               <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]"><tr><th className="py-3 pr-3">Produtor</th><th className="py-3 pr-3">Origem</th><th className="py-3 pr-3">Campanha</th><th className="py-3 pr-3">Entrada</th><th className="py-3">Etapa</th></tr></thead>
               <tbody>
                 {data.indicacoes.map((item) => <tr key={item.id} className="border-b border-[#edf2ee]">
-                  <td className="py-3 pr-3 font-medium text-[#173222]">{item.produtor_email || item.produtor_user_id}</td>
+                  <td className="py-3 pr-3 font-medium text-[#173222]"><span>{item.produtor_email || item.produtor_user_id}</span><span className="mt-1 block font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</span></td>
                   <td className="py-3 pr-3 text-[#557564]">{item.origem === "rtv_link" ? "Link RTV" : item.origem}</td>
                   <td className="py-3 pr-3 text-[#557564]">{[item.utm_source, item.utm_medium, item.utm_campaign].filter(Boolean).join(" / ") || "—"}</td>
                   <td className="py-3 pr-3 text-[#557564]">{date(item.criado_em)}</td>
@@ -251,7 +251,7 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
               <table className="w-full min-w-[420px] text-left text-sm">
                 <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]"><tr><th className="py-3 pr-3">Produtor</th><th className="py-3">Atribuído em</th></tr></thead>
                 <tbody>
-                  {data.carteira.map((item) => <tr key={item.id} className="border-b border-[#edf2ee]"><td className="py-3 pr-3 font-medium text-[#173222]">{item.produtor_email || item.produtor_user_id}</td><td className="py-3 text-[#557564]">{date(item.data_atribuicao)}</td></tr>)}
+                  {data.carteira.map((item) => <tr key={item.id} className="border-b border-[#edf2ee]"><td className="py-3 pr-3 font-medium text-[#173222]"><span>{item.produtor_email || item.produtor_user_id}</span><span className="mt-1 block font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</span></td><td className="py-3 text-[#557564]">{date(item.data_atribuicao)}</td></tr>)}
                   {!data.carteira.length && <tr><td colSpan={2} className="py-6 text-center text-[#557564]">Nenhum produtor atribuído.</td></tr>}
                 </tbody>
               </table>
@@ -267,6 +267,7 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
                 <div>
                   <p className="font-bold text-[#173222]">{item.titulo}</p>
                   <p className="mt-1 text-xs text-[#557564]">{item.produtor_email || item.produtor_user_id} · {item.tipo} · {date(item.criado_em)}</p>
+                  <p className="mt-1 font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</p>
                 </div>
                 <span className="h-fit rounded-full bg-[#edf5ef] px-3 py-1 text-xs font-bold text-[#28553b]">{item.status}</span>
               </div>
@@ -282,7 +283,7 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
           <h2 className="text-lg font-black text-[#173222]">Assinaturas atribuídas</h2>
           <p className="mt-1 text-sm text-[#557564]">As informações financeiras permanecem na assinatura oficial; este painel apresenta somente o vínculo comercial.</p>
           <div className="mt-4 space-y-2">
-            {data.vendas.map((item) => <div key={item.id} className="rounded-xl border border-[#edf2ee] p-3 text-sm"><p className="font-semibold text-[#173222]">{item.produtor_email || item.produtor_user_id}</p><p className="mt-1 break-all text-xs text-[#557564]">Assinatura {item.assinatura_id} · {date(item.atribuido_em)}</p></div>)}
+            {data.vendas.map((item) => <div key={item.id} className="rounded-xl border border-[#edf2ee] p-3 text-sm"><p className="font-semibold text-[#173222]">{item.produtor_email || item.produtor_user_id}</p><p className="mt-1 font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</p><p className="mt-1 break-all text-xs text-[#557564]">Assinatura {item.assinatura_id} · {date(item.atribuido_em)}</p></div>)}
             {!data.vendas.length && <p className="py-4 text-center text-sm text-[#557564]">Nenhuma assinatura atribuída ainda.</p>}
           </div>
         </section>
