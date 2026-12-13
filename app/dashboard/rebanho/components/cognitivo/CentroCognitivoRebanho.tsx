@@ -392,6 +392,17 @@ function radarPublicationCategory(item: { title: string; summary: string }) {
   return "Informação institucional";
 }
 
+function currentDateOnlyInBrazil(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Cuiaba",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 function civilDate(value?: string | null) {
   if (!value) return null;
 
@@ -1417,7 +1428,7 @@ export default function CentroCognitivoRebanho({
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Data da aplicação</span>
-                        <input type="date" required max={new Date().toISOString().slice(0, 10)} value={vaccinationForm.data_aplicacao} onChange={(event) => setVaccinationForm((current) => ({ ...current, data_aplicacao: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                        <input type="date" required max={currentDateOnlyInBrazil()} value={vaccinationForm.data_aplicacao} onChange={(event) => setVaccinationForm((current) => ({ ...current, data_aplicacao: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Lote do imunógeno</span>
@@ -1932,7 +1943,7 @@ export default function CentroCognitivoRebanho({
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Data</span>
-                        <input type="date" required max={new Date().toISOString().slice(0, 10)} value={healthForm.data_registro} onChange={(event) => setHealthForm((current) => ({ ...current, data_registro: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                        <input type="date" required max={currentDateOnlyInBrazil()} value={healthForm.data_registro} onChange={(event) => setHealthForm((current) => ({ ...current, data_registro: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
                       </label>
                     </div>
                     <label className="block">
@@ -2273,7 +2284,7 @@ export default function CentroCognitivoRebanho({
                         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
                           <input
                             type="date"
-                            max={new Date().toISOString().slice(0, 10)}
+                            max={currentDateOnlyInBrazil()}
                             value={birthDateDrafts[animal.animal_id] ?? ""}
                             onChange={(event) => setBirthDateDrafts((current) => ({ ...current, [animal.animal_id]: event.target.value }))}
                             className="min-w-0 flex-1 rounded-lg border border-[#8A7543] bg-[#312A1A] px-3 py-2 text-xs text-white"
