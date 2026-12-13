@@ -261,6 +261,11 @@ BEGIN
       RETURN v_atual.id;
     END IF;
 
+    IF NOT coalesce(p_confirmar_piquete_textual, false) THEN
+      RAISE EXCEPTION 'paddock_change_confirmation_required'
+        USING ERRCODE = 'P0001';
+    END IF;
+
     IF p_data_entrada <= v_atual.data_entrada THEN
       RAISE EXCEPTION 'location_change_must_follow_current_start'
         USING ERRCODE = '22007';
@@ -273,7 +278,7 @@ BEGIN
        AND user_id = p_user_id
        AND data_saida IS NULL;
   ELSE
-    IF pg_catalog.nullif(pg_catalog.btrim(v_animal.piquete_atual), '') IS NOT NULL
+    IF NULLIF(pg_catalog.btrim(v_animal.piquete_atual), '') IS NOT NULL
        AND pg_catalog.lower(pg_catalog.btrim(v_animal.piquete_atual))
            <> pg_catalog.lower(pg_catalog.btrim(v_piquete.nome))
        AND NOT coalesce(p_confirmar_piquete_textual, false) THEN

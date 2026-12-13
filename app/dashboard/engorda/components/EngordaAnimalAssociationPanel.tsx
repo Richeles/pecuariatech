@@ -6,6 +6,22 @@ type AnimalOption = {
   animal_id: string;
   animal_brinco: string;
   raca?: string;
+  piquete_atual?: string | null;
+  localizacao_atual?: {
+    id: string;
+    piquete_id: string;
+    pastagem_id: string;
+    data_entrada: string;
+    piquete_nome: string;
+    pastagem_nome: string | null;
+  } | null;
+};
+
+type PiqueteOption = {
+  id: string;
+  pastagem_id: string | null;
+  nome: string;
+  area_ha?: number | string | null;
 };
 
 type EngordaOption = {
@@ -24,6 +40,10 @@ type Association = {
   peso_entrada_kg: number | string | null;
   peso_saida_kg: number | string | null;
   observacoes: string | null;
+  sistema_manejo?: string | null;
+  base_alimentar?: string | null;
+  piquete_origem?: { id: string; nome: string; pastagem_id: string } | null;
+  pastagem_origem?: { id: string; nome: string } | null;
   ativo: boolean;
   animal: { id: string; brinco: string | null; raca: string | null; sexo: string | null } | null;
   engorda: { id: string; lote: string | null } | null;
@@ -68,6 +88,7 @@ export default function EngordaAnimalAssociationPanel() {
   const [animals, setAnimals] = useState<AnimalOption[]>([]);
   const [lots, setLots] = useState<EngordaOption[]>([]);
   const [associations, setAssociations] = useState<Association[]>([]);
+  const [piquetes, setPiquetes] = useState<PiqueteOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -79,6 +100,10 @@ export default function EngordaAnimalAssociationPanel() {
   const [entryDate, setEntryDate] = useState(localDateToday);
   const [entryWeight, setEntryWeight] = useState("");
   const [note, setNote] = useState("");
+  const [sistemaManejo, setSistemaManejo] = useState("a_pasto");
+  const [baseAlimentar, setBaseAlimentar] = useState("capim_pastejado");
+  const [selectedPiquete, setSelectedPiquete] = useState("");
+  const [confirmarPiqueteAtual, setConfirmarPiqueteAtual] = useState(false);
 
   const [closingId, setClosingId] = useState<string | null>(null);
   const [exitDate, setExitDate] = useState(localDateToday);
@@ -96,6 +121,17 @@ export default function EngordaAnimalAssociationPanel() {
     () => animals.filter((animal) => !activeByAnimal.has(animal.animal_id)),
     [animals, activeByAnimal]
   );
+  const selectedAnimalDetails = animals.find((animal) => animal.animal_id === selectedAnimal) ?? null;
+  const selectedPiqueteDetails = piquetes.find((piquete) => piquete.id === selectedPiquete) ?? null;
+  const currentPaddockId = selectedAnimalDetails?.localizacao_atual?.piquete_id ?? null;
+  const legacyPaddockName = String(selectedAnimalDetails?.piquete_atual ?? "").trim().toLocaleLowerCase("pt-BR");
+  const selectedPaddockName = String(selectedPiqueteDetails?.nome ?? "").trim().toLocaleLowerCase("pt-BR");
+  const requiresPaddockConfirmation =
+    sistemaManejo === "a_pasto" &&
+    Boolean(selectedPiquete) &&
+    (currentPaddockId
+      ? currentPaddockId !== selectedPiquete
+      : Boolean(legacyPaddockName && legacyPaddockName !== selectedPaddockName));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -103,10 +139,11 @@ export default function EngordaAnimalAssociationPanel() {
     setFeatureUnavailable(false);
 
     try {
-      const [lotsResponse, animalsResponse, associationsResponse] = await Promise.all([
+      const [lotsResponse, animalsResponse, associationsResponse, paddocksResponse] = await Promise.all([
         fetch("/api/engorda", { cache: "no-store", credentials: "include" }),
         fetch("/api/rebanho", { cache: "no-store", credentials: "include" }),
         fetch("/api/engorda/animais", { cache: "no-store", credentials: "include" }),
+        fetch("/api/pastagem/piquetes", { cache: "no-store", credentials: "include" }).catch(() => null),
       ]);
 
       if (
@@ -118,10 +155,13 @@ export default function EngordaAnimalAssociationPanel() {
         throw new Error("A associação individual exige os benefícios Rebanho e Engorda no plano contratado.");
       }
 
-      const [lotsPayload, animalsPayload, associationsPayload] = await Promise.all([
+      const [lotsPayload, animalsPayload, associationsPayload, paddocksPayload] = await Promise.all([
         lotsResponse.json().catch(() => null) as Promise<ApiResult | null>,
         animalsResponse.json().catch(() => null) as Promise<ApiResult | null>,
         associationsResponse.json().catch(() => null) as Promise<ApiResult | null>,
+        paddocksResponse
+          ? paddocksResponse.json().catch(() => null) as Promise<{ ok?: boolean; data?: { piquetes?: PiqueteOption[] } } | null>
+          : Promise.resolve(null),
       ]);
 
       if (
@@ -137,6 +177,11 @@ export default function EngordaAnimalAssociationPanel() {
       setAssociations(
         Array.isArray(associationsPayload.associations)
           ? associationsPayload.associations
+          : []
+      );
+      setPiquetes(
+        paddocksResponse?.ok && paddocksPayload?.ok && Array.isArray(paddocksPayload.data?.piquetes)
+          ? paddocksPayload.data.piquetes.filter((piquete) => Boolean(piquete.pastagem_id))
           : []
       );
     } catch (cause) {
@@ -157,6 +202,33 @@ export default function EngordaAnimalAssociationPanel() {
     setNotice("");
 
     try {
+      if (sistemaManejo === "a_pasto") {
+        if (!selectedPiquete) {
+          throw new Error("Selecione o piquete atual do animal para registrar a Engorda a pasto.");
+        }
+        if (requiresPaddockConfirmation && !confirmarPiqueteAtual) {
+          throw new Error("Confirme que o animal está fisicamente no piquete selecionado.");
+        }
+
+        const locationResponse = await fetch("/api/rebanho", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "registrar_movimentacao_piquete",
+            animal_id: selectedAnimal,
+            piquete_id: selectedPiquete,
+            data_entrada: entryDate,
+            observacoes: note.trim() || null,
+            confirmar_piquete_atual: confirmarPiqueteAtual,
+          }),
+        });
+        const locationPayload = await locationResponse.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+        if (!locationResponse.ok || !locationPayload?.ok) {
+          throw new Error(locationPayload?.error ?? "Não foi possível confirmar a localização atual.");
+        }
+      }
+
       const response = await fetch("/api/engorda/animais", {
         method: "POST",
         credentials: "include",
@@ -167,6 +239,8 @@ export default function EngordaAnimalAssociationPanel() {
           data_entrada: entryDate,
           peso_entrada_kg: entryWeight === "" ? null : Number(entryWeight),
           observacoes: note.trim() || null,
+          sistema_manejo: sistemaManejo,
+          base_alimentar: baseAlimentar,
         }),
       });
       const payload = await response.json().catch(() => null) as ApiResult | null;
@@ -175,8 +249,14 @@ export default function EngordaAnimalAssociationPanel() {
         throw new Error(payload?.error ?? "Não foi possível associar o animal.");
       }
 
-      setNotice("Animal associado ao lote. O histórico anterior foi preservado.");
+      setNotice(
+        sistemaManejo === "a_pasto"
+          ? "Engorda iniciada a pasto. O vínculo ativo com a pastagem foi preservado."
+          : "Animal associado ao lote de Engorda. A localização física permanece independente."
+      );
       setSelectedAnimal("");
+      setSelectedPiquete("");
+      setConfirmarPiqueteAtual(false);
       setEntryWeight("");
       setNote("");
       await load();
@@ -284,7 +364,13 @@ export default function EngordaAnimalAssociationPanel() {
                 Animal do Rebanho
                 <select
                   value={selectedAnimal}
-                  onChange={(event) => setSelectedAnimal(event.target.value)}
+                  onChange={(event) => {
+                    const animalId = event.target.value;
+                    setSelectedAnimal(animalId);
+                    const animal = animals.find((item) => item.animal_id === animalId);
+                    setSelectedPiquete(animal?.localizacao_atual?.piquete_id ?? "");
+                    setConfirmarPiqueteAtual(false);
+                  }}
                   required
                   className="mt-1 w-full rounded-lg border border-[#34D399]/20 bg-[#0B2417] px-3 py-2.5 text-sm text-white"
                 >
@@ -297,6 +383,91 @@ export default function EngordaAnimalAssociationPanel() {
                   ))}
                 </select>
               </label>
+
+              {selectedAnimalDetails ? (
+                <p className="text-[11px] text-[#A7F3D0]/55">
+                  Localização relacional atual: {selectedAnimalDetails.localizacao_atual
+                    ? `${selectedAnimalDetails.localizacao_atual.piquete_nome} · ${selectedAnimalDetails.localizacao_atual.pastagem_nome ?? "Pastagem"}`
+                    : selectedAnimalDetails.piquete_atual
+                      ? `registro legado textual: ${selectedAnimalDetails.piquete_atual}`
+                      : "ainda não registrada por UUID"}
+                </p>
+              ) : null}
+
+              <label className="block text-xs font-bold text-[#A7F3D0]/70">
+                Sistema de manejo da Engorda
+                <select
+                  value={sistemaManejo}
+                  onChange={(event) => {
+                    setSistemaManejo(event.target.value);
+                    setConfirmarPiqueteAtual(false);
+                  }}
+                  className="mt-1 w-full rounded-lg border border-[#34D399]/20 bg-[#0B2417] px-3 py-2.5 text-sm text-white"
+                >
+                  <option value="a_pasto">A pasto — permanece na pastagem</option>
+                  <option value="semi_confinamento">Semiconfinamento</option>
+                  <option value="confinamento">Confinamento</option>
+                </select>
+              </label>
+
+              <label className="block text-xs font-bold text-[#A7F3D0]/70">
+                Base alimentar
+                <select
+                  value={baseAlimentar}
+                  onChange={(event) => setBaseAlimentar(event.target.value)}
+                  className="mt-1 w-full rounded-lg border border-[#34D399]/20 bg-[#0B2417] px-3 py-2.5 text-sm text-white"
+                >
+                  <option value="capim_pastejado">Capim pastejado</option>
+                  <option value="capim_cortado">Capim cortado</option>
+                  <option value="feno">Feno</option>
+                  <option value="silagem">Silagem</option>
+                  <option value="suplementacao">Suplementação</option>
+                  <option value="mista">Alimentação mista</option>
+                </select>
+              </label>
+
+              {sistemaManejo === "a_pasto" ? (
+                <>
+                  <label className="block text-xs font-bold text-[#A7F3D0]/70">
+                    Pastagem / piquete atual
+                    <select
+                      value={selectedPiquete}
+                      onChange={(event) => {
+                        setSelectedPiquete(event.target.value);
+                        setConfirmarPiqueteAtual(false);
+                      }}
+                      required
+                      className="mt-1 w-full rounded-lg border border-[#34D399]/20 bg-[#0B2417] px-3 py-2.5 text-sm text-white"
+                    >
+                      <option value="">Selecione o piquete onde o animal permanece</option>
+                      {piquetes.map((piquete) => (
+                        <option key={piquete.id} value={piquete.id}>
+                          {piquete.nome}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!piquetes.length ? (
+                    <p className="text-xs text-amber-200/75">
+                      Não há piquetes vinculados a uma pastagem disponíveis. Verifique o benefício Pastagem e os vínculos da fazenda.
+                    </p>
+                  ) : null}
+                  {requiresPaddockConfirmation ? (
+                    <label className="flex items-start gap-2 text-xs text-amber-100/85">
+                      <input
+                        type="checkbox"
+                        checked={confirmarPiqueteAtual}
+                        onChange={(event) => setConfirmarPiqueteAtual(event.target.checked)}
+                        className="mt-0.5"
+                      />
+                      Confirmo que o animal está fisicamente no piquete selecionado. Registre a mudança/validação de localização a partir da data de entrada.
+                    </label>
+                  ) : null}
+                  <p className="text-[11px] text-[#A7F3D0]/50">
+                    A Engorda a pasto não exige cocho nem encerra a localização na pastagem. A base alimentar pode ser capim, feno ou outra combinação registrada.
+                  </p>
+                </>
+              ) : null}
 
               <label className="block text-xs font-bold text-[#A7F3D0]/70">
                 Data de entrada na etapa
@@ -376,6 +547,14 @@ export default function EngordaAnimalAssociationPanel() {
                         <div className="mt-1 text-xs text-[#A7F3D0]/65">
                           Lote: {association.engorda?.lote ?? "Sem identificação"}
                         </div>
+                        <div className="mt-1 text-[11px] text-[#A7F3D0]/55">
+                          Manejo: {association.sistema_manejo ?? "não informado"} · Base: {association.base_alimentar ?? "não informada"}
+                        </div>
+                        {association.piquete_origem || association.pastagem_origem ? (
+                          <div className="mt-1 text-[11px] text-[#A7F3D0]/55">
+                            Origem: {association.piquete_origem?.nome ?? "Piquete"} · {association.pastagem_origem?.nome ?? "Pastagem"}
+                          </div>
+                        ) : null}
                       </div>
                       <span className={`rounded-full px-3 py-1 text-[10px] font-bold uppercase ${
                         association.ativo

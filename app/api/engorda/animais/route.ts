@@ -20,6 +20,10 @@ type AssociationRow = {
   peso_entrada_kg: number | string | null;
   peso_saida_kg: number | string | null;
   observacoes: string | null;
+  sistema_manejo: string;
+  base_alimentar: string;
+  piquete_origem_id: string | null;
+  pastagem_origem_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -129,39 +133,39 @@ async function enrichAssociations(
 ) {
   const animalIds = [...new Set(rows.map((row) => row.animal_id))];
   const engordaIds = [...new Set(rows.map((row) => row.engorda_id))];
+  const paddockIds = [...new Set(rows.map((row) => row.piquete_origem_id).filter(Boolean))] as string[];
+  const pastureIds = [...new Set(rows.map((row) => row.pastagem_origem_id).filter(Boolean))] as string[];
 
-  const [animalsResult, lotsResult] = await Promise.all([
+  const [animalsResult, lotsResult, paddocksResult, pasturesResult] = await Promise.all([
     animalIds.length
-      ? db
-          .from("animais")
-          .select("id,brinco,raca,sexo")
-          .eq("user_id", userId)
-          .in("id", animalIds)
+      ? db.from("animais").select("id,brinco,raca,sexo").eq("user_id", userId).in("id", animalIds)
       : Promise.resolve({ data: [], error: null }),
     engordaIds.length
-      ? db
-          .from("engorda")
-          .select("id,lote,data_inicio,data_fim,peso_inicial,peso_final,gmd")
-          .eq("user_id", userId)
-          .in("id", engordaIds)
+      ? db.from("engorda").select("id,lote,data_inicio,data_fim,peso_inicial,peso_final,gmd").eq("user_id", userId).in("id", engordaIds)
+      : Promise.resolve({ data: [], error: null }),
+    paddockIds.length
+      ? db.from("piquetes").select("id,nome,pastagem_id").eq("user_id", userId).in("id", paddockIds)
+      : Promise.resolve({ data: [], error: null }),
+    pastureIds.length
+      ? db.from("pastagem").select("id,nome").eq("user_id", userId).in("id", pastureIds)
       : Promise.resolve({ data: [], error: null }),
   ]);
 
-  if (animalsResult.error || lotsResult.error) {
+  if (animalsResult.error || lotsResult.error || paddocksResult.error || pasturesResult.error) {
     throw new Error("association_enrichment_failed");
   }
 
-  const animals = new Map(
-    (animalsResult.data ?? []).map((animal) => [animal.id, animal])
-  );
-  const lots = new Map(
-    (lotsResult.data ?? []).map((lot) => [lot.id, lot])
-  );
+  const animals = new Map((animalsResult.data ?? []).map((animal) => [animal.id, animal]));
+  const lots = new Map((lotsResult.data ?? []).map((lot) => [lot.id, lot]));
+  const paddocks = new Map((paddocksResult.data ?? []).map((paddock) => [paddock.id, paddock]));
+  const pastures = new Map((pasturesResult.data ?? []).map((pasture) => [pasture.id, pasture]));
 
   return rows.map((row) => ({
     ...row,
     animal: animals.get(row.animal_id) ?? null,
     engorda: lots.get(row.engorda_id) ?? null,
+    piquete_origem: row.piquete_origem_id ? paddocks.get(row.piquete_origem_id) ?? null : null,
+    pastagem_origem: row.pastagem_origem_id ? pastures.get(row.pastagem_origem_id) ?? null : null,
     ativo: row.data_saida === null,
   }));
 }
@@ -174,7 +178,7 @@ export async function GET(request: NextRequest) {
     const { data, error } = await context.db
       .from("engorda_animais")
       .select(
-        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at"
+        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,sistema_manejo,base_alimentar,piquete_origem_id,pastagem_origem_id,created_at,updated_at"
       )
       .eq("user_id", context.user.id)
       .order("data_entrada", { ascending: false });
@@ -216,20 +220,24 @@ export async function POST(request: NextRequest) {
     const entryDate = payload.data_entrada;
     const entryWeight = parsePositiveWeight(payload.peso_entrada_kg);
     const note = cleanNote(payload.observacoes);
+    const system = payload.sistema_manejo === undefined ? "nao_informado" : payload.sistema_manejo;
+    const feedBase = payload.base_alimentar === undefined ? "nao_informada" : payload.base_alimentar;
+
+    const allowedSystems = ["a_pasto", "semi_confinamento", "confinamento", "nao_informado"];
+    const allowedFeedBases = [
+      "capim_pastejado", "capim_cortado", "feno", "silagem",
+      "suplementacao", "mista", "nao_informada",
+    ];
 
     if (
-      typeof engordaId !== "string" ||
-      !UUID_PATTERN.test(engordaId) ||
-      typeof animalId !== "string" ||
-      !UUID_PATTERN.test(animalId)
+      typeof engordaId !== "string" || !UUID_PATTERN.test(engordaId) ||
+      typeof animalId !== "string" || !UUID_PATTERN.test(animalId)
     ) {
       return responseError("Selecione um lote de Engorda e um animal válidos.", 400);
     }
-
     if (!isDateOnly(entryDate)) {
       return responseError("Informe uma data de entrada válida.", 400);
     }
-
     const today = new Date();
     const todayDate = new Date(today.getTime() - today.getTimezoneOffset() * 60_000)
       .toISOString()
@@ -237,30 +245,31 @@ export async function POST(request: NextRequest) {
     if (entryDate > todayDate) {
       return responseError("A data de entrada não pode estar no futuro para uma etapa ativa.", 400);
     }
-
     if (entryWeight === undefined) {
       return responseError("O peso de entrada deve ser um número positivo em kg.", 400);
     }
-
     if (note === undefined) {
       return responseError("Observações inválidas.", 400);
     }
+    if (typeof system !== "string" || !allowedSystems.includes(system)) {
+      return responseError("Sistema de manejo da Engorda inválido.", 400);
+    }
+    if (typeof feedBase !== "string" || !allowedFeedBases.includes(feedBase)) {
+      return responseError("Base alimentar inválida.", 400);
+    }
 
     const [lotResult, animalResult, existingResult] = await Promise.all([
-      context.db
-        .from("engorda")
+      context.db.from("engorda")
         .select("id,data_inicio,data_fim")
         .eq("id", engordaId)
         .eq("user_id", context.user.id)
         .maybeSingle(),
-      context.db
-        .from("animais")
+      context.db.from("animais")
         .select("id")
         .eq("id", animalId)
         .eq("user_id", context.user.id)
         .maybeSingle(),
-      context.db
-        .from("engorda_animais")
+      context.db.from("engorda_animais")
         .select("id,engorda_id,data_entrada,data_saida")
         .eq("animal_id", animalId)
         .eq("user_id", context.user.id),
@@ -275,32 +284,18 @@ export async function POST(request: NextRequest) {
       );
       return responseError("Não foi possível validar o animal e o lote.", 500);
     }
-
-    if (!lotResult.data) {
-      return responseError("O lote não pertence à fazenda autenticada.", 404);
-    }
-
-    if (!animalResult.data) {
-      return responseError("O animal não pertence à fazenda autenticada.", 404);
-    }
-
+    if (!lotResult.data) return responseError("O lote não pertence à fazenda autenticada.", 404);
+    if (!animalResult.data) return responseError("O animal não pertence à fazenda autenticada.", 404);
     if (lotResult.data.data_inicio && entryDate < lotResult.data.data_inicio) {
       return responseError("A entrada do animal não pode anteceder o início cadastrado da Engorda.", 400);
     }
-
     if (lotResult.data.data_fim && entryDate >= lotResult.data.data_fim) {
       return responseError("A entrada deve ocorrer antes da data de encerramento do registro de Engorda.", 400);
     }
 
     const hasOverlap = (existingResult.data ?? []).some((row) =>
-      overlaps(
-        row.data_entrada,
-        row.data_saida,
-        entryDate,
-        null
-      )
+      overlaps(row.data_entrada, row.data_saida, entryDate, null)
     );
-
     if (hasOverlap) {
       return responseError(
         "Este animal já possui vínculo com outro período de Engorda que coincide com a data informada.",
@@ -308,60 +303,71 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { data, error } = await context.db
-      .from("engorda_animais")
-      .insert({
-        user_id: context.user.id,
-        engorda_id: engordaId,
-        animal_id: animalId,
-        data_entrada: entryDate,
-        peso_entrada_kg: entryWeight,
-        observacoes: note,
-      })
-      .select(
-        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at"
-      )
-      .single();
+    const { data: associationId, error: createError } = await context.db.rpc(
+      "registrar_engorda_animal_com_origem",
+      {
+        p_user_id: context.user.id,
+        p_animal_id: animalId,
+        p_engorda_id: engordaId,
+        p_data_entrada: entryDate,
+        p_peso_entrada_kg: entryWeight,
+        p_observacoes: note,
+        p_sistema_manejo: system,
+        p_base_alimentar: feedBase,
+      }
+    );
 
-    if (error || !data) {
-      console.error("[ENGORDA][ANIMAIS][POST][INSERT]", error?.code);
+    if (createError || typeof associationId !== "string") {
+      const message = createError?.message ?? "";
+      console.error("[ENGORDA][ANIMAIS][POST][RPC]", createError?.code, message);
 
-      if (error?.code === "23505" || error?.code === "23P01") {
+      if (message.includes("active_pasture_location_required_for_pasture_engorda")) {
+        return responseError(
+          "Para Engorda a pasto, registre primeiro o piquete atual do animal. A etapa de Engorda não retira o animal da pastagem.",
+          409
+        );
+      }
+      if (message.includes("engorda_lot_owner_not_found") || message.includes("animal_owner_not_found")) {
+        return responseError("O animal ou lote não pertence à fazenda autenticada.", 404);
+      }
+      if (
+        createError?.code === "23505" ||
+        createError?.code === "23P01" ||
+        message.includes("duplicate key")
+      ) {
         return responseError("Já existe uma associação ativa ou sobreposta para este animal.", 409);
       }
-
-      if (error?.code === "23503") {
-        return responseError("Não foi possível validar a titularidade do animal e do lote.", 409);
+      if (message.includes("invalid_engorda_system") || message.includes("invalid_feed_base")) {
+        return responseError("Sistema de manejo ou base alimentar inválidos.", 400);
       }
-
-      return responseError("Não foi possível associar o animal ao lote.", 500);
+      return responseError("Não foi possível associar o animal ao lote de Engorda.", 500);
     }
 
-    const [animalInfo, lotInfo] = await Promise.all([
-      context.db
-        .from("animais")
-        .select("id,brinco,raca,sexo")
-        .eq("id", animalId)
-        .eq("user_id", context.user.id)
-        .maybeSingle(),
-      context.db
-        .from("engorda")
-        .select("id,lote,data_inicio,data_fim,peso_inicial,peso_final,gmd")
-        .eq("id", engordaId)
-        .eq("user_id", context.user.id)
-        .maybeSingle(),
-    ]);
+    const { data: created, error: readError } = await context.db
+      .from("engorda_animais")
+      .select(
+        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,sistema_manejo,base_alimentar,piquete_origem_id,pastagem_origem_id,created_at,updated_at"
+      )
+      .eq("id", associationId)
+      .eq("user_id", context.user.id)
+      .maybeSingle();
+
+    if (readError || !created) {
+      console.error("[ENGORDA][ANIMAIS][POST][READBACK]", readError?.code);
+      return NextResponse.json(
+        { ok: true, association_id: associationId, ativo: true },
+        { status: 201, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
+
+    const [association] = await enrichAssociations(
+      context.db,
+      context.user.id,
+      [created as AssociationRow]
+    );
 
     return NextResponse.json(
-      {
-        ok: true,
-        association: {
-          ...data,
-          animal: animalInfo.data ?? null,
-          engorda: lotInfo.data ?? null,
-          ativo: true,
-        },
-      },
+      { ok: true, association: { ...association, ativo: true } },
       { status: 201, headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (error) {
@@ -453,7 +459,7 @@ export async function PATCH(request: NextRequest) {
       .eq("user_id", context.user.id)
       .is("data_saida", null)
       .select(
-        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at"
+        "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,sistema_manejo,base_alimentar,piquete_origem_id,pastagem_origem_id,created_at,updated_at"
       )
       .maybeSingle();
 
