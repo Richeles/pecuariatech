@@ -98,6 +98,7 @@ export default function EngordaAnimalAssociationPanel() {
   const [selectedAnimal, setSelectedAnimal] = useState("");
   const [selectedLot, setSelectedLot] = useState("");
   const [entryDate, setEntryDate] = useState(localDateToday);
+  const [movementDate, setMovementDate] = useState(localDateToday);
   const [entryWeight, setEntryWeight] = useState("");
   const [note, setNote] = useState("");
   const [sistemaManejo, setSistemaManejo] = useState("a_pasto");
@@ -126,6 +127,7 @@ export default function EngordaAnimalAssociationPanel() {
   const currentPaddockId = selectedAnimalDetails?.localizacao_atual?.piquete_id ?? null;
   const legacyPaddockName = String(selectedAnimalDetails?.piquete_atual ?? "").trim().toLocaleLowerCase("pt-BR");
   const selectedPaddockName = String(selectedPiqueteDetails?.nome ?? "").trim().toLocaleLowerCase("pt-BR");
+  const needsLocationRegistration = sistemaManejo === "a_pasto" && Boolean(selectedPiquete) && currentPaddockId !== selectedPiquete;
   const requiresPaddockConfirmation =
     sistemaManejo === "a_pasto" &&
     Boolean(selectedPiquete) &&
@@ -206,6 +208,9 @@ export default function EngordaAnimalAssociationPanel() {
         if (!selectedPiquete) {
           throw new Error("Selecione o piquete atual do animal para registrar a Engorda a pasto.");
         }
+        if (movementDate > entryDate && needsLocationRegistration) {
+          throw new Error("A movimentação não pode ocorrer depois do início da Engorda. Informe a data real da movimentação.");
+        }
         if (requiresPaddockConfirmation && !confirmarPiqueteAtual) {
           throw new Error("Confirme que o animal está fisicamente no piquete selecionado.");
         }
@@ -224,9 +229,9 @@ export default function EngordaAnimalAssociationPanel() {
           observacoes: note.trim() || null,
           sistema_manejo: sistemaManejo,
           base_alimentar: baseAlimentar,
-          ...(sistemaManejo === "a_pasto" && selectedPiquete ? {
+          ...(needsLocationRegistration ? {
             piquete_id: selectedPiquete,
-            data_movimentacao: localDateToday(),
+            data_movimentacao: movementDate,
             confirmar_piquete_atual: confirmarPiqueteAtual,
           } : {}),
         }),
@@ -448,7 +453,15 @@ export default function EngordaAnimalAssociationPanel() {
                         onChange={(event) => setConfirmarPiqueteAtual(event.target.checked)}
                         className="mt-0.5"
                       />
-                      Confirmo que o animal está fisicamente no piquete selecionado. Registre a mudança/validação de localização a partir da data de entrada.
+                      Confirmo a localização física selecionada. A data efetiva será registrada no histórico, sem presumir movimentação anterior.
+                    </label>
+                  ) : null}
+                  {needsLocationRegistration ? (
+                    <label className="block text-xs font-bold text-[#A7F3D0]/70">
+                      Data efetiva da localização/movimentação
+                      <input type="date" value={movementDate} max={entryDate}
+                        onChange={(event) => setMovementDate(event.target.value)} required
+                        className="mt-1 w-full rounded-lg border border-[#34D399]/20 bg-[#0B2417] px-3 py-2.5 text-sm text-white" />
                     </label>
                   ) : null}
                   <p className="text-[11px] text-[#A7F3D0]/50">
