@@ -96,13 +96,19 @@ create policy rtv_indicacoes_update_owner_or_master
     )
   )
   with check (
-    (select public.is_admin_master())
-    or exists (
-      select 1
-      from public.rtv_colaboradores c
-      where c.id = rtv_indicacoes.rtv_id
-        and c.user_id = (select auth.uid())
-        and c.ativo is true
+    -- Conversão nunca pode ser marcada manualmente via Data API.
+    -- O trigger SECURITY DEFINER do pagamento aprovado atualiza a etapa
+    -- pelo caminho interno da transação oficial do Mercado Pago.
+    etapa_funil <> 'convertido'
+    and (
+      (select public.is_admin_master())
+      or exists (
+        select 1
+        from public.rtv_colaboradores c
+        where c.id = rtv_indicacoes.rtv_id
+          and c.user_id = (select auth.uid())
+          and c.ativo is true
+      )
     )
   );
 
