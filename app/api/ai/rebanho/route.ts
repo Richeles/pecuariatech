@@ -1334,6 +1334,7 @@ export async function GET(request: NextRequest) {
           gmd_records_without_validated_unit: gmdRecords,
           gmd_medido_kg_dia: measuredGmdKgDay,
           gmd_medido_amostras: measuredGmdValues.length,
+          gmd_medido_associacoes: gmdAssociations.length,
           gmd_medido_status: measuredGmdStatus,
           gmd_medido_fonte: "engorda_animais.peso_entrada_kg/peso_saida_kg",
         },
