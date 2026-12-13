@@ -56,14 +56,8 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [pageOrigin, setPageOrigin] = useState("");
-
-  useEffect(() => {
-    setPageOrigin(window.location.origin);
-  }, []);
-
-  const referralUrl = data?.codigo_indicacao && pageOrigin
-    ? `${pageOrigin}/register?ref=${encodeURIComponent(data.codigo_indicacao)}&locale=${isEs ? "es" : "pt"}`
+  const referralUrl = data?.codigo_indicacao
+    ? `https://www.pecuariatech.com/register?ref=${encodeURIComponent(data.codigo_indicacao)}&locale=${isEs ? "es" : "pt"}`
     : "";
 
   const load = useCallback(async () => {

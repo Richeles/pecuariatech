@@ -19,7 +19,7 @@ function errorResponse(error: string, status: number) {
 }
 
 // O RTV pode atualizar apenas a etapa dos leads que pertencem à sua própria carteira.
-// "convertido" é reservado ao evento de atribuição de venda após assinatura aprovada.
+// "convertido" é reservado ao evento de notificação do pagamento aprovado.
 export async function PATCH(request: NextRequest) {
   try {
     const result = await getRtvContext();

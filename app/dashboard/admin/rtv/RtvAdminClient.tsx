@@ -108,6 +108,8 @@ type ApiData = {
   assinaturas_disponiveis: SubscriptionOption[];
   indicacoes: Indicacao[];
   atividades: RtvActivity[];
+  historico_completo?: boolean;
+  historico_erro?: string | null;
 };
 
 const inputClass = "min-h-11 w-full rounded-xl border border-[#cbd9ce] bg-white px-3 py-2 text-sm text-[#173222] outline-none focus:border-[#398052] focus:ring-2 focus:ring-[#398052]/15";
@@ -353,6 +355,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
           </div>
           <button type="button" className={buttonClass} disabled={!!busy} onClick={() => void load().catch((err) => setError(err instanceof Error ? err.message : "Falha ao atualizar RTV."))}>Atualizar painel</button>
         </div>
+        {data.historico_completo === false && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">O histórico comercial não foi totalmente consultado. A estrutura de indicações pode ainda não estar ativa no Supabase compartilhado; o restante do painel RTV continua disponível.</p>}
         <div className="grid gap-6 xl:grid-cols-2">
           <div className="min-w-0">
             <h3 className="font-bold text-[#173222]">Indicações e origem dos cadastros</h3>
@@ -360,7 +363,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
               <table className="w-full min-w-[680px] text-left text-xs">
                 <thead className="border-b border-[#dbe7de] uppercase text-[#557564]"><tr><th className="py-2 pr-2">RTV</th><th className="py-2 pr-2">Produtor</th><th className="py-2 pr-2">Origem / campanha</th><th className="py-2 pr-2">Vínculo</th><th className="py-2">Etapa</th></tr></thead>
                 <tbody>
-                  {data.indicacoes.slice(0, 100).map((item) => <tr key={item.id} className="border-b border-[#edf2ee]">
+                  {data.indicacoes.map((item) => <tr key={item.id} className="border-b border-[#edf2ee]">
                     <td className="py-2 pr-2">{item.rtv_nome ?? "—"}</td>
                     <td className="py-2 pr-2">{item.produtor_email || item.produtor_user_id}</td>
                     <td className="py-2 pr-2">{[item.origem, item.utm_source, item.utm_medium, item.utm_campaign].filter(Boolean).join(" · ")}</td>
@@ -375,7 +378,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
           <div className="min-w-0">
             <h3 className="font-bold text-[#173222]">Atividades dos colaboradores</h3>
             <div className="mt-3 space-y-2">
-              {data.atividades.slice(0, 60).map((item) => <article key={item.id} className="rounded-xl border border-[#edf2ee] p-3">
+              {data.atividades.map((item) => <article key={item.id} className="rounded-xl border border-[#edf2ee] p-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div><p className="text-sm font-bold text-[#173222]">{item.titulo}</p><p className="mt-1 text-xs text-[#557564]">{item.rtv_nome} · {item.produtor_email || item.produtor_user_id} · {item.tipo}</p></div>
                   <span className="rounded-full bg-[#edf5ef] px-2 py-1 text-[10px] font-bold text-[#28553b]">{item.status}</span>
