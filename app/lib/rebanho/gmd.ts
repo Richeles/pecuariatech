@@ -15,7 +15,7 @@ function finiteWeight(value: unknown): number | null {
 }
 
 function dateOnlyUtc(value: string | null | undefined): number | null {
-  if (!value || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return null;
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
 
   const [year, month, day] = value.split("-").map(Number);
   const timestamp = Date.UTC(year, month - 1, day);
