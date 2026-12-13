@@ -42,6 +42,9 @@ export default function RtvAdminDashboard({ lang = "pt" }: { lang?: string }) {
               <a href="#rtv-team" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
                 Colaboradores
               </a>
+              <a href="#rtv-monitor" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
+                Funil e atividades
+              </a>
               <a href="#rtv-portfolio" className="block rounded-xl px-3 py-2.5 text-sm font-medium text-[#e0f0e5] transition hover:bg-white/10 hover:text-white">
                 Atribuições comerciais
               </a>
@@ -81,6 +84,9 @@ export default function RtvAdminDashboard({ lang = "pt" }: { lang?: string }) {
             </a>
             <a href="#rtv-team" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">
               Equipe
+            </a>
+            <a href="#rtv-monitor" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">
+              Funil
             </a>
             <a href="#rtv-portfolio" className="shrink-0 rounded-xl px-3 py-2 text-xs font-bold text-[#244b34] hover:bg-[#d5e2d5]">
               Carteira

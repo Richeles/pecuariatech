@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type PreventiveAlert = {
   id: string;
@@ -20,6 +20,34 @@ type PreventiveAlert = {
   rule_applicability_status?: string | null;
   property_uf?: string | null;
 };
+
+type PreventiveAction = {
+  id: string;
+  animal_id: string | null;
+  alert_id: string;
+  alert_title: string;
+  alert_message: string;
+  alert_level: "info" | "attention" | "critical";
+  titulo: string;
+  descricao: string;
+  responsavel: string;
+  prazo: string | null;
+  prioridade: "baixa" | "normal" | "alta" | "critica";
+  status: "pendente" | "em_andamento" | "concluida" | "cancelada";
+  conclusao_observacao: string | null;
+  evidencia_texto: string | null;
+  evidencia_url: string | null;
+  historico: Array<Record<string, unknown>>;
+  started_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  animal: { brinco: string | null; lote: string | null } | null;
+};
+
+type PreventiveActionStatus = PreventiveAction["status"];
+type PreventiveActionPriority = PreventiveAction["prioridade"];
 
 type NuraPreventiva = {
   version?: string;
@@ -124,7 +152,10 @@ type NuraPreventiva = {
       forecast_model?: string | null;
       reason?: string | null;
       location_name?: string | null;
-      current_weather?: { time: string | null; temperature_2m: number | null; relative_humidity_2m: number | null; dew_point_temperature: number | null; temperature_humidity_index: number | null; apparent_temperature: number | null; precipitation: number | null; wind_speed_10m: number | null } | null;
+      location_precision?: "property_coordinates" | "approximate_region" | null;
+      location_basis?: "pasture_coordinates" | "pecuariatech_headquarters_reference" | null;
+      reference_location?: { nome: string; latitude: number; longitude: number } | null;
+      current_weather?: { time: string | null; temperature_2m: number | null; relative_humidity_2m: number | null; dew_point_temperature: number | null; dew_point_source?: "provider" | "estimated_from_temperature_humidity" | "unavailable"; temperature_humidity_index: number | null; apparent_temperature: number | null; precipitation: number | null; wind_speed_10m: number | null } | null;
       daily_forecast?: Array<{ date: string; temperature_max: number | null; temperature_min: number | null; precipitation_mm: number | null }>;
       locations?: Array<{ nome: string; latitude: number | string; longitude: number | string }>;
     };
@@ -193,7 +224,7 @@ type Props = {
   onRefresh?: () => void;
 };
 
-type TopicId = "vaccination" | "health" | "radar" | "climate" | "management" | "gmd" | "data";
+type TopicId = "vaccination" | "health" | "actions" | "radar" | "climate" | "management" | "gmd" | "data";
 
 type Topic = {
   id: TopicId;
@@ -220,6 +251,14 @@ const TOPICS: Topic[] = [
     emoji: "🩺",
     counterLabel: "alertas",
     accent: "green",
+  },
+  {
+    id: "actions",
+    label: "Ações preventivas",
+    subtitle: "Organizar e acompanhar alertas",
+    emoji: "✅",
+    counterLabel: "em aberto",
+    accent: "amber",
   },
   {
     id: "radar",
@@ -351,6 +390,17 @@ function radarPublicationCategory(item: { title: string; summary: string }) {
     return "Programa ou referência técnica";
   }
   return "Informação institucional";
+}
+
+function currentDateOnlyInBrazil(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Cuiaba",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
 }
 
 function civilDate(value?: string | null) {
@@ -546,6 +596,25 @@ export default function CentroCognitivoRebanho({
   });
   const [healthSubmitting, setHealthSubmitting] = useState(false);
   const [healthFeedback, setHealthFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [preventiveActions, setPreventiveActions] = useState<PreventiveAction[]>([]);
+  const [preventiveActionsStatus, setPreventiveActionsStatus] = useState<
+    "idle" | "loading" | "available" | "locked" | "error"
+  >("idle");
+  const [creatingActionAlert, setCreatingActionAlert] = useState<PreventiveAlert | null>(null);
+  const [preventiveActionForm, setPreventiveActionForm] = useState({
+    animal_id: "",
+    titulo: "",
+    descricao: "",
+    responsavel: "",
+    prazo: "",
+    prioridade: "normal" as PreventiveActionPriority,
+  });
+  const [preventiveActionSubmitting, setPreventiveActionSubmitting] = useState(false);
+  const [preventiveActionFeedback, setPreventiveActionFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [actionEvidenceDrafts, setActionEvidenceDrafts] = useState<Record<string, string>>({});
 
   const alerts = nuraPreventiva?.alerts ?? [];
   const dataGaps = nuraPreventiva?.data_gaps ?? [];
@@ -650,18 +719,51 @@ export default function CentroCognitivoRebanho({
         count:
           topic.id === "data"
             ? dataGaps.length
-            : topic.id === "gmd"
-              ? engordaStatus === "available" ? validatedEngordaCount : gmdRecordsWithoutValidatedUnit ?? "—"
-              : topic.id === "radar"
-                ? records?.regional_health_radar?.status === "unavailable"
-                  ? "—"
-                  : records?.regional_health_radar?.items?.length ?? "—"
-                : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
+            : topic.id === "actions"
+              ? preventiveActionsStatus === "available"
+                ? preventiveActions.filter((item) => item.status === "pendente" || item.status === "em_andamento").length
+                : preventiveActionsStatus === "locked" ? "Ultra+" : "—"
+              : topic.id === "gmd"
+                ? engordaStatus === "available" ? validatedEngordaCount : gmdRecordsWithoutValidatedUnit ?? "—"
+                : topic.id === "radar"
+                  ? records?.regional_health_radar?.status === "unavailable"
+                    ? "—"
+                    : records?.regional_health_radar?.items?.length ?? "—"
+                  : alerts.filter((alert) => categoryForAlert(alert) === topic.id).length,
       })),
-    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit, engordaStatus, validatedEngordaCount, records?.regional_health_radar]
+    [alerts, dataGaps, gmdRecordsWithoutValidatedUnit, engordaStatus, validatedEngordaCount, records?.regional_health_radar, preventiveActions, preventiveActionsStatus]
   );
 
   const selectedTopic = TOPICS.find((topic) => topic.id === activeTopic) ?? null;
+
+  const loadPreventiveActions = useCallback(async () => {
+    setPreventiveActionsStatus("loading");
+    try {
+      const response = await fetch("/api/rebanho?resource=acoes_preventivas", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.status === 403 || payload?.code === "MOTOR_PI_BENEFIT_REQUIRED") {
+        setPreventiveActions([]);
+        setPreventiveActionsStatus("locked");
+        return;
+      }
+      if (!response.ok || payload?.ok !== true || !Array.isArray(payload.data)) {
+        throw new Error(payload?.error || "Não foi possível consultar as ações preventivas.");
+      }
+      setPreventiveActions(payload.data as PreventiveAction[]);
+      setPreventiveActionsStatus("available");
+    } catch {
+      setPreventiveActionsStatus("error");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTopic !== "actions") return;
+    void loadPreventiveActions();
+  }, [activeTopic, loadPreventiveActions]);
 
   const selectedAlerts = useMemo(
     () =>
@@ -689,6 +791,121 @@ export default function CentroCognitivoRebanho({
   const visibleAdvisory = advisory.filter(
     (item) => !alerts.some((alert) => alert.message === item)
   );
+
+  function startPreventiveAction(alert: PreventiveAlert) {
+    setCreatingActionAlert(alert);
+    setPreventiveActionFeedback(null);
+    setPreventiveActionForm({
+      animal_id: "",
+      titulo: alert.action || alert.title,
+      descricao: alert.action || alert.message,
+      responsavel: "",
+      prazo: "",
+      prioridade:
+        alert.level === "critical" ? "critica" :
+        alert.level === "attention" ? "alta" : "normal",
+    });
+  }
+
+  async function handleCreatePreventiveAction(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!creatingActionAlert) return;
+    setPreventiveActionSubmitting(true);
+    setPreventiveActionFeedback(null);
+    try {
+      const response = await fetch("/api/rebanho", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "criar_acao_preventiva",
+          alert_id: creatingActionAlert.id,
+          alert_title: creatingActionAlert.title,
+          alert_message: creatingActionAlert.message,
+          alert_level: creatingActionAlert.level,
+          rule_id: creatingActionAlert.rule_id ?? null,
+          rule_version: creatingActionAlert.rule_version ?? null,
+          alert_snapshot: creatingActionAlert,
+          ...preventiveActionForm,
+          animal_id: preventiveActionForm.animal_id || null,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.status === 403 || payload?.code === "MOTOR_PI_BENEFIT_REQUIRED") {
+        setPreventiveActionsStatus("locked");
+        throw new Error("O gerenciamento de ações preventivas exige o benefício Motor π (Ultra ou superior).");
+      }
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.error || "Não foi possível criar a ação preventiva.");
+      }
+      setPreventiveActionFeedback({ type: "success", message: "Ação criada e vinculada ao alerta da NURA." });
+      setCreatingActionAlert(null);
+      await loadPreventiveActions();
+    } catch (error) {
+      setPreventiveActionFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Falha ao criar a ação preventiva.",
+      });
+    } finally {
+      setPreventiveActionSubmitting(false);
+    }
+  }
+
+  async function handleUpdatePreventiveAction(actionId: string, status: PreventiveActionStatus) {
+    const evidence = actionEvidenceDrafts[actionId]?.trim() ?? "";
+    if ((status === "concluida" || status === "cancelada") && !evidence) {
+      setPreventiveActionFeedback({
+        type: "error",
+        message: status === "concluida"
+          ? "Registre a evidência antes de concluir a ação."
+          : "Registre o motivo antes de cancelar a ação.",
+      });
+      return;
+    }
+    setPreventiveActionSubmitting(true);
+    setPreventiveActionFeedback(null);
+    try {
+      const response = await fetch("/api/rebanho", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          action: "atualizar_acao_preventiva",
+          id: actionId,
+          status,
+          ...(status === "concluida" || status === "cancelada"
+            ? { evidencia_texto: evidence, conclusao_observacao: evidence }
+            : {}),
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.status === 403 || payload?.code === "MOTOR_PI_BENEFIT_REQUIRED") {
+        setPreventiveActionsStatus("locked");
+        throw new Error("O gerenciamento de ações preventivas exige o benefício Motor π.");
+      }
+      if (!response.ok || payload?.ok !== true) {
+        throw new Error(payload?.error || "Não foi possível atualizar a ação preventiva.");
+      }
+      setPreventiveActionFeedback({
+        type: "success",
+        message: status === "em_andamento"
+          ? "Ação iniciada."
+          : status === "concluida"
+            ? "Ação concluída com evidência registrada."
+            : status === "cancelada"
+              ? "Ação cancelada e motivo registrado."
+              : "Ação atualizada.",
+      });
+      await loadPreventiveActions();
+    } catch (error) {
+      setPreventiveActionFeedback({
+        type: "error",
+        message: error instanceof Error ? error.message : "Falha ao atualizar a ação preventiva.",
+      });
+    } finally {
+      setPreventiveActionSubmitting(false);
+    }
+  }
 
   async function handleRegisterVaccination(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1211,7 +1428,7 @@ export default function CentroCognitivoRebanho({
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Data da aplicação</span>
-                        <input type="date" required max={new Date().toISOString().slice(0, 10)} value={vaccinationForm.data_aplicacao} onChange={(event) => setVaccinationForm((current) => ({ ...current, data_aplicacao: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                        <input type="date" required max={currentDateOnlyInBrazil()} value={vaccinationForm.data_aplicacao} onChange={(event) => setVaccinationForm((current) => ({ ...current, data_aplicacao: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Lote do imunógeno</span>
@@ -1252,8 +1469,12 @@ export default function CentroCognitivoRebanho({
                   <div className="mt-2 text-sm font-bold text-[#F0F7F2]">{records?.climate?.source_name || (records?.climate?.reason === "weather_contact_identity_not_configured" ? "MET Norway — identificação pública pendente" : "Provedor meteorológico não configurado")}</div>
                   <p className="mt-1 text-xs leading-relaxed text-[#C4D8CB]">
                     {records?.climate?.data_available
-                      ? "Previsão meteorológica obtida para as coordenadas da propriedade. O horário e o modelo de previsão acompanham a fonte."
-                      : "O painel ainda não recebeu uma previsão local validada. Confira as coordenadas da pastagem e a identificação pública exigida pelo provedor; não usamos um clima genérico como substituto."}
+                      ? records.climate.location_precision === "approximate_region"
+                        ? "Previsão meteorológica regional aproximada para Costa Rica–MS, usando o ponto de referência da sede PecuariaTech. Ela representa a área próxima, não a posição GPS exata de uma fazenda ou de cada piquete."
+                        : "Previsão meteorológica obtida para as coordenadas cadastradas da propriedade. O horário e o modelo de previsão acompanham a fonte."
+                      : records?.climate?.location_precision === "approximate_region"
+                        ? "O ponto regional aproximado foi localizado, mas o provedor ainda não retornou uma previsão validada."
+                        : "O painel ainda não recebeu uma previsão local validada. Confira a localização da propriedade e a identificação pública exigida pelo provedor."}
                   </p>
                   {records?.climate?.source_date && (
                     <p className="mt-2 text-[10px] text-[#A9C5B5]">
@@ -1261,7 +1482,20 @@ export default function CentroCognitivoRebanho({
                     </p>
                   )}
                 </div>
-                {records?.climate?.locations?.length ? (
+                {records?.climate?.reference_location ? (
+                  <div className="space-y-2">
+                    <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#F0C978]">Ponto de referência meteorológica — aproximado</div>
+                    <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-3">
+                      <div className="text-xs font-bold text-[#F0F7F2]">{records.climate.reference_location.nome}</div>
+                      <div className="mt-1 text-[10px] text-[#D7CBA7]">
+                        {Number(records.climate.reference_location.latitude).toFixed(4)}, {Number(records.climate.reference_location.longitude).toFixed(4)}
+                      </div>
+                      <p className="mt-2 text-[10px] leading-relaxed text-[#F0DDAE]">
+                        Ponto regional usado porque a pastagem não possui GPS próprio. Substitua-o pelas coordenadas aproximadas da propriedade quando estiverem disponíveis.
+                      </p>
+                    </div>
+                  </div>
+                ) : records?.climate?.locations?.length ? (
                   <div className="space-y-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Localizações cadastradas em Pastagem</div>
                     {records.climate.locations.map((location, index) => (
@@ -1272,24 +1506,31 @@ export default function CentroCognitivoRebanho({
                     ))}
                   </div>
                 ) : (
-                  <EmptyTopic text="Cadastre a localização da propriedade ou das pastagens para permitir uma consulta climática local." />
+                  <EmptyTopic text="Cadastre o município e a UF da propriedade ou das pastagens para habilitar uma referência climática regional; coordenadas próprias oferecem maior precisão." />
                 )}
                 {records?.climate?.current_weather && (
                   <div className="rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Previsão mais próxima da propriedade</div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">
+                        {records.climate.location_precision === "approximate_region" ? "Previsão da região de referência" : "Previsão mais próxima da propriedade"}
+                      </div>
                       <span className="text-[9px] text-[#A9C5B5]">{records.climate.current_weather.time || "Horário não informado"}</span>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
                       <div><div className="text-[9px] text-[#A9C5B5]">Temperatura</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.temperature_2m == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.temperature_2m)} °C`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Umidade relativa</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.relative_humidity_2m == null ? "—" : `${records.climate.current_weather.relative_humidity_2m}%`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Sensação térmica</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.apparent_temperature == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.apparent_temperature)} °C`}</div></div>
-                      <div><div className="text-[9px] text-[#A9C5B5]">Ponto de orvalho</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.dew_point_temperature == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.dew_point_temperature)} °C`}</div></div>
+                      <div><div className="text-[9px] text-[#A9C5B5]">{records.climate.current_weather.dew_point_source === "estimated_from_temperature_humidity" ? "Ponto de orvalho (estimado)" : "Ponto de orvalho"}</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.dew_point_temperature == null ? "—" : `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.dew_point_temperature)} °C`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">THI (Embrapa)</div><div className="text-xl font-black text-[#F0F7F2]">{records.climate.current_weather.temperature_humidity_index == null ? "—" : new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(records.climate.current_weather.temperature_humidity_index)}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Precipitação</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.precipitation == null ? "—" : `${records.climate.current_weather.precipitation} mm`}</div></div>
                       <div><div className="text-[9px] text-[#A9C5B5]">Vento</div><div className="text-sm font-bold text-[#DDECE1]">{records.climate.current_weather.wind_speed_10m == null ? "—" : `${records.climate.current_weather.wind_speed_10m} km/h`}</div></div>
                     </div>
-                    <p className="mt-3 text-[9px] text-[#A9C5B5]">Previsão do modelo para a coordenada-base cadastrada; não é uma medição direta em cada piquete ou animal. O THI combina temperatura do ar e ponto de orvalho pela fórmula da Embrapa e não determina, isoladamente, estresse térmico.</p>
+                    <p className="mt-3 text-[9px] text-[#A9C5B5]">
+                      {records.climate.location_precision === "approximate_region"
+                        ? "Previsão do modelo para um ponto regional aproximado da sede PecuariaTech; representa a área próxima e não a posição GPS exata da propriedade, de cada piquete ou animal. "
+                        : "Previsão do modelo para a coordenada-base cadastrada; não é uma medição direta em cada piquete ou animal. "}
+                      O THI combina temperatura do ar e ponto de orvalho pela fórmula da Embrapa. Quando o provedor não informa o ponto de orvalho, ele é estimado matematicamente com temperatura e umidade e identificado acima. O THI não determina, isoladamente, estresse térmico.
+                    </p>
                   </div>
                 )}
                 {records?.climate?.daily_forecast?.length ? (
@@ -1441,7 +1682,7 @@ export default function CentroCognitivoRebanho({
                     <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_paddock_label_total ?? records?.management?.animals_with_paddock_label?.length ?? 0}</div>
                   </div>
                   <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
-                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Nome localizado</div>
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Nome confere (texto)</div>
                     <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_exact_paddock_name_match ?? 0}</div>
                   </div>
                   <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-3">
@@ -1456,12 +1697,12 @@ export default function CentroCognitivoRebanho({
                       <div key={animal.animal_id} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="text-xs font-bold text-[#F0F7F2]">Brinco {animal.brinco || "não identificado"} {animal.lote ? `· Lote ${animal.lote}` : ""}</div>
-                          <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${animal.correspondencia_exata_por_nome ? "bg-[#DFF3E5] text-[#27824B]" : "bg-[#FFF0D5] text-[#A86A10]"}`}>
-                            {animal.correspondencia_exata_por_nome ? "Nome localizado" : "Conferir vínculo"}
+                          <span className="rounded-full bg-[#FFF0D5] px-2 py-1 text-[9px] font-bold text-[#A86A10]">
+                            {animal.correspondencia_exata_por_nome ? "Só nome confere" : "Vínculo pendente"}
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-[#BBD2C4]">Piquete informado: {animal.piquete_informado}</div>
-                        {animal.correspondencia_exata_por_nome && <div className="mt-1 text-[10px] text-[#8FAF9C]">Cadastro: {animal.nome_correspondente_no_cadastro} · Área: {animal.area_ha ?? "—"} ha · Capacidade: {animal.capacidade_ua ?? "—"} UA</div>}
+                        {animal.correspondencia_exata_por_nome && <div className="mt-1 text-[10px] text-[#D7CBA7]">Referência textual: {animal.nome_correspondente_no_cadastro} · Área cadastrada: {animal.area_ha ?? "—"} ha · Capacidade cadastrada: {animal.capacidade_ua ?? "—"} UA. Não comprova vínculo nem calcula lotação.</div>}
                       </div>
                     ))}
                   </div>
@@ -1651,7 +1892,16 @@ export default function CentroCognitivoRebanho({
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Tipo de registro</span>
-                        <select value={healthForm.action} onChange={(event) => setHealthForm((current) => ({ ...current, action: event.target.value as "registrar_tratamento" | "registrar_evento_sanitario" }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                        <select
+                          value={healthForm.action}
+                          onChange={(event) => {
+                            const action = event.target.value as
+                              | "registrar_tratamento"
+                              | "registrar_evento_sanitario";
+                            setHealthForm((current) => ({ ...current, action, tipo: "" }));
+                          }}
+                          className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white"
+                        >
                           <option value="registrar_tratamento">Tratamento / aplicação</option>
                           <option value="registrar_evento_sanitario">Ocorrência sanitária</option>
                         </select>
@@ -1669,11 +1919,31 @@ export default function CentroCognitivoRebanho({
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Tipo</span>
-                        <input required maxLength={120} value={healthForm.tipo} onChange={(event) => setHealthForm((current) => ({ ...current, tipo: event.target.value }))} placeholder={healthForm.action === "registrar_evento_sanitario" ? "Ex.: ocorrência, observação" : "Ex.: tratamento, vermifugação"} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                        <select
+                          required
+                          value={healthForm.tipo}
+                          onChange={(event) => setHealthForm((current) => ({ ...current, tipo: event.target.value }))}
+                          className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white"
+                        >
+                          <option value="">Selecione o tipo</option>
+                          {healthForm.action === "registrar_evento_sanitario" ? (
+                            <>
+                              <option value="vermifugacao">Vermifugação</option>
+                              <option value="exame">Exame</option>
+                              <option value="tratamento">Tratamento</option>
+                              <option value="mortalidade">Mortalidade</option>
+                            </>
+                          ) : (
+                            <>
+                              <option value="medicamento">Medicamento / tratamento medicamentoso</option>
+                              <option value="manejo">Manejo</option>
+                            </>
+                          )}
+                        </select>
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Data</span>
-                        <input type="date" required max={new Date().toISOString().slice(0, 10)} value={healthForm.data_registro} onChange={(event) => setHealthForm((current) => ({ ...current, data_registro: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                        <input type="date" required max={currentDateOnlyInBrazil()} value={healthForm.data_registro} onChange={(event) => setHealthForm((current) => ({ ...current, data_registro: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
                       </label>
                     </div>
                     <label className="block">
@@ -1810,6 +2080,176 @@ export default function CentroCognitivoRebanho({
                   <EmptyTopic text="Não há alertas de GMD adicionais. Complete os registros de pesagem para ampliar a análise." />
                 )}
               </div>
+            ) : activeTopic === "actions" ? (
+              <div className="space-y-4 p-4 md:p-5">
+                <section className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Organização operacional</div>
+                      <h5 className="mt-1 text-sm font-extrabold text-[#F0F7F2]">Transforme alertas em tarefas acompanháveis</h5>
+                    </div>
+                    <span className="rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]">Motor π · Ultra+</span>
+                  </div>
+                  <p className="mt-2 text-[11px] leading-relaxed text-[#C4D8CB]">
+                    A NURA identifica situações. O produtor define responsável, prazo e prioridade; depois acompanha a execução e registra a evidência. Criar uma ação não registra vacinação nem tratamento realizado.
+                  </p>
+                </section>
+
+                {preventiveActionsStatus === "locked" ? (
+                  <section className="rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
+                    <div className="text-sm font-extrabold text-[#FFF4D8]">Gerenciamento avançado disponível a partir do Ultra</div>
+                    <p className="mt-2 text-xs leading-relaxed text-[#E4D7B5]">
+                      O organizador de ações utiliza o benefício Motor π, incluído nos planos Ultra, Empresarial e Dominus 360°. Os alertas e consultas que seu plano já oferece continuam disponíveis.
+                    </p>
+                    <Link href="/pt/planos" className="mt-3 inline-flex rounded-lg bg-[#FFF0D5] px-3 py-2 text-[10px] font-black text-[#80520F]">Consultar planos →</Link>
+                  </section>
+                ) : preventiveActionsStatus === "loading" || preventiveActionsStatus === "idle" ? (
+                  <EmptyTopic text="Consultando ações preventivas da fazenda..." />
+                ) : preventiveActionsStatus === "error" ? (
+                  <section className="rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
+                    <p className="text-xs text-[#E4D7B5]">Não foi possível carregar as ações. Nenhum alerta foi convertido automaticamente.</p>
+                    <button type="button" onClick={() => void loadPreventiveActions()} className="mt-3 rounded-lg bg-[#FFF0D5] px-3 py-2 text-[10px] font-black text-[#80520F]">Tentar novamente</button>
+                  </section>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {[
+                        { label: "Pendentes", count: preventiveActions.filter((item) => item.status === "pendente").length },
+                        { label: "Em andamento", count: preventiveActions.filter((item) => item.status === "em_andamento").length },
+                        { label: "Concluídas", count: preventiveActions.filter((item) => item.status === "concluida").length },
+                        { label: "Canceladas", count: preventiveActions.filter((item) => item.status === "cancelada").length },
+                      ].map((item) => (
+                        <div key={item.label} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
+                          <div className="text-xl font-black text-[#DDECE1]">{item.count}</div>
+                          <div className="text-[9px] font-bold uppercase text-[#A9C5B5]">{item.label}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <section className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Alertas disponíveis</div>
+                          <p className="mt-1 text-[10px] text-[#A9C5B5]">Escolha somente os alertas que realmente exigem acompanhamento.</p>
+                        </div>
+                        <span className="rounded-full bg-[#204B37] px-2 py-1 text-[9px] font-bold text-[#BDEAD0]">{alerts.length} alertas</span>
+                      </div>
+                      {alerts.length ? alerts.map((alert) => (
+                        <article key={alert.id} className="flex flex-col gap-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-3 sm:flex-row sm:items-center">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full bg-[#204B37] px-2 py-1 text-[9px] font-bold text-[#BDEAD0]">{levelLabel(alert.level)}</span>
+                              <span className="text-[9px] text-[#91AD9C]">{alert.confidence === "high" ? "Fonte identificada" : "Evidência parcial"}</span>
+                            </div>
+                            <div className="mt-1 text-xs font-bold text-[#F0F7F2]">{alert.title}</div>
+                            <p className="mt-1 text-[10px] leading-relaxed text-[#BBD2C4]">{alert.action || alert.message}</p>
+                          </div>
+                          <button type="button" onClick={() => startPreventiveAction(alert)} className="shrink-0 rounded-lg bg-[#DFF3E5] px-3 py-2 text-[10px] font-black text-[#17613A]">Organizar ação →</button>
+                        </article>
+                      )) : (
+                        <EmptyTopic text="Nenhum alerta foi retornado nesta análise. Atualize a análise antes de criar ações." />
+                      )}
+                    </section>
+
+                    {creatingActionAlert && (
+                      <form onSubmit={handleCreatePreventiveAction} className="space-y-3 rounded-xl border border-[#3D7557] bg-[#1D4935] p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Nova ação preventiva</div>
+                            <p className="mt-1 text-xs font-bold text-[#F0F7F2]">{creatingActionAlert.title}</p>
+                          </div>
+                          <button type="button" onClick={() => setCreatingActionAlert(null)} className="text-[10px] font-bold text-[#BBD2C4] underline">Fechar</button>
+                        </div>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">O que precisa ser feito?</span>
+                          <input required maxLength={180} value={preventiveActionForm.titulo} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, titulo: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                        </label>
+                        <label className="block">
+                          <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Detalhes da ação</span>
+                          <textarea maxLength={2000} rows={2} value={preventiveActionForm.descricao} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, descricao: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                        </label>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block">
+                            <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Animal relacionado (opcional)</span>
+                            <select value={preventiveActionForm.animal_id} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, animal_id: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                              <option value="">Sem vínculo individual</option>
+                              {(records?.animals ?? []).map((animal) => (
+                                <option key={animal.animal_id} value={animal.animal_id}>
+                                  {(animal.brinco || animal.animal_id.slice(0, 8)) + (animal.lote ? " · Lote " + animal.lote : "")}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="block">
+                            <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Responsável</span>
+                            <input required maxLength={180} value={preventiveActionForm.responsavel} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, responsavel: event.target.value }))} placeholder="Nome de quem acompanhará" className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                          </label>
+                          <label className="block">
+                            <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Prazo</span>
+                            <input required type="date" value={preventiveActionForm.prazo} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, prazo: event.target.value }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white" />
+                          </label>
+                          <label className="block">
+                            <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Prioridade</span>
+                            <select value={preventiveActionForm.prioridade} onChange={(event) => setPreventiveActionForm((current) => ({ ...current, prioridade: event.target.value as PreventiveActionPriority }))} className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white">
+                              <option value="baixa">Baixa</option>
+                              <option value="normal">Normal</option>
+                              <option value="alta">Alta</option>
+                              <option value="critica">Crítica</option>
+                            </select>
+                          </label>
+                        </div>
+                        {preventiveActionFeedback && <p role="status" className={preventiveActionFeedback.type === "success" ? "text-[11px] text-[#8DE0BF]" : "text-[11px] text-[#F2B9A9]"}>{preventiveActionFeedback.message}</p>}
+                        <button type="submit" disabled={preventiveActionSubmitting} className="rounded-lg bg-[#DFF3E5] px-4 py-2 text-xs font-black text-[#17613A] disabled:opacity-60">
+                          {preventiveActionSubmitting ? "Salvando..." : "Criar ação preventiva"}
+                        </button>
+                      </form>
+                    )}
+
+                    <section className="space-y-2">
+                      <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Plano de acompanhamento</div>
+                      {preventiveActions.length ? preventiveActions.map((action) => (
+                        <article key={action.id} className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-extrabold text-[#F0F7F2]">{action.titulo}</div>
+                              <p className="mt-1 text-[10px] text-[#A9C5B5]">Origem: {action.alert_title}</p>
+                              {action.animal && <p className="mt-1 text-[10px] text-[#A9C5B5]">Animal: {action.animal.brinco || "Brinco não informado"}{action.animal.lote ? " · Lote " + action.animal.lote : ""}</p>}
+                              <p className="mt-2 text-xs leading-relaxed text-[#C4D8CB]">{action.descricao}</p>
+                            </div>
+                            <span className={action.status === "concluida" ? "rounded-full bg-[#DFF3E5] px-2 py-1 text-[9px] font-black text-[#17613A]" : action.status === "cancelada" ? "rounded-full bg-[#3C3520] px-2 py-1 text-[9px] font-black text-[#F0C978]" : action.status === "em_andamento" ? "rounded-full bg-[#DCEBFA] px-2 py-1 text-[9px] font-black text-[#315D83]" : "rounded-full bg-[#FFF0D5] px-2 py-1 text-[9px] font-black text-[#80520F]"}>
+                              {action.status === "em_andamento" ? "Em andamento" : action.status === "concluida" ? "Concluída" : action.status === "cancelada" ? "Cancelada" : "Pendente"}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-[#A9C5B5]">
+                            <span>Responsável: {action.responsavel}</span>
+                            <span>Prazo: {civilDate(action.prazo) || "Sem prazo"}</span>
+                            <span>Prioridade: {action.prioridade}</span>
+                          </div>
+                          {(action.status === "pendente" || action.status === "em_andamento") && (
+                            <div className="space-y-2 border-t border-[#31523F] pt-3">
+                              <label className="block">
+                                <span className="mb-1 block text-[10px] font-bold text-[#BBD2C4]">Evidência da conclusão ou justificativa do cancelamento</span>
+                                <textarea rows={2} maxLength={2000} value={actionEvidenceDrafts[action.id] ?? ""} onChange={(event) => setActionEvidenceDrafts((current) => ({ ...current, [action.id]: event.target.value }))} placeholder="Registre o que foi realizado ou o motivo do cancelamento" className="w-full rounded-lg border border-[#47765B] bg-[#102F22] px-3 py-2 text-xs text-white placeholder:text-[#779887]" />
+                              </label>
+                              <div className="flex flex-wrap gap-2">
+                                {action.status === "pendente" && (
+                                  <button type="button" disabled={preventiveActionSubmitting} onClick={() => void handleUpdatePreventiveAction(action.id, "em_andamento")} className="rounded-lg border border-[#47765B] px-3 py-2 text-[10px] font-bold text-[#BDEAD0] disabled:opacity-50">Iniciar acompanhamento</button>
+                                )}
+                                <button type="button" disabled={preventiveActionSubmitting || !(actionEvidenceDrafts[action.id] ?? "").trim()} onClick={() => void handleUpdatePreventiveAction(action.id, "concluida")} className="rounded-lg bg-[#DFF3E5] px-3 py-2 text-[10px] font-black text-[#17613A] disabled:opacity-50">Concluir com evidência</button>
+                                <button type="button" disabled={preventiveActionSubmitting || !(actionEvidenceDrafts[action.id] ?? "").trim()} onClick={() => void handleUpdatePreventiveAction(action.id, "cancelada")} className="rounded-lg border border-[#806B39] px-3 py-2 text-[10px] font-bold text-[#F0C978] disabled:opacity-50">Cancelar com justificativa</button>
+                              </div>
+                            </div>
+                          )}
+                          {action.conclusao_observacao && <p className="rounded-lg bg-[#153A2A] p-3 text-[10px] leading-relaxed text-[#BBD2C4]">Registro final: {action.conclusao_observacao}</p>}
+                        </article>
+                      )) : (
+                        <EmptyTopic text="Ainda não há ações organizadas. Escolha um alerta acima para criar a primeira." />
+                      )}
+                    </section>
+                  </>
+                )}
+                {preventiveActionFeedback && !creatingActionAlert && <p role="status" className={preventiveActionFeedback.type === "success" ? "text-[11px] text-[#8DE0BF]" : "text-[11px] text-[#F2B9A9]"}>{preventiveActionFeedback.message}</p>}
+              </div>
             ) : activeTopic === "data" ? (
               <div className="p-4 md:p-5">
                 {dataGaps.length > 0 ? (
@@ -1844,7 +2284,7 @@ export default function CentroCognitivoRebanho({
                         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
                           <input
                             type="date"
-                            max={new Date().toISOString().slice(0, 10)}
+                            max={currentDateOnlyInBrazil()}
                             value={birthDateDrafts[animal.animal_id] ?? ""}
                             onChange={(event) => setBirthDateDrafts((current) => ({ ...current, [animal.animal_id]: event.target.value }))}
                             className="min-w-0 flex-1 rounded-lg border border-[#8A7543] bg-[#312A1A] px-3 py-2 text-xs text-white"

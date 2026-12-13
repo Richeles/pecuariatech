@@ -9,6 +9,15 @@ type PageResult<T> = {
   error: { code?: string; message?: string } | null;
 };
 
+type SaleRow = {
+  id: string;
+  rtv_id: string;
+  produtor_user_id: string;
+  assinatura_id: string;
+  atribuido_em: string;
+  rtv_colaboradores?: { nome?: string; email?: string }[] | null;
+};
+
 type CommissionRow = {
   id: string;
   rtv_id: string;
@@ -80,26 +89,19 @@ export async function GET() {
     const auth = await getAdminRtvContext();
     if ("response" in auth) return auth.response;
 
-    const { data: vendas, error: vendasError } = await auth.service
-      .from("rtv_atribuicoes_vendas")
-      .select("id,rtv_id,produtor_user_id,assinatura_id,atribuido_em,rtv_colaboradores(nome,email)")
-      .order("atribuido_em", { ascending: false })
-      .limit(200);
-
-    if (vendasError) {
-      if (vendasError.code === "42P01") return rtvJsonError("rtv_schema_not_ready", 503);
-      console.error("[ADMIN_RTV_VENDAS][GET]", {
-        code: vendasError.code,
-        message: vendasError.message,
-      });
-      return rtvJsonError("sales_query_failed", 500);
-    }
-
+    let vendasRows: SaleRow[];
     let commissionRows: CommissionRow[];
     let adjustmentRows: AdjustmentRow[];
 
     try {
-      [commissionRows, adjustmentRows] = await Promise.all([
+      [vendasRows, commissionRows, adjustmentRows] = await Promise.all([
+        readAllPages<SaleRow>((from, to) =>
+          auth.service
+            .from("rtv_atribuicoes_vendas")
+            .select("id,rtv_id,produtor_user_id,assinatura_id,atribuido_em,rtv_colaboradores(nome,email)")
+            .order("atribuido_em", { ascending: false })
+            .range(from, to)
+        ),
         readAllPages<CommissionRow>((from, to) =>
           auth.service
             .from("rtv_comissoes")
@@ -124,6 +126,26 @@ export async function GET() {
       });
       return rtvJsonError("commission_query_failed", 500);
     }
+
+    const subscriptionIds = Array.from(new Set(vendasRows.map((item) => item.assinatura_id)));
+    const subscriptionById = new Map<string, { plano: string | null; status: string | null }>();
+    for (let offset = 0; offset < subscriptionIds.length; offset += 100) {
+      const chunk = subscriptionIds.slice(offset, offset + 100);
+      const { data, error } = await auth.service
+        .from("assinaturas")
+        .select("id,plano,status")
+        .in("id", chunk);
+      if (error) {
+        console.error("[ADMIN_RTV_VENDAS][SUBSCRIPTIONS]", error.code);
+        break;
+      }
+      for (const row of data ?? []) subscriptionById.set(row.id, { plano: row.plano ?? null, status: row.status ?? null });
+    }
+    const vendas = vendasRows.map((item) => ({
+      ...item,
+      plano: subscriptionById.get(item.assinatura_id)?.plano ?? null,
+      status_assinatura: subscriptionById.get(item.assinatura_id)?.status ?? null,
+    }));
 
     const ajustesPorComissao = new Map<string, number>();
     for (const ajuste of adjustmentRows) {
@@ -260,7 +282,7 @@ export async function GET() {
     };
 
     return NextResponse.json(
-      { vendas: vendas ?? [], comissoes: comissoes.slice(0, 200), resumo_comissoes },
+      { vendas, comissoes, resumo_comissoes },
       { headers: { "Cache-Control": "private, no-store" } }
     );
   } catch (error) {

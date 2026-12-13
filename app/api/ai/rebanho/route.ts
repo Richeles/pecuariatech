@@ -13,6 +13,17 @@ const REGIONAL_RADAR_TIMEOUT_MS = 5_000;
 const ANIMAL_QUERY_LIMIT = 5_000;
 const RELATED_RECORD_LIMIT = 1_000;
 
+// Ponto regional aproximado da sede PecuariaTech no Residencial Ramez Tebet.
+// Usado somente como fallback meteorológico para Costa Rica/MS quando a
+// propriedade ainda não possui coordenadas próprias. Não representa GPS rural.
+const PECUARIATECH_CLIMATE_REFERENCE = {
+  latitude: -18.5296194,
+  longitude: -53.1372974,
+  municipality: "COSTA RICA",
+  state: "MS",
+  name: "Residencial Ramez Tebet — região de referência da sede PecuariaTech (Costa Rica–MS)",
+} as const;
+
 type AnimalMetricRow = {
   id: string;
   brinco: string | null;
@@ -84,6 +95,7 @@ type WeatherCurrent = {
   temperature_2m: number | null;
   relative_humidity_2m: number | null;
   dew_point_temperature: number | null;
+  dew_point_source: "provider" | "estimated_from_temperature_humidity" | "unavailable";
   temperature_humidity_index: number | null;
   apparent_temperature: number | null;
   precipitation: number | null;
@@ -127,6 +139,46 @@ function finiteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function estimateDewPointC(
+  temperatureC: number,
+  relativeHumidity: number
+): number | null {
+  // Aproximação psicrométrica de Magnus. Só calcula com temperatura e
+  // umidade válidas; o resultado permanece identificado como estimativa.
+  if (
+    !Number.isFinite(temperatureC) ||
+    !Number.isFinite(relativeHumidity) ||
+    temperatureC < -45 ||
+    temperatureC > 60 ||
+    relativeHumidity <= 0 ||
+    relativeHumidity > 100
+  ) {
+    return null;
+  }
+
+  const a = 17.625;
+  const b = 243.04;
+  const denominator = b + temperatureC;
+  if (denominator === 0) return null;
+
+  const gamma =
+    Math.log(relativeHumidity / 100) +
+    (a * temperatureC) / denominator;
+  const dewPointDenominator = a - gamma;
+  if (!Number.isFinite(gamma) || dewPointDenominator === 0) return null;
+
+  const dewPoint = (b * gamma) / dewPointDenominator;
+  if (
+    !Number.isFinite(dewPoint) ||
+    dewPoint < -90 ||
+    dewPoint > temperatureC
+  ) {
+    return null;
+  }
+
+  return Number(dewPoint.toFixed(1));
 }
 
 function average(values: number[]): number | null {
@@ -750,8 +802,7 @@ export async function GET(request: NextRequest) {
       console.error("[AI_REBANHO][SANIDADE_VIEW]", sanidadeResult.error.code);
     }
 
-    // Coordenadas só são utilizadas quando cadastradas na própria pastagem.
-    // Nenhuma localização do navegador ou cidade presumida entra no diagnóstico.
+    // Coordenadas próprias da Pastagem sempre têm prioridade.
     const pasturesWithCoordinates = pastures.filter((pasture) => {
       const latitude = finiteNumber(pasture.latitude);
       const longitude = finiteNumber(pasture.longitude);
@@ -764,6 +815,35 @@ export async function GET(request: NextRequest) {
         longitude <= 180
       );
     });
+
+    // Quando o produtor informou somente município/UF, usa-se um ponto
+    // regional explicitamente aproximado. O fallback da sede PecuariaTech
+    // é restrito a Costa Rica/MS e nunca é aplicado a outros municípios.
+    const hasCostaRicaMsPasture = pastures.some((pasture) =>
+      (pasture.estado ?? "").trim().toUpperCase() === PECUARIATECH_CLIMATE_REFERENCE.state &&
+      (pasture.municipio ?? "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase() ===
+        PECUARIATECH_CLIMATE_REFERENCE.municipality
+    );
+    const approximateClimateReference =
+      pasturesWithCoordinates.length === 0 && hasCostaRicaMsPasture
+        ? {
+            nome: PECUARIATECH_CLIMATE_REFERENCE.name,
+            latitude: PECUARIATECH_CLIMATE_REFERENCE.latitude,
+            longitude: PECUARIATECH_CLIMATE_REFERENCE.longitude,
+          }
+        : null;
+    const weatherLocation =
+      pasturesWithCoordinates[0] ?? approximateClimateReference;
+    const climateLocationPrecision = pasturesWithCoordinates.length
+      ? "property_coordinates" as const
+      : approximateClimateReference
+        ? "approximate_region" as const
+        : null;
+    const climateLocationBasis = pasturesWithCoordinates.length
+      ? "pasture_coordinates" as const
+      : approximateClimateReference
+        ? "pecuariatech_headquarters_reference" as const
+        : null;
 
     const areaRecords = pastures.filter((pasture) => {
       const area = finiteNumber(pasture.area);
@@ -891,7 +971,7 @@ export async function GET(request: NextRequest) {
       climate: {
         provider_configured: false,
         data_available: false,
-        reason: (pasturesWithCoordinates.length
+        reason: (weatherLocation
           ? "weather_contact_identity_not_configured"
           : "pasture_coordinates_missing") as string | null,
         source_name: null as string | null,
@@ -906,11 +986,14 @@ export async function GET(request: NextRequest) {
           pasture_name: string;
           temperature_c: number;
           dew_point_c: number;
+          dew_point_source: "provider" | "estimated_from_temperature_humidity";
           thi: number;
           reading_type: "forecast";
           forecast_time: string;
         }>,
         location_name: null as string | null,
+        location_precision: climateLocationPrecision,
+        location_basis: climateLocationBasis,
       },
     };
 
@@ -934,7 +1017,6 @@ export async function GET(request: NextRequest) {
         (contactDomain.includes(".") && !contactDomain.includes(" "))
       )
     );
-    const weatherLocation = pasturesWithCoordinates[0] ?? null;
     if (weatherLocation && weatherUserAgent && weatherUserAgentHasContact) {
       const latitude = Number(Number(weatherLocation.latitude).toFixed(4));
       const longitude = Number(Number(weatherLocation.longitude).toFixed(4));
@@ -958,6 +1040,8 @@ export async function GET(request: NextRequest) {
           "MET Norway — Locationforecast 2.0, dados sob licença CC BY 4.0";
         preventiveContext.climate.forecast_model = "ECMWF — previsão global";
         preventiveContext.climate.location_name = weatherLocation.nome;
+        preventiveContext.climate.location_precision = climateLocationPrecision;
+        preventiveContext.climate.location_basis = climateLocationBasis;
         preventiveContext.climate.reason = "weather_provider_pending_response";
 
         try {
@@ -979,7 +1063,26 @@ export async function GET(request: NextRequest) {
           const firstDetails = first?.data?.instant?.details;
           const temperature = finiteNumber(firstDetails?.air_temperature);
           const humidity = finiteNumber(firstDetails?.relative_humidity);
-          const dewPoint = finiteNumber(firstDetails?.dew_point_temperature);
+          const providerDewPoint = finiteNumber(firstDetails?.dew_point_temperature);
+          const validProviderDewPoint =
+            temperature !== null &&
+            providerDewPoint !== null &&
+            providerDewPoint >= -90 &&
+            providerDewPoint <= temperature &&
+            temperature <= 70;
+          const estimatedDewPoint =
+            !validProviderDewPoint && temperature !== null && humidity !== null
+              ? estimateDewPointC(temperature, humidity)
+              : null;
+          const dewPoint = validProviderDewPoint
+            ? providerDewPoint
+            : estimatedDewPoint;
+          const dewPointSource: WeatherCurrent["dew_point_source"] =
+            validProviderDewPoint
+              ? "provider"
+              : dewPoint !== null
+                ? "estimated_from_temperature_humidity"
+                : "unavailable";
           const windMps = finiteNumber(firstDetails?.wind_speed);
           const sourceDate =
             typeof weatherPayload?.properties?.meta?.updated_at === "string"
@@ -1009,13 +1112,16 @@ export async function GET(request: NextRequest) {
             preventiveContext.climate.data_available = true;
             preventiveContext.climate.source_date = sourceDate;
             preventiveContext.climate.reason = thermalIndex === null
-              ? "weather_dew_point_missing_for_thi"
-              : null;
+              ? "weather_dew_point_unavailable_for_thi"
+              : dewPointSource === "estimated_from_temperature_humidity"
+                ? "weather_dew_point_estimated_from_temperature_humidity"
+                : null;
             preventiveContext.climate.current_weather = {
               time: first.time,
               temperature_2m: temperature,
               relative_humidity_2m: humidity,
               dew_point_temperature: dewPoint,
+              dew_point_source: dewPointSource,
               temperature_humidity_index: thermalIndex,
               apparent_temperature: finiteNumber(
                 firstDetails?.apparent_air_temperature
@@ -1031,11 +1137,16 @@ export async function GET(request: NextRequest) {
             // O contrato da rota passa a alimentar a engine sem criar API paralela.
             // THI = temperatura do ar + 0,36 × ponto de orvalho + 41,5 (Embrapa, Doc. 187).
             // É uma previsão ambiental da coordenada-base, não medição no animal.
-            if (thermalIndex !== null && dewPoint !== null) {
+            if (
+              thermalIndex !== null &&
+              dewPoint !== null &&
+              dewPointSource !== "unavailable"
+            ) {
               preventiveContext.climate.readings = [{
                 pasture_name: weatherLocation.nome,
                 temperature_c: temperature,
                 dew_point_c: dewPoint,
+                dew_point_source: dewPointSource,
                 thi: thermalIndex,
                 reading_type: "forecast",
                 forecast_time: first.time,
@@ -1130,9 +1241,14 @@ export async function GET(request: NextRequest) {
     };
 
     const configuredBaseUrl = process.env.PYTHON_API_URL?.trim();
+    const motorPiInternalToken = process.env.MOTOR_PI_INTERNAL_TOKEN?.trim();
 
     if (!configuredBaseUrl) {
       return runtimeUnavailable("python_api_url_missing");
+    }
+
+    if (!motorPiInternalToken) {
+      return runtimeUnavailable("motor_pi_internal_token_missing");
     }
 
     let baseUrl: URL;
@@ -1186,6 +1302,7 @@ export async function GET(request: NextRequest) {
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
+            "X-PI-Internal-Token": motorPiInternalToken,
           },
           body: JSON.stringify(payload),
         }
@@ -1271,6 +1388,15 @@ export async function GET(request: NextRequest) {
                   forecast_model: preventiveContext.climate.forecast_model,
                   reason: preventiveContext.climate.reason,
                   location_name: preventiveContext.climate.location_name,
+                  location_precision: preventiveContext.climate.location_precision,
+                  location_basis: preventiveContext.climate.location_basis,
+                  reference_location: approximateClimateReference
+                    ? {
+                        nome: approximateClimateReference.nome,
+                        latitude: Number(approximateClimateReference.latitude.toFixed(4)),
+                        longitude: Number(approximateClimateReference.longitude.toFixed(4)),
+                      }
+                    : null,
                   current_weather: preventiveContext.climate.current_weather,
                   daily_forecast: preventiveContext.climate.daily_forecast,
                   locations: pasturesWithCoordinates.slice(0, 20).map((pasture) => ({

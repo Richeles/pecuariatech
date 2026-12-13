@@ -16,7 +16,7 @@ export async function GET() {
     }
 
     const { supabase, rtv } = result.context;
-    const [carteiraResult, atividadesResult, vendasResult] = await Promise.all([
+    const [carteiraResult, atividadesResult, vendasResult, codigoResult, indicacoesResult] = await Promise.all([
       supabase
         .from("rtv_carteira")
         .select("id,produtor_user_id,status,data_atribuicao,data_encerramento,motivo_encerramento")
@@ -35,6 +35,18 @@ export async function GET() {
         .eq("rtv_id", rtv.id)
         .order("atribuido_em", { ascending: false })
         .limit(100),
+      supabase
+        .from("rtv_colaboradores")
+        .select("codigo_indicacao")
+        .eq("id", rtv.id)
+        .maybeSingle(),
+      supabase
+        .from("rtv_indicacoes")
+        .select("id,produtor_user_id,origem,vinculo_status,etapa_funil,utm_source,utm_medium,utm_campaign,criado_em")
+        .eq("rtv_id", rtv.id)
+        .eq("vinculo_status", "vinculado")
+        .order("criado_em", { ascending: false })
+        .limit(200),
     ]);
 
     const queryError = carteiraResult.error ?? atividadesResult.error ?? vendasResult.error;
@@ -50,6 +62,7 @@ export async function GET() {
       ...(carteiraResult.data ?? []).map((item) => item.produtor_user_id),
       ...(atividadesResult.data ?? []).map((item) => item.produtor_user_id),
       ...(vendasResult.data ?? []).map((item) => item.produtor_user_id),
+      ...(!indicacoesResult.error ? (indicacoesResult.data ?? []).map((item) => item.produtor_user_id) : []),
     ]));
 
     const serviceUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -90,17 +103,35 @@ export async function GET() {
       ...item,
       produtor_email: emailById.get(item.produtor_user_id) ?? "",
     }));
+    // A tabela/campo só aparece após a migration aprovada. Ausência no Preview
+    // não interfere no painel RTV legado.
+    const indicacoes = indicacoesResult.error
+      ? []
+      : (indicacoesResult.data ?? []).map((item) => ({
+          ...item,
+          produtor_email: emailById.get(item.produtor_user_id) ?? "",
+        }));
+    if (indicacoesResult.error && indicacoesResult.error.code !== "42P01" && indicacoesResult.error.code !== "42703") {
+      console.error("[RTV_DASHBOARD][INDICACOES]", indicacoesResult.error.code);
+    }
+    if (codigoResult.error && codigoResult.error.code !== "42703") {
+      console.error("[RTV_DASHBOARD][CODIGO]", codigoResult.error.code);
+    }
 
     return NextResponse.json({
       rtv: { id: rtv.id, nome: rtv.nome, email: rtv.email },
+      codigo_indicacao: codigoResult.error ? null : (codigoResult.data?.codigo_indicacao ?? null),
       resumo: {
         produtores_ativos: carteira.length,
         atividades: atividades.length,
         vendas_atribuidas: vendas.length,
+        leads_indicados: indicacoes.length,
+        conversoes: indicacoes.filter((item) => item.etapa_funil === "convertido").length,
       },
       carteira,
       atividades,
       vendas,
+      indicacoes,
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[RTV_DASHBOARD]", error);

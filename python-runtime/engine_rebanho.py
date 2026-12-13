@@ -903,7 +903,7 @@ def gerar_nura_preventiva(contexto):
         )
 
     # -----------------------------------------------------
-    # CLIMA — exige coordenadas de propriedade e fonte própria
+    # CLIMA — exige referência geográfica declarada e fonte meteorológica própria
     # -----------------------------------------------------
     if climate.get("data_available") is True:
         weather = climate.get("readings") or []
@@ -931,11 +931,20 @@ def gerar_nura_preventiva(contexto):
                 time_label = "Leitura ambiental registrada"
 
             dew_point = _numero_opcional(reading.get("dew_point_c"))
-            dew_point_text = (
-                f" Ponto de orvalho: {dew_point:.1f} °C."
-                if dew_point is not None
-                else ""
-            )
+            dew_point_source = reading.get("dew_point_source")
+            if dew_point is None:
+                dew_point_text = ""
+            elif dew_point_source == "estimated_from_temperature_humidity":
+                dew_point_text = (
+                    f" Ponto de orvalho estimado por temperatura e umidade relativa: "
+                    f"{dew_point:.1f} °C."
+                )
+            elif dew_point_source == "provider":
+                dew_point_text = (
+                    f" Ponto de orvalho informado pelo provedor: {dew_point:.1f} °C."
+                )
+            else:
+                dew_point_text = f" Ponto de orvalho: {dew_point:.1f} °C."
 
             alertas.append(
                 _alerta(

@@ -4,12 +4,34 @@ import { getAdminRtvContext, isUuid, listAuthUsers, rtvJsonError } from "@/app/a
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+async function readAllRtvRows(
+  loadPage: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: { code?: string; message?: string } | null }>
+): Promise<any[]> {
+  const pageSize = 1000;
+  const rows: any[] = [];
+
+  for (let page = 0; page < 1000; page += 1) {
+    const { data, error } = await loadPage(page * pageSize, (page + 1) * pageSize - 1);
+    if (error) {
+      const failure = new Error(error.message ?? "rtv_history_query_failed") as Error & { code?: string };
+      failure.code = error.code;
+      throw failure;
+    }
+
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < pageSize) return rows;
+  }
+
+  throw new Error("rtv_history_pagination_limit_exceeded");
+}
+
 export async function GET() {
   try {
     const auth = await getAdminRtvContext();
     if ("response" in auth) return auth.response;
 
-    const [rtvResult, adminResult, activeAssignments, users, subscriptionsResult, salesResult] = await Promise.all([
+    const [rtvResult, adminResult, activeAssignments, users, subscriptionsResult, salesResult, codesResult, historyResult] = await Promise.all([
       auth.service
         .from("rtv_colaboradores")
         .select("id,user_id,nome,email,ativo,criado_em,atualizado_em")
@@ -24,6 +46,23 @@ export async function GET() {
         .order("criado_em", { ascending: false })
         .limit(1000),
       auth.service.from("rtv_atribuicoes_vendas").select("assinatura_id"),
+      auth.service.from("rtv_colaboradores").select("id,codigo_indicacao"),
+      Promise.all([
+        readAllRtvRows((from, to) => auth.service
+          .from("rtv_indicacoes")
+          .select("id,rtv_id,produtor_user_id,codigo_indicacao,origem,vinculo_status,etapa_funil,utm_source,utm_medium,utm_campaign,criado_em")
+          .order("criado_em", { ascending: false })
+          .range(from, to))
+          .then((data) => ({ data, error: null }))
+          .catch((error) => ({ data: [], error })),
+        readAllRtvRows((from, to) => auth.service
+          .from("rtv_atividades")
+          .select("id,rtv_id,produtor_user_id,tipo,titulo,descricao,proxima_acao,status,criado_em")
+          .order("criado_em", { ascending: false })
+          .range(from, to))
+          .then((data) => ({ data, error: null }))
+          .catch((error) => ({ data: [], error })),
+      ]).then(([indicacoes, atividades]) => ({ indicacoes, atividades })),
     ]);
 
     if (rtvResult.error || adminResult.error || activeAssignments.error || subscriptionsResult.error || salesResult.error) {
@@ -33,6 +72,14 @@ export async function GET() {
       return rtvJsonError("rtv_query_failed", 500);
     }
 
+    const codeByRtvId = new Map<string, string>();
+    if (!codesResult.error) {
+      for (const row of codesResult.data ?? []) codeByRtvId.set(row.id, row.codigo_indicacao);
+    } else if (codesResult.error.code !== "42703") {
+      console.error("[ADMIN_RTV][CODES]", codesResult.error.code);
+    }
+
+    const rtvNameById = new Map((rtvResult.data ?? []).map((item) => [item.id, item.nome]));
     const rtvUsers = new Set((rtvResult.data ?? []).map((item) => item.user_id));
     const adminUsers = new Set((adminResult.data ?? []).map((item) => item.user_id));
     const assignedProducers = new Set((activeAssignments.data ?? []).map((item) => item.produtor_user_id));
@@ -54,12 +101,40 @@ export async function GET() {
         data_inicio: subscription.data_inicio,
       }));
 
+    const colaboradores = (rtvResult.data ?? []).map((item) => ({
+      ...item,
+      codigo_indicacao: codeByRtvId.get(item.id) ?? null,
+    }));
+
+    const historyError = historyResult.indicacoes.error ?? historyResult.atividades.error;
+    const indicacoes = historyResult.indicacoes.error
+      ? []
+      : (historyResult.indicacoes.data ?? []).map((item) => ({
+          ...item,
+          rtv_nome: item.rtv_id ? (rtvNameById.get(item.rtv_id) ?? "RTV não localizado") : null,
+          produtor_email: emailByUserId.get(item.produtor_user_id) ?? "",
+        }));
+    const atividades = historyResult.atividades.error
+      ? []
+      : (historyResult.atividades.data ?? []).map((item) => ({
+          ...item,
+          rtv_nome: rtvNameById.get(item.rtv_id) ?? "RTV não localizado",
+          produtor_email: emailByUserId.get(item.produtor_user_id) ?? "",
+        }));
+    if (historyError && historyError.code !== "42P01" && historyError.code !== "42703") {
+      console.error("[ADMIN_RTV][HISTORY]", historyError.code ?? historyError.message ?? "history_query_failed");
+    }
+
     return NextResponse.json(
       {
-        colaboradores: rtvResult.data ?? [],
+        colaboradores,
         usuarios_disponiveis: eligibleUsers,
         produtores_disponiveis: producersAvailable,
         assinaturas_disponiveis: subscriptionsAvailable,
+        indicacoes,
+        atividades,
+        historico_completo: !historyError,
+        historico_erro: historyError?.code === "42P01" || historyError?.code === "42703" ? "rtv_referral_migration_not_applied" : historyError ? "rtv_history_query_failed" : null,
       },
       { headers: { "Cache-Control": "private, no-store" } }
     );

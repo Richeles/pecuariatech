@@ -8,6 +8,7 @@ const ITEMS = [
   { id: "overview", label: "Visão preventiva", emoji: "⌂", target: "nura-rebanho-overview" },
   { id: "vaccination", label: "Vacinação", emoji: "💉", target: "nura-rebanho-vaccination" },
   { id: "health", label: "Sanidade", emoji: "🩺", target: "nura-rebanho-health" },
+  { id: "actions", label: "Ações preventivas", emoji: "✅", target: "nura-rebanho-actions" },
   { id: "radar", label: "Radar regional", emoji: "📡", target: "nura-rebanho-radar" },
   { id: "climate", label: "Clima e conforto", emoji: "🌤️", target: "nura-rebanho-climate" },
   { id: "management", label: "Manejo e lotação", emoji: "🌱", target: "nura-rebanho-management" },

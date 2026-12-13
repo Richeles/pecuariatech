@@ -9,6 +9,29 @@ import {
 import { createClient } from "@/app/lib/supabase-browser";
 
 const supabase = createClient();
+const ATTRIBUTION_STORAGE_KEY = "pecuariatech_attribution_v1";
+
+type StoredAttribution = {
+  ref?: string;
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+  utm_content?: string;
+  utm_term?: string;
+};
+
+function readStoredAttribution(): StoredAttribution {
+  try {
+    const raw = window.sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as StoredAttribution
+      : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function RegisterClient() {
   const router = useRouter();
@@ -83,6 +106,29 @@ export default function RegisterClient() {
           ? "es"
           : "pt";
 
+      // A indicação é opcional. Se o produtor navegou por outras páginas,
+      // reaproveita a origem capturada na mesma aba. Falhas de storage não bloqueiam signup.
+      const storedAttribution = readStoredAttribution();
+      const referralCode = (
+        searchParams.get("ref")?.trim() || storedAttribution.ref || ""
+      ).slice(0, 64).toUpperCase() || null;
+      // Preserve the first campaign touch captured on the landing page.
+      const getCampaignValue = (key: Exclude<keyof StoredAttribution, "ref">, maxLength: number) =>
+        (storedAttribution[key] || searchParams.get(key)?.trim() || "").slice(0, maxLength);
+      const utmSource = getCampaignValue("utm_source", 120);
+      const utmMedium = getCampaignValue("utm_medium", 120);
+      const utmCampaign = getCampaignValue("utm_campaign", 160);
+      const utmContent = getCampaignValue("utm_content", 160);
+      const utmTerm = getCampaignValue("utm_term", 160);
+      const attribution = {
+        ...(referralCode ? { pecuariatech_rtv_ref: referralCode } : {}),
+        ...(utmSource ? { pecuariatech_utm_source: utmSource } : {}),
+        ...(utmMedium ? { pecuariatech_utm_medium: utmMedium } : {}),
+        ...(utmCampaign ? { pecuariatech_utm_campaign: utmCampaign } : {}),
+        ...(utmContent ? { pecuariatech_utm_content: utmContent } : {}),
+        ...(utmTerm ? { pecuariatech_utm_term: utmTerm } : {}),
+      };
+
       /* ==========================================
          SIGNUP
       ========================================== */
@@ -99,6 +145,7 @@ export default function RegisterClient() {
             pecuaria_tipo_documento:
               tipoDocumento,
             funcao,
+            ...attribution,
           },
         },
       });
@@ -109,6 +156,12 @@ export default function RegisterClient() {
         );
         setLoading(false);
         return;
+      }
+
+      try {
+        window.sessionStorage.removeItem(ATTRIBUTION_STORAGE_KEY);
+      } catch {
+        // Signup already succeeded; a storage cleanup failure is non-blocking.
       }
 
       /* ==========================================

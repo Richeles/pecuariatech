@@ -10,6 +10,36 @@ type Colaborador = {
   email: string;
   ativo: boolean;
   criado_em: string;
+  codigo_indicacao: string | null;
+};
+
+type Indicacao = {
+  id: string;
+  rtv_id: string | null;
+  rtv_nome: string | null;
+  produtor_user_id: string;
+  produtor_email: string;
+  codigo_indicacao: string | null;
+  origem: string;
+  vinculo_status: string;
+  etapa_funil: string;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  criado_em: string;
+};
+type RtvActivity = {
+  id: string;
+  rtv_id: string;
+  rtv_nome: string;
+  produtor_user_id: string;
+  produtor_email: string;
+  tipo: string;
+  titulo: string;
+  descricao: string | null;
+  status: string;
+  proxima_acao: string | null;
+  criado_em: string;
 };
 
 type Usuario = { id: string; email: string; created_at: string };
@@ -29,13 +59,16 @@ type Venda = {
   produtor_user_id: string;
   assinatura_id: string;
   atribuido_em: string;
-  rtv_colaboradores?: { nome?: string; email?: string } | null;
+  plano: string | null;
+  status_assinatura: string | null;
+  rtv_colaboradores?: { nome?: string; email?: string }[] | null;
 };
 
 type Comissao = {
   id: string;
   rtv_id: string;
   assinatura_id: string;
+  produtor_user_id: string;
   payment_id: string;
   valor_base: number | string;
   percentual: number | string;
@@ -76,6 +109,10 @@ type ApiData = {
   usuarios_disponiveis: Usuario[];
   produtores_disponiveis: Usuario[];
   assinaturas_disponiveis: SubscriptionOption[];
+  indicacoes: Indicacao[];
+  atividades: RtvActivity[];
+  historico_completo?: boolean;
+  historico_erro?: string | null;
 };
 
 const inputClass = "min-h-11 w-full rounded-xl border border-[#cbd9ce] bg-white px-3 py-2 text-sm text-[#173222] outline-none focus:border-[#398052] focus:ring-2 focus:ring-[#398052]/15";
@@ -84,6 +121,10 @@ const buttonClass = "min-h-11 rounded-xl bg-[#173222] px-4 py-2 text-sm font-bol
 function formatDate(value: string | null) {
   if (!value) return "—";
   return new Date(value).toLocaleDateString("pt-BR");
+}
+
+function referralUrl(code: string) {
+  return `https://www.pecuariatech.com/cadastro?ref=${encodeURIComponent(code)}`;
 }
 
 function formatCurrency(value: number | string) {
@@ -111,7 +152,7 @@ async function readError(response: Response) {
 
 export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
   const isEs = lang === "es";
-  const [data, setData] = useState<ApiData>({ colaboradores: [], usuarios_disponiveis: [], produtores_disponiveis: [], assinaturas_disponiveis: [] });
+  const [data, setData] = useState<ApiData>({ colaboradores: [], usuarios_disponiveis: [], produtores_disponiveis: [], assinaturas_disponiveis: [], indicacoes: [], atividades: [] });
   const [carteira, setCarteira] = useState<CarteiraItem[]>([]);
   const [vendas, setVendas] = useState<Venda[]>([]);
   const [comissoes, setComissoes] = useState<Comissao[]>([]);
@@ -126,6 +167,16 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  async function copyReferralLink(code: string) {
+    try {
+      await navigator.clipboard.writeText(referralUrl(code));
+      setMessage("Link individual do RTV copiado.");
+      setError("");
+    } catch {
+      setError("Não foi possível copiar o link do RTV.");
+    }
+  }
 
   const load = useCallback(async () => {
     setError("");
@@ -142,7 +193,11 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
     const [rtvData, carteiraData, vendasData] = await Promise.all([
       rtvResponse.json(), carteiraResponse.json(), vendasResponse.json(),
     ]);
-    setData(rtvData);
+    setData({
+      ...rtvData,
+      indicacoes: rtvData.indicacoes ?? [],
+      atividades: rtvData.atividades ?? [],
+    });
     setCarteira(carteiraData.carteira ?? []);
     setVendas(vendasData.vendas ?? []);
     setComissoes(vendasData.comissoes ?? []);
@@ -252,9 +307,11 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
 
   return (
     <div className="space-y-8">
-      <div id="rtv-overview" className="scroll-mt-6 grid gap-4 sm:grid-cols-3">
+      <div id="rtv-overview" className="scroll-mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <Metric label={isEs ? "RTV activos" : "RTVs ativos"} value={String(ativos.length)} />
         <Metric label={isEs ? "Productores asignados" : "Produtores atribuídos"} value={String(carteiraAtiva.length)} />
+        <Metric label="Indicações" value={String(data.indicacoes.length)} />
+        <Metric label="Atividades registradas" value={String(data.atividades.length)} />
         <Metric label={isEs ? "Ventas atribuidas" : "Vendas atribuídas"} value={String(vendas.length)} />
       </div>
 
@@ -289,20 +346,70 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
       <section id="rtv-team" className="scroll-mt-6 rounded-2xl border border-[#dbe7de] bg-white p-6">
         <h2 className="text-lg font-black text-[#173222]">Colaboradores RTV</h2>
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[620px] text-left text-sm">
-            <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]"><tr><th className="py-3 pr-3">Nome</th><th className="py-3 pr-3">E-mail</th><th className="py-3 pr-3">Situação</th><th className="py-3">Ação</th></tr></thead>
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]"><tr><th className="py-3 pr-3">Nome</th><th className="py-3 pr-3">E-mail</th><th className="py-3 pr-3">Código do link</th><th className="py-3 pr-3">Situação</th><th className="py-3">Ação</th></tr></thead>
             <tbody>
               {data.colaboradores.map((item) => (
                 <tr key={item.id} className="border-b border-[#edf2ee]">
                   <td className="py-3 pr-3 font-semibold text-[#173222]">{item.nome}</td>
                   <td className="py-3 pr-3 text-[#557564]">{item.email}</td>
+                  <td className="py-3 pr-3">
+                    <div className="font-mono text-xs text-[#28553b]">{item.codigo_indicacao ?? "Disponível após ativação da migration"}</div>
+                    {item.codigo_indicacao && item.ativo && <button type="button" className="mt-1 text-[10px] font-bold text-[#28553b] underline" onClick={() => void copyReferralLink(item.codigo_indicacao!)}>Copiar link permanente</button>}
+                    {item.codigo_indicacao && !item.ativo && <span className="mt-1 block text-[10px] text-[#718578]">Link suspenso enquanto o RTV estiver inativo</span>}
+                  </td>
                   <td className="py-3 pr-3"><span className={item.ativo ? "rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-800" : "rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-600"}>{item.ativo ? "Ativo" : "Inativo"}</span></td>
                   <td className="py-3"><button type="button" className="text-sm font-bold text-[#28553b] underline" disabled={!!busy} onClick={() => void toggleRtv(item)}>{busy === item.id ? "Salvando..." : item.ativo ? "Desativar" : "Ativar"}</button></td>
                 </tr>
               ))}
-              {!data.colaboradores.length && <tr><td colSpan={4} className="py-6 text-center text-[#557564]">Nenhum colaborador RTV cadastrado.</td></tr>}
+              {!data.colaboradores.length && <tr><td colSpan={5} className="py-6 text-center text-[#557564]">Nenhum colaborador RTV cadastrado.</td></tr>}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section id="rtv-monitor" className="scroll-mt-6 space-y-6 rounded-2xl border border-[#dbe7de] bg-white p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-black text-[#173222]">Monitoramento de indicações e atividades RTV</h2>
+            <p className="mt-1 text-sm text-[#557564]">Visão consolidada do Admin Master: todos os cadastros, origem, campanha, evolução do funil e atividades registradas pelos colaboradores.</p>
+          </div>
+          <button type="button" className={buttonClass} disabled={!!busy} onClick={() => void load().catch((err) => setError(err instanceof Error ? err.message : "Falha ao atualizar RTV."))}>Atualizar painel</button>
+        </div>
+        {data.historico_completo === false && <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">O histórico comercial não foi totalmente consultado. A estrutura de indicações pode ainda não estar ativa no Supabase compartilhado; o restante do painel RTV continua disponível.</p>}
+        <div className="grid gap-6 xl:grid-cols-2">
+          <div className="min-w-0">
+            <h3 className="font-bold text-[#173222]">Indicações e origem dos cadastros</h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-xs">
+                <thead className="border-b border-[#dbe7de] uppercase text-[#557564]"><tr><th className="py-2 pr-2">RTV</th><th className="py-2 pr-2">Produtor</th><th className="py-2 pr-2">Origem / campanha</th><th className="py-2 pr-2">Vínculo</th><th className="py-2">Etapa</th></tr></thead>
+                <tbody>
+                  {data.indicacoes.map((item) => <tr key={item.id} className="border-b border-[#edf2ee]">
+                    <td className="py-2 pr-2">{item.rtv_nome ?? "—"}</td>
+                    <td className="py-2 pr-2"><span>{item.produtor_email || item.produtor_user_id}</span><span className="mt-1 block font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</span></td>
+                    <td className="py-2 pr-2">{[item.origem, item.utm_source, item.utm_medium, item.utm_campaign].filter(Boolean).join(" · ")}</td>
+                    <td className="py-2 pr-2">{item.vinculo_status}</td>
+                    <td className="py-2">{item.etapa_funil}</td>
+                  </tr>)}
+                  {!data.indicacoes.length && <tr><td colSpan={5} className="py-5 text-center text-[#557564]">Nenhuma indicação registrada nesta fonte.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <h3 className="font-bold text-[#173222]">Atividades dos colaboradores</h3>
+            <div className="mt-3 space-y-2">
+              {data.atividades.map((item) => <article key={item.id} className="rounded-xl border border-[#edf2ee] p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div><p className="text-sm font-bold text-[#173222]">{item.titulo}</p><p className="mt-1 text-xs text-[#557564]">{item.rtv_nome} · {item.produtor_email || item.produtor_user_id} · {item.tipo}</p><p className="mt-1 font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</p></div>
+                  <span className="rounded-full bg-[#edf5ef] px-2 py-1 text-[10px] font-bold text-[#28553b]">{item.status}</span>
+                </div>
+                {item.descricao && <p className="mt-2 whitespace-pre-wrap text-xs text-[#557564]">{item.descricao}</p>}
+                <p className="mt-2 text-[10px] text-[#718578]">{formatDate(item.criado_em)}{item.proxima_acao ? ` · Próxima ação: ${formatDate(item.proxima_acao)}` : ""}</p>
+              </article>)}
+              {!data.atividades.length && <p className="py-5 text-center text-sm text-[#557564]">Nenhuma atividade registrada.</p>}
+            </div>
+          </div>
         </div>
       </section>
 
@@ -371,7 +478,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
           <div>
             <h2 className="text-lg font-black text-[#173222]">Comissões RTV</h2>
             <p className="mt-1 text-sm text-[#557564]">
-              Livro-razão das comissões originadas por pagamentos confirmados no Mercado Pago. O percentual é o registrado para cada pagamento. A lista mostra os 200 registros mais recentes; os totais consideram o histórico completo.
+              Livro-razão completo das comissões originadas por pagamentos confirmados no Mercado Pago. O percentual é o registrado para cada pagamento; os totais e o histórico exibido consideram todos os registros consultados.
             </p>
           </div>
           {resumoComissoes && (
@@ -412,6 +519,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
                 <tr key={item.id} className="border-b border-[#edf2ee]">
                   <td className="py-3 pr-3 font-semibold text-[#173222]">
                     {item.rtv_colaboradores?.[0]?.nome ?? item.rtv_id}
+                    <span className="mt-1 block text-[10px] font-normal text-[#718578]" title={item.produtor_user_id}>Produtor: {data.indicacoes.find((lead) => lead.produtor_user_id === item.produtor_user_id)?.produtor_email || item.produtor_user_id.slice(0, 12) + "…"}</span>
                   </td>
                   <td className="py-3 pr-3 font-mono text-xs" title={item.assinatura_id}>
                     {item.assinatura_id.slice(0, 8)}
@@ -451,7 +559,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         <h2 className="text-lg font-black text-[#173222]">Vendas atribuídas</h2>
         <p className="mt-1 text-sm text-[#557564]">A lista mostra somente os identificadores comerciais. Valores e pagamentos permanecem exclusivamente em assinaturas e Mercado Pago.</p>
         <div className="mt-4 space-y-2">
-          {vendas.map((item) => <div key={item.id} className="flex flex-col justify-between gap-1 rounded-xl border border-[#edf2ee] p-3 text-sm sm:flex-row"><span className="font-semibold text-[#173222]">{item.rtv_colaboradores?.nome ?? item.rtv_id}</span><span className="text-[#557564]">Assinatura {item.assinatura_id} · {formatDate(item.atribuido_em)}</span></div>)}
+          {vendas.map((item) => <div key={item.id} className="flex flex-col justify-between gap-1 rounded-xl border border-[#edf2ee] p-3 text-sm sm:flex-row"><div><span className="font-semibold text-[#173222]">{item.rtv_colaboradores?.[0]?.nome ?? item.rtv_id}</span><p className="mt-1 text-xs text-[#557564]">Produtor: {data.indicacoes.find((lead) => lead.produtor_user_id === item.produtor_user_id)?.produtor_email || item.produtor_user_id}</p></div><span className="text-[#557564]">Plano {item.plano ?? "n/d"} · Assinatura {item.assinatura_id} · {formatDate(item.atribuido_em)}</span></div>)}
           {!vendas.length && <p className="py-4 text-center text-sm text-[#557564]">Nenhuma venda atribuída.</p>}
         </div>
       </section>
