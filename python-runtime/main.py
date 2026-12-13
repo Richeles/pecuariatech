@@ -2321,7 +2321,11 @@ def analisar_clima_ai(payload: dict):
     return {"runtime": "CLIMATE_RUNTIME_ENGINE", "diagnostico": diagnostico, "advisory": diagnostico.get("advisory", [])}
 
 @app.post("/rebanho/analisar")
-def analisar_rebanho_ai(payload: dict):
+def analisar_rebanho_ai(
+    payload: dict,
+    x_pi_internal_token: str | None = Header(default=None),
+):
+    require_motor_pi_internal_token(x_pi_internal_token)
     diagnostico = correlacionar_rebanho(payload)
     return {"runtime": "REBANHO_COGNITIVE_ENGINE", "diagnostico": diagnostico, "advisory": diagnostico.get("advisory", [])}
 
