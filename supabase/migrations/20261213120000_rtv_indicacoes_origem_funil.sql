@@ -250,6 +250,9 @@ exception
 end;
 $function$;
 
+-- A conversão comercial só é confirmada pela notificação gerada pela RPC
+-- oficial após a validação do pagamento. Atribuição administrativa isolada
+-- não deve ser tratada como venda paga.
 create or replace function public.rtv_indicacoes_marcar_conversao()
 returns trigger
 language plpgsql
@@ -257,20 +260,28 @@ security definer
 set search_path to 'pg_catalog', 'public'
 as $function$
 begin
-  update public.rtv_indicacoes
-  set etapa_funil = 'convertido'
-  where produtor_user_id = new.produtor_user_id
-    and rtv_id = new.rtv_id
-    and vinculo_status = 'vinculado';
+  begin
+    update public.rtv_indicacoes
+    set etapa_funil = 'convertido'
+    where produtor_user_id = new.produtor_user_id
+      and rtv_id = new.rtv_id
+      and vinculo_status = 'vinculado';
+  exception
+    when others then
+      -- Tracking não pode bloquear a transação de pagamento/comissão.
+      raise warning '[RTV_FUNNEL_CONVERSION] update skipped; SQLSTATE=%', SQLSTATE;
+  end;
 
   return new;
 end;
 $function$;
 
 drop trigger if exists rtv_indicacoes_conversao_trg on public.rtv_atribuicoes_vendas;
+drop trigger if exists rtv_indicacoes_conversao_trg on public.rtv_notificacoes;
 create trigger rtv_indicacoes_conversao_trg
-after insert on public.rtv_atribuicoes_vendas
+after insert on public.rtv_notificacoes
 for each row
+when (new.tipo in ('venda_confirmada', 'pagamento_confirmado'))
 execute function public.rtv_indicacoes_marcar_conversao();
 
 comment on table public.rtv_indicacoes is
