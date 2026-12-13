@@ -1644,7 +1644,7 @@ export default function CentroCognitivoRebanho({
                     <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_paddock_label_total ?? records?.management?.animals_with_paddock_label?.length ?? 0}</div>
                   </div>
                   <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
-                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Nome localizado</div>
+                    <div className="text-[9px] font-black uppercase tracking-[0.12em] text-[#A9C5B5]">Nome confere (texto)</div>
                     <div className="mt-2 text-2xl font-black text-[#8AE0B7]">{records?.management?.animals_with_exact_paddock_name_match ?? 0}</div>
                   </div>
                   <div className="rounded-xl border border-[#806B39] bg-[#3C3520] p-3">
@@ -1659,12 +1659,12 @@ export default function CentroCognitivoRebanho({
                       <div key={animal.animal_id} className="rounded-xl border border-[#355C46] bg-[#183D2C] p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="text-xs font-bold text-[#F0F7F2]">Brinco {animal.brinco || "não identificado"} {animal.lote ? `· Lote ${animal.lote}` : ""}</div>
-                          <span className={`rounded-full px-2 py-1 text-[9px] font-bold ${animal.correspondencia_exata_por_nome ? "bg-[#DFF3E5] text-[#27824B]" : "bg-[#FFF0D5] text-[#A86A10]"}`}>
-                            {animal.correspondencia_exata_por_nome ? "Nome localizado" : "Conferir vínculo"}
+                          <span className="rounded-full bg-[#FFF0D5] px-2 py-1 text-[9px] font-bold text-[#A86A10]">
+                            {animal.correspondencia_exata_por_nome ? "Só nome confere" : "Vínculo pendente"}
                           </span>
                         </div>
                         <div className="mt-1 text-[11px] text-[#BBD2C4]">Piquete informado: {animal.piquete_informado}</div>
-                        {animal.correspondencia_exata_por_nome && <div className="mt-1 text-[10px] text-[#8FAF9C]">Cadastro: {animal.nome_correspondente_no_cadastro} · Área: {animal.area_ha ?? "—"} ha · Capacidade: {animal.capacidade_ua ?? "—"} UA</div>}
+                        {animal.correspondencia_exata_por_nome && <div className="mt-1 text-[10px] text-[#D7CBA7]">Referência textual: {animal.nome_correspondente_no_cadastro} · Área cadastrada: {animal.area_ha ?? "—"} ha · Capacidade cadastrada: {animal.capacidade_ua ?? "—"} UA. Não comprova vínculo nem calcula lotação.</div>}
                       </div>
                     ))}
                   </div>
