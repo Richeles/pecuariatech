@@ -669,7 +669,7 @@ export async function GET(request: NextRequest) {
     const paddocksByName = new Map(
       paddocks
         .filter((paddock) => Boolean(paddock.nome?.trim()))
-        .replace(/[\u0300-\u036f]/g, "")
+        .map((paddock) => [paddock.nome.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), paddock])
     );
     const animalReference = (animalId: string | null) => {
       const animal = animalId ? animalsById.get(animalId) : undefined;
@@ -780,7 +780,7 @@ export async function GET(request: NextRequest) {
     // é restrito a Costa Rica/MS e nunca é aplicado a outros municípios.
     const hasCostaRicaMsPasture = pastures.some((pasture) =>
       (pasture.estado ?? "").trim().toUpperCase() === PECUARIATECH_CLIMATE_REFERENCE.state &&
-      (pasture.municipio ?? "").trim().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toUpperCase() ===
+      (pasture.municipio ?? "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase() ===
         PECUARIATECH_CLIMATE_REFERENCE.municipality
     );
     const approximateClimateReference =
