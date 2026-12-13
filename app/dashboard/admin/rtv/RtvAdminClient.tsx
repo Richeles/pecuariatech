@@ -59,6 +59,8 @@ type Venda = {
   produtor_user_id: string;
   assinatura_id: string;
   atribuido_em: string;
+  plano: string | null;
+  status_assinatura: string | null;
   rtv_colaboradores?: { nome?: string; email?: string } | null;
 };
 
@@ -66,6 +68,7 @@ type Comissao = {
   id: string;
   rtv_id: string;
   assinatura_id: string;
+  produtor_user_id: string;
   payment_id: string;
   valor_base: number | string;
   percentual: number | string;
@@ -474,7 +477,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
           <div>
             <h2 className="text-lg font-black text-[#173222]">Comissões RTV</h2>
             <p className="mt-1 text-sm text-[#557564]">
-              Livro-razão das comissões originadas por pagamentos confirmados no Mercado Pago. O percentual é o registrado para cada pagamento. A lista mostra os 200 registros mais recentes; os totais consideram o histórico completo.
+              Livro-razão completo das comissões originadas por pagamentos confirmados no Mercado Pago. O percentual é o registrado para cada pagamento; os totais e o histórico exibido consideram todos os registros consultados.
             </p>
           </div>
           {resumoComissoes && (
@@ -515,6 +518,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
                 <tr key={item.id} className="border-b border-[#edf2ee]">
                   <td className="py-3 pr-3 font-semibold text-[#173222]">
                     {item.rtv_colaboradores?.[0]?.nome ?? item.rtv_id}
+                    <span className="mt-1 block text-[10px] font-normal text-[#718578]" title={item.produtor_user_id}>Produtor: {data.indicacoes.find((lead) => lead.produtor_user_id === item.produtor_user_id)?.produtor_email || item.produtor_user_id.slice(0, 12) + "…"}</span>
                   </td>
                   <td className="py-3 pr-3 font-mono text-xs" title={item.assinatura_id}>
                     {item.assinatura_id.slice(0, 8)}
@@ -554,7 +558,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         <h2 className="text-lg font-black text-[#173222]">Vendas atribuídas</h2>
         <p className="mt-1 text-sm text-[#557564]">A lista mostra somente os identificadores comerciais. Valores e pagamentos permanecem exclusivamente em assinaturas e Mercado Pago.</p>
         <div className="mt-4 space-y-2">
-          {vendas.map((item) => <div key={item.id} className="flex flex-col justify-between gap-1 rounded-xl border border-[#edf2ee] p-3 text-sm sm:flex-row"><span className="font-semibold text-[#173222]">{item.rtv_colaboradores?.nome ?? item.rtv_id}</span><span className="text-[#557564]">Assinatura {item.assinatura_id} · {formatDate(item.atribuido_em)}</span></div>)}
+          {vendas.map((item) => <div key={item.id} className="flex flex-col justify-between gap-1 rounded-xl border border-[#edf2ee] p-3 text-sm sm:flex-row"><div><span className="font-semibold text-[#173222]">{item.rtv_colaboradores?.nome ?? item.rtv_id}</span><p className="mt-1 text-xs text-[#557564]">Produtor: {data.indicacoes.find((lead) => lead.produtor_user_id === item.produtor_user_id)?.produtor_email || item.produtor_user_id}</p></div><span className="text-[#557564]">Plano {item.plano ?? "n/d"} · Assinatura {item.assinatura_id} · {formatDate(item.atribuido_em)}</span></div>)}
           {!vendas.length && <p className="py-4 text-center text-sm text-[#557564]">Nenhuma venda atribuída.</p>}
         </div>
       </section>
