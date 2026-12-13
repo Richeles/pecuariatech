@@ -210,23 +210,6 @@ export default function EngordaAnimalAssociationPanel() {
           throw new Error("Confirme que o animal está fisicamente no piquete selecionado.");
         }
 
-        const locationResponse = await fetch("/api/rebanho", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "registrar_movimentacao_piquete",
-            animal_id: selectedAnimal,
-            piquete_id: selectedPiquete,
-            data_entrada: entryDate,
-            observacoes: note.trim() || null,
-            confirmar_piquete_atual: confirmarPiqueteAtual,
-          }),
-        });
-        const locationPayload = await locationResponse.json().catch(() => null) as { ok?: boolean; error?: string } | null;
-        if (!locationResponse.ok || !locationPayload?.ok) {
-          throw new Error(locationPayload?.error ?? "Não foi possível confirmar a localização atual.");
-        }
       }
 
       const response = await fetch("/api/engorda/animais", {
@@ -241,6 +224,11 @@ export default function EngordaAnimalAssociationPanel() {
           observacoes: note.trim() || null,
           sistema_manejo: sistemaManejo,
           base_alimentar: baseAlimentar,
+          ...(sistemaManejo === "a_pasto" && selectedPiquete ? {
+            piquete_id: selectedPiquete,
+            data_movimentacao: localDateToday(),
+            confirmar_piquete_atual: confirmarPiqueteAtual,
+          } : {}),
         }),
       });
       const payload = await response.json().catch(() => null) as ApiResult | null;

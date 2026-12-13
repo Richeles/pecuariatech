@@ -222,6 +222,9 @@ export async function POST(request: NextRequest) {
     const note = cleanNote(payload.observacoes);
     const system = payload.sistema_manejo === undefined ? "nao_informado" : payload.sistema_manejo;
     const feedBase = payload.base_alimentar === undefined ? "nao_informada" : payload.base_alimentar;
+    const paddockId = payload.piquete_id ?? null;
+    const movementDate = payload.data_movimentacao ?? null;
+    const confirmPaddock = payload.confirmar_piquete_atual === true;
 
     const allowedSystems = ["a_pasto", "semi_confinamento", "confinamento", "nao_informado"];
     const allowedFeedBases = [
@@ -256,6 +259,21 @@ export async function POST(request: NextRequest) {
     }
     if (typeof feedBase !== "string" || !allowedFeedBases.includes(feedBase)) {
       return responseError("Base alimentar inválida.", 400);
+    }
+
+    if (paddockId !== null && (typeof paddockId !== "string" || !UUID_PATTERN.test(paddockId))) {
+      return responseError("Piquete inválido.", 400);
+    }
+    if (movementDate !== null && (!isDateOnly(movementDate) || movementDate > entryDate || movementDate > todayDate)) {
+      return responseError("Data efetiva da movimentação inválida.", 400);
+    }
+    if ((paddockId === null) !== (movementDate === null)) {
+      return responseError("Informe piquete e data de movimentação juntos.", 400);
+    }
+    if (paddockId !== null) {
+      if (system !== "a_pasto") return responseError("Piquete exige manejo a pasto.", 400);
+      const pastureGate = await requireBenefitSSR("pastagem", request);
+      if (!pastureGate.allowed) return responseError(pastureGate.reason, pastureGate.httpStatus);
     }
 
     const [lotResult, animalResult, existingResult] = await Promise.all([
@@ -314,6 +332,9 @@ export async function POST(request: NextRequest) {
         p_observacoes: note,
         p_sistema_manejo: system,
         p_base_alimentar: feedBase,
+        p_piquete_id: paddockId,
+        p_data_movimentacao: movementDate,
+        p_confirmar_piquete_atual: confirmPaddock,
       }
     );
 
@@ -321,6 +342,15 @@ export async function POST(request: NextRequest) {
       const message = createError?.message ?? "";
       console.error("[ENGORDA][ANIMAIS][POST][RPC]", createError?.code, message);
 
+      if (message.includes("paddock_change_confirmation_required") || message.includes("legacy_paddock_mismatch_confirmation_required")) {
+        return responseError("Confirme a mudança física de piquete.", 409);
+      }
+      if (message.includes("paddock_not_owned_or_not_linked_to_pasture")) {
+        return responseError("Piquete não pertence à fazenda ou não está vinculado a uma pastagem.", 404);
+      }
+      if (message.includes("invalid_paddock_movement_date") || message.includes("location_event_precedes_current_location")) {
+        return responseError("Data da movimentação incompatível com o histórico.", 409);
+      }
       if (message.includes("active_pasture_location_required_for_pasture_engorda")) {
         return responseError(
           "Para Engorda a pasto, registre primeiro o piquete atual do animal. A etapa de Engorda não retira o animal da pastagem.",
