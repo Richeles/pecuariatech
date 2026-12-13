@@ -28,6 +28,7 @@ const SOURCE_TABLES = [
   { name: "nutricao_aplicacoes", columns: "id,owner_id,item_id" },
   { name: "animal_alimentacao", columns: "id,animal_id,data_inicio" },
   { name: "animal_tratamentos", columns: "id,animal_id,proxima_dose" },
+  { name: "rebanho_acoes_preventivas", columns: "id,user_id,animal_id,status,prazo,updated_at" },
   { name: "eventos_sanitarios", columns: "id,animal_id,tipo,data_evento" },
   { name: "sanidade", columns: "id,score_sanidade,vacinas_aplicadas,ocorrencias" },
   { name: "rtv_colaboradores", columns: "id,user_id,ativo" },
@@ -235,6 +236,74 @@ async function checkNuraRuntime(): Promise<{
   }
 }
 
+async function checkRebanhoRuntime(): Promise<SourceCheck> {
+  const startedAt = Date.now();
+  const configuredUrl = process.env.PYTHON_API_URL?.trim();
+
+  if (!configuredUrl) {
+    return {
+      status: "degraded",
+      duration_ms: elapsedSince(startedAt),
+      reason: "rebanho_python_api_url_missing",
+    };
+  }
+
+  try {
+    const base = new URL(configuredUrl);
+    if (
+      base.protocol !== "https:" ||
+      base.pathname !== "/" ||
+      base.search ||
+      base.hash
+    ) {
+      throw new Error("rebanho_python_api_url_invalid");
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), NURA_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(new URL("/health", base), {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const payload = (await response.json().catch(() => null)) as
+      | { status?: unknown; runtime?: unknown }
+      | null;
+
+    if (
+      !response.ok ||
+      payload?.status !== "healthy" ||
+      payload?.runtime !== "online"
+    ) {
+      return {
+        status: "degraded",
+        duration_ms: elapsedSince(startedAt),
+        reason: response.ok
+          ? "rebanho_python_health_payload_invalid"
+          : `rebanho_python_health_http_${response.status}`,
+      };
+    }
+
+    return { status: "ok", duration_ms: elapsedSince(startedAt) };
+  } catch (error) {
+    return {
+      status: "degraded",
+      duration_ms: elapsedSince(startedAt),
+      reason:
+        error instanceof Error && error.name === "AbortError"
+          ? "rebanho_python_health_timeout"
+          : "rebanho_python_health_unavailable",
+    };
+  }
+}
+
 export async function GET(request: Request) {
   const authorized = await authorizeRequest(request);
   if (!authorized) {
@@ -286,9 +355,14 @@ export async function GET(request: Request) {
     }
   }
 
-  const nura = await checkNuraRuntime();
+  const [nura, rebanhoRuntime] = await Promise.all([
+    checkNuraRuntime(),
+    checkRebanhoRuntime(),
+  ]);
   const overall: CheckStatus =
-    supabaseStatus === "ok" && nura.check.status === "ok"
+    supabaseStatus === "ok" &&
+    nura.check.status === "ok" &&
+    rebanhoRuntime.status === "ok"
       ? "ok"
       : "degraded";
 
@@ -321,6 +395,8 @@ export async function GET(request: Request) {
             failed_sources: failedSources,
             nura_status: nura.check.status,
             nura_reason: nura.check.reason ?? null,
+            rebanho_runtime_status: rebanhoRuntime.status,
+            rebanho_runtime_reason: rebanhoRuntime.reason ?? null,
           },
         }
       );
@@ -345,6 +421,7 @@ export async function GET(request: Request) {
           ...nura.check,
           metadata: nura.metadata ?? null,
         },
+        rebanho_motor_pi: rebanhoRuntime,
         rag: {
           status:
             nura.metadata?.rag_loaded === true
