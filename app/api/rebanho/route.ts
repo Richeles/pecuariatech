@@ -53,6 +53,17 @@ function createAdminDataClient() {
   });
 }
 
+function currentDateOnlyInBrazil(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Cuiaba",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 function isValidDateOnly(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -994,7 +1005,7 @@ export async function POST(req: NextRequest) {
       if (birthDate !== null && !isValidDateOnly(birthDate)) {
         return NextResponse.json({ ok: false, error: "Data de nascimento inválida." }, { status: 400 });
       }
-      if (typeof birthDate === "string" && birthDate > new Date().toISOString().slice(0, 10)) {
+      if (typeof birthDate === "string" && birthDate > currentDateOnlyInBrazil()) {
         return NextResponse.json({ ok: false, error: "A data de nascimento não pode estar no futuro." }, { status: 400 });
       }
 
@@ -1036,7 +1047,7 @@ export async function POST(req: NextRequest) {
       if (!isValidDateOnly(dataAplicacao)) {
         return NextResponse.json({ ok: false, error: "Data de aplicação inválida." }, { status: 400 });
       }
-      if (dataAplicacao > new Date().toISOString().slice(0, 10)) {
+      if (dataAplicacao > currentDateOnlyInBrazil()) {
         return NextResponse.json({ ok: false, error: "A data de aplicação não pode estar no futuro." }, { status: 400 });
       }
       if (proximaDose !== null && (!isValidDateOnly(proximaDose) || proximaDose < dataAplicacao)) {
@@ -1114,7 +1125,7 @@ export async function POST(req: NextRequest) {
       if (!isValidDateOnly(dataRegistro)) {
         return NextResponse.json({ ok: false, error: "Data do registro inválida." }, { status: 400 });
       }
-      if (dataRegistro > new Date().toISOString().slice(0, 10)) {
+      if (dataRegistro > currentDateOnlyInBrazil()) {
         return NextResponse.json({ ok: false, error: "A data do registro não pode estar no futuro." }, { status: 400 });
       }
 
@@ -1206,7 +1217,7 @@ export async function POST(req: NextRequest) {
     if (dataNascimento !== null && !isValidDateOnly(dataNascimento)) {
       return NextResponse.json({ ok: false, error: "Data de nascimento inválida." }, { status: 400 });
     }
-    if (typeof dataNascimento === "string" && dataNascimento > new Date().toISOString().slice(0, 10)) {
+    if (typeof dataNascimento === "string" && dataNascimento > currentDateOnlyInBrazil()) {
       return NextResponse.json({ ok: false, error: "A data de nascimento não pode estar no futuro." }, { status: 400 });
     }
 
