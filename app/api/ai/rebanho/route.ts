@@ -4,7 +4,6 @@ import * as Sentry from "@sentry/nextjs";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { createSSRClient } from "@/app/lib/supabase/server";
-import { gmdFromAssociation, type EngordaWeightAssociation } from "@/app/lib/rebanho/gmd";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -562,14 +561,10 @@ export async function GET(request: NextRequest) {
     // Tabelas sem user_id direto são consultadas somente pelos IDs dos animais
     // já validados na consulta autenticada acima.
     const hasAnimals = animalIds.length > 0;
-    const engordaGate = await requireBenefitSSR("engorda_base", request);
-    const canReadMeasuredGmd = engordaGate.allowed;
-
     const [
       treatmentsResult,
       eventsResult,
       telemetryResult,
-      gmdAssociationsResult,
     ] = await Promise.all([
       hasAnimals
         ? dataClient
@@ -596,43 +591,12 @@ export async function GET(request: NextRequest) {
             .order("leitura_em", { ascending: false })
             .limit(RELATED_RECORD_LIMIT)
         : Promise.resolve({ data: [], error: null }),
-      hasAnimals && canReadMeasuredGmd
-        ? dataClient
-            .from("engorda_animais")
-            .select("id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg")
-            .eq("user_id", user.id)
-            .in("animal_id", animalIds)
-            .order("data_entrada", { ascending: true })
-        : Promise.resolve({ data: [], error: null }),
     ]);
 
     const currentWeights = animals
       .map((animal) => finiteNumber(animal.peso_atual))
       .filter((value): value is number => value !== null && value > 0);
 
-    const gmdAssociations = gmdAssociationsResult.error
-      ? []
-      : (gmdAssociationsResult.data ?? []) as EngordaWeightAssociation[];
-    const measuredGmdValues = gmdAssociations
-      .map((association) => gmdFromAssociation(association))
-      .filter((value): value is number => value !== null);
-    const measuredGmdKgDay = measuredGmdValues.length
-      ? measuredGmdValues.reduce((total, value) => total + value, 0) / measuredGmdValues.length
-      : null;
-    const measuredGmdStatus = !canReadMeasuredGmd
-      ? "not_included"
-      : gmdAssociationsResult.error
-        ? "unavailable"
-        : measuredGmdValues.length > 0
-          ? "available"
-          : gmdAssociations.length > 0
-            ? "pending_valid_weights"
-            : "pending_associations";
-
-    // O campo GMD legado em animais não é usado para kg/dia.
-    // O ganho enviado ao Motor π vem exclusivamente de engorda_animais,
-    // com animal_id, pesos positivos em kg e datas válidas de entrada/saída.
-    // O benefício engorda_base é verificado antes da leitura dessas evidências.
     // O campo GMD existe, mas a origem/unidade/intervalo atuais ainda não foram
     // validados. Não converter esses valores em kg/dia por suposição.
     const gmdRecords = animals.filter(
@@ -1158,7 +1122,7 @@ export async function GET(request: NextRequest) {
     // ausentes quando não há fonte e unidade válidas.
     const payload = {
       peso: average(currentWeights),
-      ganho: measuredGmdKgDay,
+      ganho: null,
       pressao: null,
       temperatura: null,
       sanidade: sanidadeScore,
@@ -1332,11 +1296,6 @@ export async function GET(request: NextRequest) {
           com_peso_atual: currentWeights.length,
           peso_medio_atual_kg: payload.peso,
           gmd_records_without_validated_unit: gmdRecords,
-          gmd_medido_kg_dia: measuredGmdKgDay,
-          gmd_medido_amostras: measuredGmdValues.length,
-          gmd_medido_associacoes: gmdAssociations.length,
-          gmd_medido_status: measuredGmdStatus,
-          gmd_medido_fonte: "engorda_animais.peso_entrada_kg/peso_saida_kg",
         },
         contexto_evidencias: diagnostic.contexto_evidencias ?? null,
       },
