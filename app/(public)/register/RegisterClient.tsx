@@ -83,6 +83,17 @@ export default function RegisterClient() {
           ? "es"
           : "pt";
 
+      // A indicação é opcional. A ausência de ref/UTM mantém o cadastro comum.
+      const referralCode = searchParams.get("ref")?.trim().toUpperCase().slice(0, 64) || null;
+      const attribution = {
+        ...(referralCode ? { pecuariatech_rtv_ref: referralCode } : {}),
+        ...(searchParams.get("utm_source")?.trim() ? { pecuariatech_utm_source: searchParams.get("utm_source")!.trim().slice(0, 120) } : {}),
+        ...(searchParams.get("utm_medium")?.trim() ? { pecuariatech_utm_medium: searchParams.get("utm_medium")!.trim().slice(0, 120) } : {}),
+        ...(searchParams.get("utm_campaign")?.trim() ? { pecuariatech_utm_campaign: searchParams.get("utm_campaign")!.trim().slice(0, 160) } : {}),
+        ...(searchParams.get("utm_content")?.trim() ? { pecuariatech_utm_content: searchParams.get("utm_content")!.trim().slice(0, 160) } : {}),
+        ...(searchParams.get("utm_term")?.trim() ? { pecuariatech_utm_term: searchParams.get("utm_term")!.trim().slice(0, 160) } : {}),
+      };
+
       /* ==========================================
          SIGNUP
       ========================================== */
@@ -99,6 +110,7 @@ export default function RegisterClient() {
             pecuaria_tipo_documento:
               tipoDocumento,
             funcao,
+            ...attribution,
           },
         },
       });
