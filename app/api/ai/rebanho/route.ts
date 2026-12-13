@@ -21,7 +21,7 @@ const PECUARIATECH_CLIMATE_REFERENCE = {
   longitude: -53.1372974,
   municipality: "COSTA RICA",
   state: "MS",
-  name: "Costa Rica–MS — referência regional aproximada da sede PecuariaTech",
+  name: "Residencial Ramez Tebet — região de referência da sede PecuariaTech (Costa Rica–MS)",
 } as const;
 
 type AnimalMetricRow = {
