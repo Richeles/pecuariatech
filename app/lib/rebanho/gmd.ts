@@ -1,6 +1,6 @@
 export type EngordaWeightAssociation = {
-  id?: string;
-  engorda_id?: string;
+  id: string;
+  engorda_id: string;
   animal_id: string;
   data_entrada: string | null;
   data_saida: string | null;
