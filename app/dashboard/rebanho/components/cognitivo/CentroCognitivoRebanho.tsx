@@ -203,6 +203,10 @@ type Props = {
     ganho?: number | null;
   } | null;
   gmdRecordsWithoutValidatedUnit?: number | null;
+  measuredGmdKgDay?: number | null;
+  measuredGmdSamples?: number;
+  measuredGmdAssociations?: number;
+  measuredGmdStatus?: "loading" | "available" | "not_included" | "unavailable" | "pending_valid_weights" | "pending_associations";
   advisory?: string[];
   decisao?: string;
   runtimeOnline?: boolean;
@@ -553,6 +557,10 @@ export default function CentroCognitivoRebanho({
   runtimeStatus,
   nuraPreventiva,
   gmdRecordsWithoutValidatedUnit,
+  measuredGmdKgDay = null,
+  measuredGmdSamples = 0,
+  measuredGmdAssociations = 0,
+  measuredGmdStatus = "loading",
   engordaRows = [],
   engordaStatus = "loading",
   onRefresh,
@@ -1930,6 +1938,39 @@ export default function CentroCognitivoRebanho({
               </div>
             ) : activeTopic === "gmd" ? (
               <div className="space-y-3 p-4 md:p-5">
+                <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
+                  <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">
+                    GMD individual medido · Motor π
+                  </div>
+                  {measuredGmdStatus === "loading" ? (
+                    <p className="mt-2 text-xs text-[#BBD2C4]">Consultando pesagens individuais validadas...</p>
+                  ) : measuredGmdStatus === "available" && measuredGmdKgDay !== null ? (
+                    <>
+                      <div className="mt-2 text-2xl font-black text-[#DDECE1]">
+                        {new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 3 }).format(measuredGmdKgDay)} kg/dia
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#BBD2C4]">
+                        Média de {measuredGmdSamples} associação(ões) individual(is) com peso de entrada/saída em kg e datas válidas. Esse é o valor fornecido ao Motor π.
+                      </p>
+                    </>
+                  ) : measuredGmdStatus === "not_included" ? (
+                    <p className="mt-2 text-xs leading-relaxed text-[#BBD2C4]">
+                      O benefício Engorda não está habilitado para esta consulta. O Motor π mantém o GMD como pendente.
+                    </p>
+                  ) : measuredGmdStatus === "unavailable" ? (
+                    <p className="mt-2 text-xs leading-relaxed text-[#BBD2C4]">
+                      A fonte de associações individuais não pôde ser consultada. O Motor π não recebeu GMD nesta análise.
+                    </p>
+                  ) : measuredGmdStatus === "pending_valid_weights" ? (
+                    <p className="mt-2 text-xs leading-relaxed text-[#BBD2C4]">
+                      Foram encontradas {measuredGmdAssociations} associação(ões), mas nenhuma possui par válido de pesos positivos em kg e datas de entrada/saída com intervalo maior que zero.
+                    </p>
+                  ) : (
+                    <p className="mt-2 text-xs leading-relaxed text-[#BBD2C4]">
+                      Nenhuma associação individual de engorda foi encontrada para os animais consultados. O GMD continua pendente.
+                    </p>
+                  )}
+                </div>
                 <div className="rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-[10px] font-black uppercase tracking-[0.14em] text-[#8DE0BF]">Ciclos consultados na Engorda</div>
