@@ -61,7 +61,7 @@ type Venda = {
   atribuido_em: string;
   plano: string | null;
   status_assinatura: string | null;
-  rtv_colaboradores?: { nome?: string; email?: string } | null;
+  rtv_colaboradores?: { nome?: string; email?: string }[] | null;
 };
 
 type Comissao = {
@@ -559,7 +559,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         <h2 className="text-lg font-black text-[#173222]">Vendas atribuídas</h2>
         <p className="mt-1 text-sm text-[#557564]">A lista mostra somente os identificadores comerciais. Valores e pagamentos permanecem exclusivamente em assinaturas e Mercado Pago.</p>
         <div className="mt-4 space-y-2">
-          {vendas.map((item) => <div key={item.id} className="flex flex-col justify-between gap-1 rounded-xl border border-[#edf2ee] p-3 text-sm sm:flex-row"><div><span className="font-semibold text-[#173222]">{item.rtv_colaboradores?.nome ?? item.rtv_id}</span><p className="mt-1 text-xs text-[#557564]">Produtor: {data.indicacoes.find((lead) => lead.produtor_user_id === item.produtor_user_id)?.produtor_email || item.produtor_user_id}</p></div><span className="text-[#557564]">Plano {item.plano ?? "n/d"} · Assinatura {item.assinatura_id} · {formatDate(item.atribuido_em)}</span></div>)}
+          {vendas.map((item) => <div key={item.id} className="flex flex-col justify-between gap-1 rounded-xl border border-[#edf2ee] p-3 text-sm sm:flex-row"><div><span className="font-semibold text-[#173222]">{item.rtv_colaboradores?.[0]?.nome ?? item.rtv_id}</span><p className="mt-1 text-xs text-[#557564]">Produtor: {data.indicacoes.find((lead) => lead.produtor_user_id === item.produtor_user_id)?.produtor_email || item.produtor_user_id}</p></div><span className="text-[#557564]">Plano {item.plano ?? "n/d"} · Assinatura {item.assinatura_id} · {formatDate(item.atribuido_em)}</span></div>)}
           {!vendas.length && <p className="py-4 text-center text-sm text-[#557564]">Nenhuma venda atribuída.</p>}
         </div>
       </section>
