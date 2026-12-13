@@ -95,6 +95,7 @@ type WeatherCurrent = {
   temperature_2m: number | null;
   relative_humidity_2m: number | null;
   dew_point_temperature: number | null;
+  dew_point_source: "provider" | "estimated_from_temperature_humidity" | "unavailable";
   temperature_humidity_index: number | null;
   apparent_temperature: number | null;
   precipitation: number | null;
@@ -138,6 +139,46 @@ function finiteNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function estimateDewPointC(
+  temperatureC: number,
+  relativeHumidity: number
+): number | null {
+  // Aproximação psicrométrica de Magnus. Só calcula com temperatura e
+  // umidade válidas; o resultado permanece identificado como estimativa.
+  if (
+    !Number.isFinite(temperatureC) ||
+    !Number.isFinite(relativeHumidity) ||
+    temperatureC < -45 ||
+    temperatureC > 60 ||
+    relativeHumidity <= 0 ||
+    relativeHumidity > 100
+  ) {
+    return null;
+  }
+
+  const a = 17.625;
+  const b = 243.04;
+  const denominator = b + temperatureC;
+  if (denominator === 0) return null;
+
+  const gamma =
+    Math.log(relativeHumidity / 100) +
+    (a * temperatureC) / denominator;
+  const dewPointDenominator = a - gamma;
+  if (!Number.isFinite(gamma) || dewPointDenominator === 0) return null;
+
+  const dewPoint = (b * gamma) / dewPointDenominator;
+  if (
+    !Number.isFinite(dewPoint) ||
+    dewPoint < -90 ||
+    dewPoint > temperatureC
+  ) {
+    return null;
+  }
+
+  return Number(dewPoint.toFixed(1));
 }
 
 function average(values: number[]): number | null {
@@ -945,6 +986,7 @@ export async function GET(request: NextRequest) {
           pasture_name: string;
           temperature_c: number;
           dew_point_c: number;
+          dew_point_source: "provider" | "estimated_from_temperature_humidity";
           thi: number;
           reading_type: "forecast";
           forecast_time: string;
@@ -1021,7 +1063,26 @@ export async function GET(request: NextRequest) {
           const firstDetails = first?.data?.instant?.details;
           const temperature = finiteNumber(firstDetails?.air_temperature);
           const humidity = finiteNumber(firstDetails?.relative_humidity);
-          const dewPoint = finiteNumber(firstDetails?.dew_point_temperature);
+          const providerDewPoint = finiteNumber(firstDetails?.dew_point_temperature);
+          const validProviderDewPoint =
+            temperature !== null &&
+            providerDewPoint !== null &&
+            providerDewPoint >= -90 &&
+            providerDewPoint <= temperature &&
+            temperature <= 70;
+          const estimatedDewPoint =
+            !validProviderDewPoint && temperature !== null && humidity !== null
+              ? estimateDewPointC(temperature, humidity)
+              : null;
+          const dewPoint = validProviderDewPoint
+            ? providerDewPoint
+            : estimatedDewPoint;
+          const dewPointSource: WeatherCurrent["dew_point_source"] =
+            validProviderDewPoint
+              ? "provider"
+              : dewPoint !== null
+                ? "estimated_from_temperature_humidity"
+                : "unavailable";
           const windMps = finiteNumber(firstDetails?.wind_speed);
           const sourceDate =
             typeof weatherPayload?.properties?.meta?.updated_at === "string"
@@ -1051,13 +1112,16 @@ export async function GET(request: NextRequest) {
             preventiveContext.climate.data_available = true;
             preventiveContext.climate.source_date = sourceDate;
             preventiveContext.climate.reason = thermalIndex === null
-              ? "weather_dew_point_missing_for_thi"
-              : null;
+              ? "weather_dew_point_unavailable_for_thi"
+              : dewPointSource === "estimated_from_temperature_humidity"
+                ? "weather_dew_point_estimated_from_temperature_humidity"
+                : null;
             preventiveContext.climate.current_weather = {
               time: first.time,
               temperature_2m: temperature,
               relative_humidity_2m: humidity,
               dew_point_temperature: dewPoint,
+              dew_point_source: dewPointSource,
               temperature_humidity_index: thermalIndex,
               apparent_temperature: finiteNumber(
                 firstDetails?.apparent_air_temperature
@@ -1078,6 +1142,7 @@ export async function GET(request: NextRequest) {
                 pasture_name: weatherLocation.nome,
                 temperature_c: temperature,
                 dew_point_c: dewPoint,
+                dew_point_source: dewPointSource,
                 thi: thermalIndex,
                 reading_type: "forecast",
                 forecast_time: first.time,
