@@ -669,7 +669,7 @@ export async function GET(request: NextRequest) {
     const paddocksByName = new Map(
       paddocks
         .filter((paddock) => Boolean(paddock.nome?.trim()))
-        .map((paddock) => [paddock.nome.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), paddock])
+        .replace(/[\u0300-\u036f]/g, "")
     );
     const animalReference = (animalId: string | null) => {
       const animal = animalId ? animalsById.get(animalId) : undefined;
