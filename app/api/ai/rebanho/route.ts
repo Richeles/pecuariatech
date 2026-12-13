@@ -1241,9 +1241,14 @@ export async function GET(request: NextRequest) {
     };
 
     const configuredBaseUrl = process.env.PYTHON_API_URL?.trim();
+    const motorPiInternalToken = process.env.MOTOR_PI_INTERNAL_TOKEN?.trim();
 
     if (!configuredBaseUrl) {
       return runtimeUnavailable("python_api_url_missing");
+    }
+
+    if (!motorPiInternalToken) {
+      return runtimeUnavailable("motor_pi_internal_token_missing");
     }
 
     let baseUrl: URL;
@@ -1297,6 +1302,7 @@ export async function GET(request: NextRequest) {
           headers: {
             "Content-Type": "application/json",
             Accept: "application/json",
+            "X-PI-Internal-Token": motorPiInternalToken,
           },
           body: JSON.stringify(payload),
         }
