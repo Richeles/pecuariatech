@@ -102,6 +102,37 @@ export async function POST(request: NextRequest) {
       return rtvJsonError("assignment_failed", 500);
     }
 
+    // Compatibilidade: quando o produtor recebe uma carteira manual, registra
+    // a etapa no livro de indicações sem substituir origem/UTMs já capturados.
+    try {
+      const { data: existingIndication, error: lookupError } = await auth.service
+        .from("rtv_indicacoes")
+        .select("id")
+        .eq("produtor_user_id", produtorUserId)
+        .maybeSingle();
+
+      if (!lookupError && existingIndication) {
+        await auth.service
+          .from("rtv_indicacoes")
+          .update({ rtv_id: rtvId, vinculo_status: "vinculado" })
+          .eq("id", existingIndication.id);
+      } else if (!lookupError) {
+        await auth.service
+          .from("rtv_indicacoes")
+          .insert({
+            produtor_user_id: produtorUserId,
+            rtv_id: rtvId,
+            origem: "admin_manual",
+            vinculo_status: "vinculado",
+            etapa_funil: "novo_lead",
+          });
+      } else if (lookupError.code !== "42P01") {
+        console.warn("[ADMIN_RTV_CARTEIRA][INDICACAO]", lookupError.code);
+      }
+    } catch (indicationError) {
+      console.warn("[ADMIN_RTV_CARTEIRA][INDICACAO]", indicationError instanceof Error ? indicationError.name : "unknown_error");
+    }
+
     return NextResponse.json({ success: true, assignment: data }, {
       status: 201,
       headers: { "Cache-Control": "private, no-store" },

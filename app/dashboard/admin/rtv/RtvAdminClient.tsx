@@ -10,6 +10,36 @@ type Colaborador = {
   email: string;
   ativo: boolean;
   criado_em: string;
+  codigo_indicacao: string | null;
+};
+
+type Indicacao = {
+  id: string;
+  rtv_id: string | null;
+  rtv_nome: string | null;
+  produtor_user_id: string;
+  produtor_email: string;
+  codigo_indicacao: string | null;
+  origem: string;
+  vinculo_status: string;
+  etapa_funil: string;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  criado_em: string;
+};
+type RtvActivity = {
+  id: string;
+  rtv_id: string;
+  rtv_nome: string;
+  produtor_user_id: string;
+  produtor_email: string;
+  tipo: string;
+  titulo: string;
+  descricao: string | null;
+  status: string;
+  proxima_acao: string | null;
+  criado_em: string;
 };
 
 type Usuario = { id: string; email: string; created_at: string };
@@ -76,6 +106,8 @@ type ApiData = {
   usuarios_disponiveis: Usuario[];
   produtores_disponiveis: Usuario[];
   assinaturas_disponiveis: SubscriptionOption[];
+  indicacoes: Indicacao[];
+  atividades: RtvActivity[];
 };
 
 const inputClass = "min-h-11 w-full rounded-xl border border-[#cbd9ce] bg-white px-3 py-2 text-sm text-[#173222] outline-none focus:border-[#398052] focus:ring-2 focus:ring-[#398052]/15";
@@ -111,7 +143,7 @@ async function readError(response: Response) {
 
 export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
   const isEs = lang === "es";
-  const [data, setData] = useState<ApiData>({ colaboradores: [], usuarios_disponiveis: [], produtores_disponiveis: [], assinaturas_disponiveis: [] });
+  const [data, setData] = useState<ApiData>({ colaboradores: [], usuarios_disponiveis: [], produtores_disponiveis: [], assinaturas_disponiveis: [], indicacoes: [], atividades: [] });
   const [carteira, setCarteira] = useState<CarteiraItem[]>([]);
   const [vendas, setVendas] = useState<Venda[]>([]);
   const [comissoes, setComissoes] = useState<Comissao[]>([]);
@@ -142,7 +174,11 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
     const [rtvData, carteiraData, vendasData] = await Promise.all([
       rtvResponse.json(), carteiraResponse.json(), vendasResponse.json(),
     ]);
-    setData(rtvData);
+    setData({
+      ...rtvData,
+      indicacoes: rtvData.indicacoes ?? [],
+      atividades: rtvData.atividades ?? [],
+    });
     setCarteira(carteiraData.carteira ?? []);
     setVendas(vendasData.vendas ?? []);
     setComissoes(vendasData.comissoes ?? []);
@@ -252,9 +288,11 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
 
   return (
     <div className="space-y-8">
-      <div id="rtv-overview" className="scroll-mt-6 grid gap-4 sm:grid-cols-3">
+      <div id="rtv-overview" className="scroll-mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <Metric label={isEs ? "RTV activos" : "RTVs ativos"} value={String(ativos.length)} />
         <Metric label={isEs ? "Productores asignados" : "Produtores atribuídos"} value={String(carteiraAtiva.length)} />
+        <Metric label="Indicações" value={String(data.indicacoes.length)} />
+        <Metric label="Atividades registradas" value={String(data.atividades.length)} />
         <Metric label={isEs ? "Ventas atribuidas" : "Vendas atribuídas"} value={String(vendas.length)} />
       </div>
 
@@ -289,20 +327,65 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
       <section id="rtv-team" className="scroll-mt-6 rounded-2xl border border-[#dbe7de] bg-white p-6">
         <h2 className="text-lg font-black text-[#173222]">Colaboradores RTV</h2>
         <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[620px] text-left text-sm">
-            <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]"><tr><th className="py-3 pr-3">Nome</th><th className="py-3 pr-3">E-mail</th><th className="py-3 pr-3">Situação</th><th className="py-3">Ação</th></tr></thead>
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]"><tr><th className="py-3 pr-3">Nome</th><th className="py-3 pr-3">E-mail</th><th className="py-3 pr-3">Código do link</th><th className="py-3 pr-3">Situação</th><th className="py-3">Ação</th></tr></thead>
             <tbody>
               {data.colaboradores.map((item) => (
                 <tr key={item.id} className="border-b border-[#edf2ee]">
                   <td className="py-3 pr-3 font-semibold text-[#173222]">{item.nome}</td>
                   <td className="py-3 pr-3 text-[#557564]">{item.email}</td>
+                  <td className="py-3 pr-3 font-mono text-xs text-[#28553b]">{item.codigo_indicacao ?? "Disponível após ativação da migration"}</td>
                   <td className="py-3 pr-3"><span className={item.ativo ? "rounded-full bg-green-50 px-3 py-1 text-xs font-bold text-green-800" : "rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-600"}>{item.ativo ? "Ativo" : "Inativo"}</span></td>
                   <td className="py-3"><button type="button" className="text-sm font-bold text-[#28553b] underline" disabled={!!busy} onClick={() => void toggleRtv(item)}>{busy === item.id ? "Salvando..." : item.ativo ? "Desativar" : "Ativar"}</button></td>
                 </tr>
               ))}
-              {!data.colaboradores.length && <tr><td colSpan={4} className="py-6 text-center text-[#557564]">Nenhum colaborador RTV cadastrado.</td></tr>}
+              {!data.colaboradores.length && <tr><td colSpan={5} className="py-6 text-center text-[#557564]">Nenhum colaborador RTV cadastrado.</td></tr>}
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section id="rtv-monitor" className="scroll-mt-6 space-y-6 rounded-2xl border border-[#dbe7de] bg-white p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-black text-[#173222]">Monitoramento de indicações e atividades RTV</h2>
+            <p className="mt-1 text-sm text-[#557564]">Visão consolidada do Admin Master: todos os cadastros, origem, campanha, evolução do funil e atividades registradas pelos colaboradores.</p>
+          </div>
+          <button type="button" className={buttonClass} disabled={!!busy} onClick={() => void load().catch((err) => setError(err instanceof Error ? err.message : "Falha ao atualizar RTV."))}>Atualizar painel</button>
+        </div>
+        <div className="grid gap-6 xl:grid-cols-2">
+          <div className="min-w-0">
+            <h3 className="font-bold text-[#173222]">Indicações e origem dos cadastros</h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-xs">
+                <thead className="border-b border-[#dbe7de] uppercase text-[#557564]"><tr><th className="py-2 pr-2">RTV</th><th className="py-2 pr-2">Produtor</th><th className="py-2 pr-2">Origem / campanha</th><th className="py-2 pr-2">Vínculo</th><th className="py-2">Etapa</th></tr></thead>
+                <tbody>
+                  {data.indicacoes.slice(0, 100).map((item) => <tr key={item.id} className="border-b border-[#edf2ee]">
+                    <td className="py-2 pr-2">{item.rtv_nome ?? "—"}</td>
+                    <td className="py-2 pr-2">{item.produtor_email || item.produtor_user_id}</td>
+                    <td className="py-2 pr-2">{[item.origem, item.utm_source, item.utm_medium, item.utm_campaign].filter(Boolean).join(" · ")}</td>
+                    <td className="py-2 pr-2">{item.vinculo_status}</td>
+                    <td className="py-2">{item.etapa_funil}</td>
+                  </tr>)}
+                  {!data.indicacoes.length && <tr><td colSpan={5} className="py-5 text-center text-[#557564]">Nenhuma indicação registrada nesta fonte.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <h3 className="font-bold text-[#173222]">Atividades dos colaboradores</h3>
+            <div className="mt-3 space-y-2">
+              {data.atividades.slice(0, 60).map((item) => <article key={item.id} className="rounded-xl border border-[#edf2ee] p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div><p className="text-sm font-bold text-[#173222]">{item.titulo}</p><p className="mt-1 text-xs text-[#557564]">{item.rtv_nome} · {item.produtor_email || item.produtor_user_id} · {item.tipo}</p></div>
+                  <span className="rounded-full bg-[#edf5ef] px-2 py-1 text-[10px] font-bold text-[#28553b]">{item.status}</span>
+                </div>
+                {item.descricao && <p className="mt-2 whitespace-pre-wrap text-xs text-[#557564]">{item.descricao}</p>}
+                <p className="mt-2 text-[10px] text-[#718578]">{formatDate(item.criado_em)}{item.proxima_acao ? ` · Próxima ação: ${formatDate(item.proxima_acao)}` : ""}</p>
+              </article>)}
+              {!data.atividades.length && <p className="py-5 text-center text-sm text-[#557564]">Nenhuma atividade registrada.</p>}
+            </div>
+          </div>
         </div>
       </section>
 
