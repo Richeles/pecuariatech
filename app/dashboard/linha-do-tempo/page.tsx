@@ -13,7 +13,7 @@ import {
   YAxis,
 } from "recharts";
 
-type ModuleKey = "financeiro" | "rebanho" | "pastagem" | "engorda" | "icbc";
+type ModuleKey = "financeiro" | "rebanho" | "pastagem" | "engorda" | "nutricao" | "sensores" | "icbc";
 type TimelineEvent = {
   id: string;
   occurredAt: string;
@@ -58,6 +58,8 @@ const FILTERS: Array<{ value: ModuleKey | "todos"; label: string }> = [
   { value: "rebanho", label: "Rebanho" },
   { value: "pastagem", label: "Pastagem e piquetes" },
   { value: "engorda", label: "Engorda" },
+  { value: "nutricao", label: "Nutrição" },
+  { value: "sensores", label: "Sensores" },
   { value: "icbc", label: "ICBC" },
 ];
 
@@ -71,6 +73,8 @@ function moduleClass(module: ModuleKey) {
     case "rebanho": return "border-sky-400/30 bg-sky-400/10 text-sky-200";
     case "pastagem": return "border-lime-400/30 bg-lime-400/10 text-lime-200";
     case "engorda": return "border-amber-400/30 bg-amber-400/10 text-amber-200";
+    case "nutricao": return "border-pink-400/30 bg-pink-400/10 text-pink-200";
+    case "sensores": return "border-cyan-400/30 bg-cyan-400/10 text-cyan-200";
     default: return "border-violet-400/30 bg-violet-400/10 text-violet-200";
   }
 }
@@ -286,12 +290,14 @@ export default function LinhaDoTempo() {
           <div className="rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-sm text-red-100">{error}</div>
         )}
 
-        <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
           <Card title="Eventos disponíveis" value={timeline ? String(timeline.summary?.totalEvents ?? 0) : "—"} note="Fontes integradas e vinculadas" />
           <Card title="Financeiro" value={timeline ? String(byModule?.financeiro ?? 0) : "—"} note={sources.financeiro?.status ?? "Consultando"} />
           <Card title="Rebanho" value={timeline ? String(byModule?.rebanho ?? 0) : "—"} note={sources.rebanho?.status ?? "Consultando"} />
           <Card title="Pastagem e piquetes" value={timeline ? String(byModule?.pastagem ?? 0) : "—"} note={sources.pastagem?.status ?? "Consultando"} />
           <Card title="Engorda" value={timeline ? String(byModule?.engorda ?? 0) : "—"} note={sources.engorda?.status ?? "Consultando"} />
+          <Card title="Nutrição" value={timeline ? String(byModule?.nutricao ?? 0) : "—"} note={sources.nutricao?.status ?? "Consultando"} />
+          <Card title="Sensores" value={timeline ? String(byModule?.sensores ?? 0) : "—"} note={sources.sensores?.status ?? "Consultando"} />
         </section>
 
         <section className="space-y-3">
