@@ -1,0 +1,42 @@
+name: Auditoria Playwright ESR
+on:
+  push:
+    branches: [ci/playwright-auditoria-esr]
+    paths: ['.github/workflows/auditoria-playwright-esr.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: auditoria-playwright-esr
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar navegador somente no runner
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Verificar produção sem gravações
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+          const base = 'https://www.pecuariatech.com';
+          const browser = await chromium.launch();
+          try {
+            const page = await browser.newPage();
+            const home = await page.goto(base, {waitUntil:'domcontentloaded',timeout:30000});
+            assert(home && home.ok(), 'Página pública indisponível');
+            for (const path of ['/api/engorda','/api/engorda/animais','/api/financeiro/basico']) {
+              const response = await page.request.get(base + path, {maxRedirects:0,timeout:20000});
+              assert([401,403].includes(response.status()), path + ': proteção esperada 401/403, recebido '+response.status());
+              console.log(path + ': acesso anônimo bloqueado');
+            }
+            console.log('Smoke público concluído. Sessão autenticada não testada.');
+          } finally { await browser.close(); }
+          JS
