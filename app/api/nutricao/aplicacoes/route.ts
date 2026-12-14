@@ -1,3 +1,8 @@
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { LinhaPlanilhaInvalida } from "@/app/services/importacao/registroPlanilha";
+import { acompanharDietaLote } from "@/app/services/nutricao/acompanharDietaLote";
+import { importarDieta } from "@/app/services/nutricao/importarDieta";
+
 import {
   getNutricaoContext,
   nutricaoJson,
@@ -158,6 +163,23 @@ export async function GET(request: Request) {
   try {
     const { db, userId } = auth.context;
     const params = new URL(request.url).searchParams;
+    if (params.has("engorda_id")) {
+      const acesso = await requireNonRtvOperationalAccess();
+      if (!acesso.allowed || acesso.userId !== userId) {
+        return nutricaoJson({ ok: false, error: "Acesso operacional indisponível." }, 403);
+      }
+
+      const lote = validarUuid(params.get("engorda_id"), "engorda_id");
+      const inicio = validarData(params.get("inicio"), "inicio");
+      const fim = validarData(params.get("fim"), "fim");
+      if (fim < inicio || Date.parse(fim) - Date.parse(inicio) > 91 * 86_400_000) {
+        return nutricaoJson({ ok: false, error: "Selecione um período de até 92 dias." }, 400);
+      }
+
+      const serie = await acompanharDietaLote(db, userId, lote, inicio, fim);
+      return serie ? nutricaoJson({ ok: true, data: serie })
+        : nutricaoJson({ ok: false, error: "Lote não encontrado nesta fazenda." }, 404);
+    }
 
     const animalId = params.get("animal_id");
     const piqueteId = params.get("piquete_id");
@@ -233,6 +255,9 @@ export async function GET(request: Request) {
 
     return nutricaoJson({ ok: true, data: enriched });
   } catch (error) {
+    if (error instanceof ValidationError || error instanceof LinhaPlanilhaInvalida) {
+      return nutricaoJson({ ok: false, error: error.message }, 400);
+    }
     console.error("[NUTRICAO][APLICACOES][GET][INTERNAL]", error);
     return nutricaoJson({ ok: false, error: "Erro interno." }, 500);
   }
@@ -250,6 +275,14 @@ export async function POST(request: Request) {
     }
 
     const { db, userId } = auth.context;
+
+    if (body.action === "importar_dieta") {
+      const acesso = await requireNonRtvOperationalAccess();
+      if (!acesso.allowed || acesso.userId !== userId) {
+        return nutricaoJson({ ok: false, error: "Acesso operacional indisponível." }, 403);
+      }
+      return nutricaoJson({ ok: true, ...await importarDieta(db, userId, body.linhas) }, 201);
+    }
 
     const itemId = validarUuid(body.item_id, "item_id");
     const animalId = optionalUuid(body.animal_id, "animal_id");
@@ -296,7 +329,7 @@ export async function POST(request: Request) {
 
     return nutricaoJson({ ok: true, data }, 201);
   } catch (error) {
-    if (error instanceof ValidationError) {
+    if (error instanceof ValidationError || error instanceof LinhaPlanilhaInvalida) {
       return nutricaoJson({ ok: false, error: error.message }, 400);
     }
 

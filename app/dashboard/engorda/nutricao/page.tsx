@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import NutricaoFichaEvidencias from "./NutricaoFichaEvidencias";
+import DiarioDieta from "./DiarioDieta";
+import ImportacaoOperacional from "@/app/dashboard/components/ImportacaoOperacional";
+import { DIETA_COLUNAS } from "@/app/lib/importacao-operacional";
 
 /* =====================================================
    TIPOS — CONTRATO DAS APIs DE NUTRIÇÃO
@@ -512,6 +515,20 @@ export default function NutricaoDashboard() {
       </section>
 
       <NutricaoFichaEvidencias />
+
+      <div className="space-y-4">
+        <ImportacaoOperacional
+          titulo="Importar dietas diárias"
+          orientacao="Use os nomes exatos do catálogo e o brinco ou nome do piquete. A dose se repete da data inicial à final. Com a data final em branco, vale apenas no dia inicial."
+          colunas={DIETA_COLUNAS}
+          obrigatorias={["item", "dose_dia", "unidade_dose", "data_inicio"]}
+          endpoint="/api/nutricao/aplicacoes"
+          action="importar_dieta"
+          onSuccess={() => setRecarregar(atual => atual + 1)}
+        />
+
+        <DiarioDieta revisao={recarregar} />
+      </div>
 
       {/* ERRO DE CONSULTA */}
 

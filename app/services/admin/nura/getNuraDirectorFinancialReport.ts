@@ -70,6 +70,7 @@ export type NuraDirectorFinancialReport =
       authorized: true;
       generatedAt: string;
       scope: NuraFinanceScope;
+      competencia?: { mes: string; receitas: number | null; despesas: number | null; resultado: number | null };
       complete: boolean;
       period: { firstDate: string | null; lastDate: string | null };
       page: { current: number; pageSize: number; totalPages: number; totalRecords: number };
@@ -232,6 +233,7 @@ export async function getNuraDirectorFinancialReport(options?: {
   pageSize?: number;
   scope?: NuraFinanceScope;
   includeAllForNura?: boolean;
+  competencia?: string;
 }): Promise<NuraDirectorFinancialReport> {
   const authorization = await requireAdminMaster();
   if (authorization.status !== 200) {
@@ -265,12 +267,20 @@ export async function getNuraDirectorFinancialReport(options?: {
     ? options!.scope!
     : "all";
   const includeAllForNura = options?.includeAllForNura === true;
+  const mes = !includeAllForNura && (scope === "all" || scope === "admin_master") ? options?.competencia : undefined;
+  const primeiroDia = mes ? `${mes}-01` : null;
+  const proximoMes = primeiroDia ? new Date(`${primeiroDia}T00:00:00Z`) : null;
+  if (proximoMes) proximoMes.setUTCMonth(proximoMes.getUTCMonth() + 1);
+  const fimExclusivo = proximoMes?.toISOString().slice(0, 10);
+  const filtrarMes = (query: any) => primeiroDia && fimExclusivo
+    ? query.gte("data", primeiroDia).lt("data", fimExclusivo)
+    : query;
   const db = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   }) as any;
 
   try {
-    const [adminSummaryResult, producerSummaryResult, totalCountResult, adminCountResult, legacy, gateway] = await Promise.all([
+    const [adminSummaryResult, producerSummaryResult, totalCountResult, adminCountResult, legacy, gateway, totalMes] = await Promise.all([
       db.from("vw_financeiro_resumo")
         .select("total_receitas,total_despesas,lucro,qtde_receitas,qtde_despesas", { count: "exact" })
         .eq("user_id", authorization.userId)
@@ -280,9 +290,11 @@ export async function getNuraDirectorFinancialReport(options?: {
         .neq("user_id", authorization.userId)
         .limit(5000),
       db.from("financeiro_movimentos_unificados_view").select("id", { count: "exact", head: true }),
-      db.from("financeiro_movimentos_unificados_view").select("id", { count: "exact", head: true }).eq("user_id", authorization.userId),
+      filtrarMes(db.from("financeiro_movimentos_unificados_view").select("id", { count: "exact", head: true }).eq("user_id", authorization.userId)),
       readLegacyMovements(db),
       readGatewayEvents(db),
+      mes ? db.from("financeiro_mensal_view").select("receita_total,custo_total,resultado_operacional")
+        .eq("user_id", authorization.userId).eq("periodo", mes).maybeSingle() : null,
     ]);
 
     if (adminSummaryResult.error) throw new Error(adminSummaryResult.error.code ?? "admin_finance_summary_query_failed");
@@ -320,7 +332,7 @@ export async function getNuraDirectorFinancialReport(options?: {
       .order("origem", { ascending: true });
 
     if (filterScope === "all" || filterScope === "admin_master") {
-      movementQuery = movementQuery.eq("user_id", authorization.userId);
+      movementQuery = filtrarMes(movementQuery.eq("user_id", authorization.userId));
     } else {
       movementQuery = null;
     }
@@ -363,8 +375,8 @@ export async function getNuraDirectorFinancialReport(options?: {
       officialDateRange = { firstDate: dates[0] ?? null, lastDate: dates[dates.length - 1] ?? null };
     } else {
       const [oldest, newest] = await Promise.all([
-        db.from("financeiro_movimentos_unificados_view").select("data").eq("user_id", authorization.userId).not("data", "is", null).order("data", { ascending: true }).limit(1),
-        db.from("financeiro_movimentos_unificados_view").select("data").eq("user_id", authorization.userId).not("data", "is", null).order("data", { ascending: false }).limit(1),
+        filtrarMes(db.from("financeiro_movimentos_unificados_view").select("data").eq("user_id", authorization.userId).not("data", "is", null).order("data", { ascending: true }).limit(1)),
+        filtrarMes(db.from("financeiro_movimentos_unificados_view").select("data").eq("user_id", authorization.userId).not("data", "is", null).order("data", { ascending: false }).limit(1)),
       ]);
       if (!oldest.error && !newest.error) {
         officialDateRange = {
@@ -419,6 +431,12 @@ export async function getNuraDirectorFinancialReport(options?: {
       authorized: true,
       generatedAt,
       scope,
+      ...(mes ? { competencia: {
+        mes,
+        receitas: nullableNumber(totalMes?.data?.receita_total),
+        despesas: nullableNumber(totalMes?.data?.custo_total),
+        resultado: nullableNumber(totalMes?.data?.resultado_operacional),
+      } } : {}),
       complete: summaryComplete && officialComplete &&
         legacy.status !== "partial" && gateway.status !== "unavailable",
       period: officialDateRange,
@@ -441,7 +459,9 @@ export async function getNuraDirectorFinancialReport(options?: {
             : `A conta Admin Master possui ${adminMovementCount} movimentos; ${pageRows.length} foram incluídos no contexto da IA. Nenhum lançamento individual de produtor foi enviado.`
           : filterScope === "other_tenants"
             ? "Produtores: visualização exclusivamente agregada. Lançamentos, titulares identificáveis, descrições e valores individuais não são disponibilizados."
-            : "Histórico próprio do Admin Master, sem filtro de datas; produtores são apresentados somente por contagens agregadas.",
+            : mes
+              ? "Lançamentos do Admin Master na competência selecionada."
+              : "Histórico próprio do Admin Master, sem filtro de datas; produtores são apresentados somente por contagens agregadas.",
       },
       summary: {
         adminMaster: adminSummary,
@@ -462,7 +482,7 @@ export async function getNuraDirectorFinancialReport(options?: {
       },
       coverage,
       notes: [
-        "Não há filtro de data aplicado ao razão oficial. A data inicial e final refletem o histórico encontrado na fonte.",
+        mes ? "A competência filtra os lançamentos próprios. Os demais resumos são históricos." : "Não há filtro de data aplicado ao razão oficial. A data inicial e final refletem o histórico encontrado na fonte.",
         "Dados financeiros individuais dos produtores são restritos. A Diretoria recebe somente quantidade de registros, titulares, receitas e despesas; valores, descrições e lançamentos não são expostos.",
         "Fontes legadas aparecem apenas por contagem, sem valores ou descrições, até conciliação de titularidade e duplicidade.",
         "Eventos do Mercado Pago são evidências de gateway, não lançamentos contábeis ou comprovação automática de liquidação.",

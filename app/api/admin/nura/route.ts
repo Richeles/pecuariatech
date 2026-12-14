@@ -25,6 +25,10 @@ export async function GET(req: NextRequest) {
       const pageSizeParam = Number(req.nextUrl.searchParams.get("pageSize") ?? 50);
       const safePage = Number.isFinite(pageParam) && pageParam > 0 ? Math.floor(pageParam) : 1;
       const safePageSize = Number.isFinite(pageSizeParam) && pageSizeParam > 0 ? Math.floor(pageSizeParam) : 50;
+      const competencia = req.nextUrl.searchParams.get("competencia");
+      if (competencia !== null && !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(competencia)) {
+        return NextResponse.json({ ok: false, error: "Competência inválida." }, { status: 400, headers });
+      }
       const scopeParam = req.nextUrl.searchParams.get("scope");
       const safeScope = ["all", "admin_master", "other_tenants", "legacy"].includes(scopeParam ?? "")
         ? scopeParam as "all" | "admin_master" | "other_tenants" | "legacy"
@@ -33,6 +37,7 @@ export async function GET(req: NextRequest) {
         page: safePage,
         pageSize: safePageSize,
         scope: safeScope,
+        competencia: competencia ?? undefined,
       });
 
       if (financeReport.authorized === false) {

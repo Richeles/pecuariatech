@@ -31,6 +31,7 @@ export async function GET(request: Request) {
     const { db, userId } = auth.context;
     const params = new URL(request.url).searchParams;
     const animalId = params.get("animal_id");
+    const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
     if (animalId && !UUID.test(animalId)) {
       return nutricaoJson({ ok: false, error: "animal_id inválido." }, 400);
@@ -43,6 +44,8 @@ export async function GET(request: Request) {
       })
       .eq("owner_id", userId)
       .eq("ativo", true)
+      .lte("data_inicio", hoje)
+      .or(`data_fim.is.null,data_fim.gte.${hoje}`)
       .order("data_inicio", { ascending: false })
       .limit(2000);
 

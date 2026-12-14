@@ -1,0 +1,41 @@
+name: Importação operacional da NURA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/nura-importacao-operacional.yml'
+      - 'app/api/admin/nura/route.ts'
+      - 'app/api/nutricao/**'
+      - 'app/api/rebanho/route.ts'
+      - 'app/dashboard/admin/nura/**'
+      - 'app/dashboard/components/ImportacaoOperacional.tsx'
+      - 'app/dashboard/engorda/nutricao/**'
+      - 'app/dashboard/rebanho/components/cognitivo/**'
+      - 'app/lib/importacao-operacional.ts'
+      - 'app/services/admin/nura/getNuraDirectorFinancialReport.ts'
+      - 'app/services/engorda/serieGmd.ts'
+      - 'app/services/importacao/**'
+      - 'app/services/nutricao/**'
+      - 'app/services/rebanho/importarHistoricoSanitario.ts'
+      - 'tests/nura-importacao.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  validar-importacao:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: node --experimental-strip-types --test tests/nura-importacao.test.mjs
+      - run: npm ci --no-audit --no-fund
+      - run: npm exec -- next typegen
+      - run: npm exec -- tsc --noEmit
