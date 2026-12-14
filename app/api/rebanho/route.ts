@@ -3,6 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { LinhaPlanilhaInvalida } from "@/app/services/importacao/registroPlanilha";
+import { importarHistoricoSanitario } from "@/app/services/rebanho/importarHistoricoSanitario";
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 async function getAuthenticatedClient() {
@@ -698,6 +700,23 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
+
+    if (body?.action === "importar_vacinacao" || body?.action === "importar_sanidade") {
+      if (authorization.userId !== user.id) {
+        return NextResponse.json({ ok: false, error: "Acesso operacional indisponível." }, { status: 403 });
+      }
+      try {
+        const resultado = await importarHistoricoSanitario(
+          createAdminDataClient(), user.id, currentDateOnlyInBrazil(), body.action === "importar_vacinacao", body.linhas,
+        );
+        return NextResponse.json({ ok: true, ...resultado }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
+      } catch (error) {
+        if (error instanceof LinhaPlanilhaInvalida) {
+          return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+        }
+        throw error;
+      }
+    }
 
     if (body?.action === "registrar_movimentacao_piquete") {
       const pastureGate = await requireBenefitSSR("pastagem", req);

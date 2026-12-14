@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import ImportacaoOperacional from "@/app/dashboard/components/ImportacaoOperacional";
+import { SANIDADE_COLUNAS, VACINA_COLUNAS } from "@/app/lib/importacao-operacional";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type PreventiveAlert = {
@@ -1144,6 +1146,18 @@ export default function CentroCognitivoRebanho({
             </div>
 
             {activeTopic === "vaccination" && (
+              <ImportacaoOperacional
+                titulo="Importar vacinação"
+                orientacao="Use o brinco cadastrado e informe a vacina aplicada, a data e, se registrada, a próxima dose."
+                colunas={VACINA_COLUNAS}
+                obrigatorias={["brinco", "imunogeno", "data_aplicacao"]}
+                endpoint="/api/rebanho"
+                action="importar_vacinacao"
+                onSuccess={onRefresh}
+              />
+            )}
+
+            {activeTopic === "vaccination" && (
               <div className="space-y-3 p-4 md:p-5">
                 {records?.sanitary_calendar && (
                   <div className="space-y-3 rounded-xl border border-[#355C46] bg-[#183D2C] p-4">
@@ -1740,6 +1754,18 @@ export default function CentroCognitivoRebanho({
                   <Link href="/pt/dashboard/pastagem" className="rounded-lg border border-[#3D7557] bg-[#1D4935] px-3 py-2 text-[11px] font-bold text-[#8DE0BF]">Abrir Pastagem →</Link>
                 </div>
               </div>
+            )}
+
+            {activeTopic === "health" && (
+              <ImportacaoOperacional
+                titulo="Importar ocorrências sanitárias"
+                orientacao="Use o brinco cadastrado e registre a data de exame, vermifugação, tratamento ou mortalidade."
+                colunas={SANIDADE_COLUNAS}
+                obrigatorias={SANIDADE_COLUNAS}
+                endpoint="/api/rebanho"
+                action="importar_sanidade"
+                onSuccess={onRefresh}
+              />
             )}
 
             {activeTopic === "health" ? (

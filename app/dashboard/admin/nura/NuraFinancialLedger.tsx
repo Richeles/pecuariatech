@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+
+const UploadPlanilha = dynamic(() => import("../../components/UploadPlanilha"));
 
 type Scope = "all" | "admin_master" | "other_tenants" | "legacy";
 type Status = "available" | "empty" | "partial" | "unavailable";
@@ -27,6 +30,7 @@ type SourceAudit = {
 };
 
 type Report = {
+  competencia?: { mes: string; receitas: number | null; despesas: number | null; resultado: number | null };
   authorized: true;
   generatedAt: string;
   scope: Scope;
@@ -114,6 +118,8 @@ const scopeLabel: Record<Scope, string> = {
 export default function NuraFinancialLedger() {
   const [scope, setScope] = useState<Scope>("all");
   const [page, setPage] = useState(1);
+  const [competencia, setCompetencia] = useState("");
+  const [revisao, setRevisao] = useState(0);
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +134,7 @@ export default function NuraFinancialLedger() {
         pageSize: "50",
         scope,
       });
+      if (competencia && (scope === "admin_master" || scope === "all")) query.set("competencia", competencia);
       const response = await fetch("/api/admin/nura?" + query.toString(), {
         method: "GET",
         credentials: "same-origin",
@@ -145,11 +152,11 @@ export default function NuraFinancialLedger() {
     } finally {
       setLoading(false);
     }
-  }, [page, scope]);
+  }, [page, scope, competencia]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, revisao]);
 
   const totalRecords =
     scope === "legacy"
@@ -227,6 +234,16 @@ export default function NuraFinancialLedger() {
         </div>
       </header>
 
+      <div className="space-y-3 border-b border-[#b8cbb8] p-5">
+        <h3 className="font-bold text-[#173b27]">Importar financeiro do Admin Master</h3>
+        <p className="text-sm text-[#405d48]">Use as datas originais das movimentações. Depois da importação, selecione a competência para revisar o mês.</p>
+        <UploadPlanilha tipo="financeiro" onSuccess={() => {
+          setScope("admin_master");
+          setPage(1);
+          setRevisao(valor => valor + 1);
+        }} />
+      </div>
+
       {error ? (
         <div className="m-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900" role="alert">
           {error}
@@ -294,6 +311,14 @@ export default function NuraFinancialLedger() {
                       : totalRecords.toLocaleString("pt-BR") + " registro(s) próprios na fonte filtrada."}
               </p>
             </div>
+            {showAdminRows && (
+              <label className="flex flex-col gap-1 text-xs font-bold text-[#405d48]">
+                Competência do Admin Master
+                <input type="month" value={competencia}
+                  className="rounded-xl border border-[#b8cbb8] bg-[#e6eee5] px-3 py-2 text-sm text-[#173b27]"
+                  onChange={event => { setCompetencia(event.target.value); setPage(1); }} />
+              </label>
+            )}
             <label className="flex flex-col gap-1 text-xs font-bold text-[#405d48]">
               Escopo da consulta
               <select
@@ -311,6 +336,14 @@ export default function NuraFinancialLedger() {
               </select>
             </label>
           </div>
+
+          {report.competencia && showAdminRows && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Metric label="Receitas da competência" value={money(report.competencia.receitas)} />
+              <Metric label="Despesas da competência" value={money(report.competencia.despesas)} />
+              <Metric label="Resultado da competência" value={money(report.competencia.resultado)} />
+            </div>
+          )}
 
           {scope === "other_tenants" ? (
             <section className="rounded-2xl border border-[#b8cbb8] bg-[#e3ece2] p-5">
