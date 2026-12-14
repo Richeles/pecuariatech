@@ -8,9 +8,14 @@ export async function GET() {
   const result = await getRtvContext();
 
   if ("error" in result) {
+    // A ausência de vínculo é um resultado válido da consulta de identidade.
+    const status = result.status === 403 && result.error === "rtv_not_active"
+      ? 200
+      : result.status;
+
     return NextResponse.json(
       { is_rtv: false, reason: result.error },
-      { status: result.status, headers: { "Cache-Control": "private, no-store" } }
+      { status, headers: { "Cache-Control": "private, no-store" } }
     );
   }
 
