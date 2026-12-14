@@ -541,6 +541,73 @@ export async function GET(req: NextRequest) {
       engordaAssociationStatus = "available";
     }
 
+    const currentPaddockByAnimal = new Map<
+      string,
+      {
+        id: string;
+        piquete_id: string;
+        pastagem_id: string;
+        data_entrada: string;
+        piquete_nome: string;
+        pastagem_nome: string | null;
+      }
+    >();
+
+    if (ownedAnimalIds.length > 0) {
+      try {
+        const adminDb = createAdminDataClient();
+        const { data: locations, error: locationError } = await adminDb
+          .from("animal_piquete_historico")
+          .select("id,animal_id,piquete_id,pastagem_id,data_entrada")
+          .eq("user_id", user.id)
+          .is("data_saida", null)
+          .in("animal_id", ownedAnimalIds);
+
+        if (locationError) {
+          console.error("[REBANHO][CURRENT_PADDOCK]", locationError.code);
+        } else {
+          const paddockIds = [...new Set((locations ?? []).map((row) => row.piquete_id))];
+          const pastureIds = [...new Set((locations ?? []).map((row) => row.pastagem_id))];
+          const [paddocksResult, pasturesResult] = await Promise.all([
+            paddockIds.length
+              ? adminDb.from("piquetes").select("id,nome").eq("user_id", user.id).in("id", paddockIds)
+              : Promise.resolve({ data: [], error: null }),
+            pastureIds.length
+              ? adminDb.from("pastagem").select("id,nome").eq("user_id", user.id).in("id", pastureIds)
+              : Promise.resolve({ data: [], error: null }),
+          ]);
+
+          if (paddocksResult.error || pasturesResult.error) {
+            console.error(
+              "[REBANHO][CURRENT_PADDOCK_ENRICH]",
+              paddocksResult.error?.code,
+              pasturesResult.error?.code
+            );
+          } else {
+            const paddockById = new Map((paddocksResult.data ?? []).map((row) => [row.id, row]));
+            const pastureById = new Map((pasturesResult.data ?? []).map((row) => [row.id, row]));
+            for (const location of locations ?? []) {
+              const paddock = paddockById.get(location.piquete_id);
+              if (!paddock) continue;
+              currentPaddockByAnimal.set(location.animal_id, {
+                id: location.id,
+                piquete_id: location.piquete_id,
+                pastagem_id: location.pastagem_id,
+                data_entrada: location.data_entrada,
+                piquete_nome: paddock.nome,
+                pastagem_nome: pastureById.get(location.pastagem_id)?.nome ?? null,
+              });
+            }
+          }
+        }
+      } catch (locationFailure) {
+        console.error(
+          "[REBANHO][CURRENT_PADDOCK][INTERNAL]",
+          locationFailure instanceof Error ? locationFailure.message : "unknown_error"
+        );
+      }
+    }
+
     const rows = (data || []).map((item) => {
       let sexoNormalizado = item.sexo || "—";
 
@@ -560,6 +627,8 @@ export async function GET(req: NextRequest) {
         status_biologico: "Ativo",
         movimentacao_local:
           item.piquete_atual || item.lote || "—",
+        piquete_atual: item.piquete_atual ?? null,
+        localizacao_atual: currentPaddockByAnimal.get(item.id) ?? null,
         telemetria: latestTelemetryByAnimal.get(item.id) ?? {},
         engorda_association_status: engordaAssociationStatus,
         engorda_atual: activeEngordaByAnimal.get(item.id) ?? null,
@@ -630,6 +699,106 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
 
+    if (body?.action === "registrar_movimentacao_piquete") {
+      const pastureGate = await requireBenefitSSR("pastagem", req);
+      if (!pastureGate.allowed) {
+        return NextResponse.json(
+          { ok: false, error: pastureGate.reason },
+          { status: pastureGate.httpStatus, headers: { "Cache-Control": "private, no-store" } }
+        );
+      }
+
+      const animalId = String(body.animal_id ?? "").trim();
+      const paddockId = String(body.piquete_id ?? "").trim();
+      const entryDate = body.data_entrada;
+      const note = asTrimmedText(body.observacoes, 1000);
+
+      if (!isUuid(animalId) || !isUuid(paddockId)) {
+        return NextResponse.json(
+          { ok: false, error: "Selecione um animal e um piquete válidos." },
+          { status: 400 }
+        );
+      }
+      if (!isValidDateOnly(entryDate) || entryDate > currentDateOnlyInBrazil()) {
+        return NextResponse.json(
+          { ok: false, error: "Informe uma data válida, não futura, para a localização." },
+          { status: 400 }
+        );
+      }
+      if (body.observacoes !== undefined && body.observacoes !== null &&
+          typeof body.observacoes !== "string") {
+        return NextResponse.json(
+          { ok: false, error: "Observação de movimentação inválida." },
+          { status: 400 }
+        );
+      }
+
+      const adminDb = createAdminDataClient();
+      const { data: locationId, error: locationError } = await adminDb.rpc(
+        "registrar_movimentacao_animal_piquete",
+        {
+          p_user_id: user.id,
+          p_animal_id: animalId,
+          p_piquete_id: paddockId,
+          p_data_entrada: entryDate,
+          p_observacoes: note,
+          p_confirmar_piquete_textual: body.confirmar_piquete_atual === true,
+        }
+      );
+
+      if (locationError) {
+        console.error("[REBANHO][PADDOCK_MOVE]", locationError.code, locationError.message);
+        const message = locationError.message ?? "";
+        const conflict = [
+          "legacy_paddock_mismatch_confirmation_required",
+          "paddock_change_confirmation_required",
+          "location_change_must_follow_current_start",
+          "location_event_precedes_current_location",
+          "animal_location_period_overlap",
+        ].some((reason) => message.includes(reason));
+        const notFound = [
+          "animal_owner_not_found",
+          "paddock_not_owned_or_not_linked_to_pasture",
+        ].some((reason) => message.includes(reason));
+        const invalid = [
+          "location_required_fields_missing",
+          "location_note_too_long",
+        ].some((reason) => message.includes(reason));
+        return NextResponse.json(
+          {
+            ok: false,
+            error: conflict
+              ? "Confirme a localização atual ou corrija a data da movimentação."
+              : notFound
+                ? "Animal ou piquete não encontrado nesta fazenda."
+                : invalid
+                  ? "Os dados da movimentação são inválidos."
+                  : "Não foi possível registrar a localização do animal.",
+          },
+          { status: conflict ? 409 : notFound ? 404 : invalid ? 400 : 500 }
+        );
+      }
+
+      const { data: location, error: readError } = await adminDb
+        .from("animal_piquete_historico")
+        .select("id,animal_id,piquete_id,pastagem_id,data_entrada,data_saida,observacoes")
+        .eq("id", locationId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (readError || !location) {
+        console.error("[REBANHO][PADDOCK_MOVE][READBACK]", readError?.code);
+        return NextResponse.json(
+          { ok: false, error: "A movimentação foi registrada, mas não foi possível confirmar a leitura." },
+          { status: 500 }
+        );
+      }
+
+      return NextResponse.json(
+        { ok: true, message: "Localização individual registrada e histórico preservado.", data: location },
+        { status: 201, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
 
     if (
       body?.action === "criar_acao_preventiva" ||
