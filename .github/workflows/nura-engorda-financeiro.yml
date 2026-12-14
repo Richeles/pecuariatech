@@ -1,0 +1,32 @@
+name: NURA, Engorda e Financeiro
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/nura-engorda-financeiro.yml'
+      - 'app/api/engorda/route.ts'
+      - 'app/api/nura/route.ts'
+      - 'app/dashboard/engorda/nutricao/NutricaoFichaEvidencias.tsx'
+      - 'app/services/engorda/gmdFromAssociation.ts'
+      - 'app/services/engorda/getContextoNuraLote.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    name: Contratos TypeScript e rotas Next.js
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm exec -- next typegen
+      - run: npm exec -- tsc --noEmit
