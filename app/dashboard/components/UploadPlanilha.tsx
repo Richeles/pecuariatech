@@ -90,12 +90,13 @@ type Props = {
   tipo: "rebanho" | "financeiro" | "pastagem" | "engorda" | "auto";
   onSuccess?: () => void;
   onError?: (msg: string) => void;
+  formatosNura?: boolean;
 };
 
 // ============================================================
 // COMPONENTE PRINCIPAL – IMPLANTAR FAZENDA (EQUAÇÃO X)
 // ============================================================
-export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
+export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura = false }: Props) {
   const [loading, setLoading] = useState(false);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [mensagem, setMensagem] = useState<string>("");
@@ -196,6 +197,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
     // DOCX tabular pode alimentar os quatro módulos; TXT/MD permanecem
     // restritos a rascunhos financeiros, sem converter texto livre em cadastros.
     if (ext === "docx") return true;
+    if (formatosNura && (ext === "ods" || ext === "tsv")) return true;
     if (
       (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") &&
       ["txt", "md"].includes(ext || "")
@@ -248,7 +250,21 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
       // A identidade e os benefícios são validados pelo gateway server-side.
       const finalTipo = tipoEfetivo;
       const formData = new FormData();
-      formData.append("file", arquivo);
+      let arquivoMotor = arquivo;
+      const extensao = arquivo.name.split(".").pop()?.toLowerCase();
+      if (formatosNura && extensao === "ods") {
+        if (arquivo.size > 2 * 1024 * 1024) throw new Error("Use uma planilha ODS de até 2 MB.");
+        const xlsx = await import("xlsx");
+        const livro = xlsx.read(await arquivo.arrayBuffer(), { type: "array" });
+        const planilha = xlsx.write(livro, { bookType: "xlsx", type: "array" });
+        arquivoMotor = new File([planilha], arquivo.name.replace(/\.ods$/i, ".xlsx"), {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        });
+        if (arquivoMotor.size > 4 * 1024 * 1024) throw new Error("Divida a planilha em arquivos menores antes de importar.");
+      } else if (formatosNura && extensao === "tsv") {
+        arquivoMotor = new File([arquivo], arquivo.name.replace(/\.tsv$/i, ".csv"), { type: "text/csv" });
+      }
+      formData.append("file", arquivoMotor);
       formData.append("tipo", finalTipo);
 
       console.log("📤 Enviando arquivo ao gateway autenticado:", {
@@ -825,7 +841,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
               >
                 <div className="text-3xl">📊</div>
                 <div className={`text-sm font-bold ${modoOrigem === "excel" ? "text-[#34D399]" : "text-[#A7F3D0]/60"}`}>
-                  Excel (.xlsx)
+                  {formatosNura ? "Excel / LibreOffice" : "Excel (.xlsx)"}
                 </div>
                 <div className="text-[8px] text-[#A7F3D0]/30">✓ Disponível</div>
               </button>
@@ -868,7 +884,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
               >
                 <div className="text-3xl">📋</div>
                 <div className={`text-sm font-bold ${modoOrigem === "csv" ? "text-[#34D399]" : "text-[#A7F3D0]/60"}`}>
-                  CSV
+                  {formatosNura ? "CSV / TSV" : "CSV"}
                 </div>
                 <div className="text-[8px] text-[#A7F3D0]/30">✓ Disponível</div>
               </button>
@@ -908,11 +924,11 @@ export default function UploadPlanilha({ tipo, onSuccess, onError }: Props) {
                 type="file"
                 accept={
                   modoOrigem === "excel"
-                    ? ".xlsx,.xls"
+                    ? formatosNura ? ".xlsx,.xls,.ods" : ".xlsx,.xls"
                     : modoOrigem === "pdf"
                     ? ".pdf"
                     : modoOrigem === "csv"
-                    ? ".csv"
+                    ? formatosNura ? ".csv,.tsv" : ".csv"
                     : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx,.txt,.md" : ".docx"
                 }
                 className="hidden"

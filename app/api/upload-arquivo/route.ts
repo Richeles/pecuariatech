@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 const TIMEOUT_MS = 60000;
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_PREVIA_BYTES = 2 * 1024 * 1024;
 
 const PYTHON_API_URL =
   process.env.PYTHON_API_URL ||
@@ -19,11 +20,14 @@ const TIPOS_PERMITIDOS = new Set([
   "rebanho",
   "pastagem",
   "engorda",
+  "previa_nura_nutricao",
+  "previa_nura_rebanho",
 ]);
 
 export async function POST(req: NextRequest) {
   const requestId = randomUUID().slice(0, 8);
   const startedAt = Date.now();
+  let previaNura = false;
 
   try {
     // Z: identidade e classificação RTV vêm do servidor, nunca do FormData.
@@ -100,6 +104,8 @@ export async function POST(req: NextRequest) {
       .trim()
       .toLowerCase();
 
+    previaNura = tipo === "previa_nura_nutricao" || tipo === "previa_nura_rebanho";
+
     if (!file) {
       return NextResponse.json(
         { error: "Arquivo não enviado." },
@@ -121,6 +127,8 @@ export async function POST(req: NextRequest) {
       rebanho: "rebanho",
       pastagem: "pastagem",
       engorda: "engorda_base",
+      previa_nura_nutricao: "engorda_ultra",
+      previa_nura_rebanho: "rebanho",
     };
     const beneficioRequerido = beneficioPorTipo[tipo];
 
@@ -139,6 +147,10 @@ export async function POST(req: NextRequest) {
         { error: "Arquivo vazio." },
         { status: 400 }
       );
+    }
+
+    if (previaNura && file.size > MAX_PREVIA_BYTES) {
+      return NextResponse.json({ error: "Use um documento de até 2 MB." }, { status: 413 });
     }
 
     if (file.size > MAX_FILE_SIZE) {
@@ -185,6 +197,24 @@ export async function POST(req: NextRequest) {
       payload = JSON.parse(responseText);
     } catch {
       payload = { detail: responseText.slice(0, 500) };
+    }
+
+    if (previaNura) {
+      if (!response.ok) {
+        const error = response.status === 400 && payload?.error === "Tipo de importação inválido."
+          ? "A leitura de documentos da NURA ainda não está disponível no Motor π."
+          : typeof payload?.error === "string" ? payload.error : "Falha na leitura do documento.";
+        return NextResponse.json({ error }, {
+          status: response.status,
+          headers: { "Cache-Control": "private, no-store" },
+        });
+      }
+      if (payload?.modo !== "previa_nura" || !Array.isArray(payload.tabelas) || !Array.isArray(payload.linhas)) {
+        return NextResponse.json({ error: "Prévia do documento indisponível." }, { status: 502 });
+      }
+      return NextResponse.json({ tabelas: payload.tabelas, linhas: payload.linhas }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
     }
 
     if (!response.ok) {
@@ -254,6 +284,10 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     const aborted =
       error instanceof Error && error.name === "AbortError";
+
+    if (aborted && previaNura) {
+      return NextResponse.json({ error: "A leitura do documento excedeu o tempo limite." }, { status: 504 });
+    }
 
     if (aborted) {
       return NextResponse.json(

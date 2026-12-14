@@ -237,7 +237,7 @@ export default function NuraFinancialLedger() {
       <div className="space-y-3 border-b border-[#b8cbb8] p-5">
         <h3 className="font-bold text-[#173b27]">Importar financeiro do Admin Master</h3>
         <p className="text-sm text-[#405d48]">Use as datas originais das movimentações. Depois da importação, selecione a competência para revisar o mês.</p>
-        <UploadPlanilha tipo="financeiro" onSuccess={() => {
+        <UploadPlanilha tipo="financeiro" formatosNura onSuccess={() => {
           setScope("admin_master");
           setPage(1);
           setRevisao(valor => valor + 1);

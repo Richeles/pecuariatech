@@ -11,6 +11,7 @@ import re
 from datetime import datetime, timezone, timedelta
 import uuid
 import csv
+from zipfile import BadZipFile, ZipFile
 import chardet
 import time
 import hashlib
@@ -153,6 +154,10 @@ app.include_router(esr_router)
 # =========================================================
 # UNIVERSAL IMPORTER – MULTI-TIPO (FINANCEIRO, REBANHO, PASTAGEM, ENGORDA)
 # =========================================================
+class LimitePreviaNura(ValueError):
+    pass
+
+
 class UniversalImporter:
     MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 
@@ -238,7 +243,7 @@ class UniversalImporter:
             return {"formato": "unknown", "extensao": ext, "valido": False, "erro": "Arquivo não reconhecido"}
 
     @staticmethod
-    def ler(conteudo: bytes, formato: str, engine: str = None):
+    def ler(conteudo: bytes, formato: str, engine: str = None, *, previa_nura: bool = False):
         if formato == "excel":
             if engine == "openpyxl":
                 df = pd.read_excel(io.BytesIO(conteudo), engine='openpyxl')
@@ -257,6 +262,14 @@ class UniversalImporter:
             try:
                 from docx import Document
                 document = Document(io.BytesIO(conteudo))
+                if previa_nura:
+                    return {
+                        "tabelas": [
+                            [[cell.text.strip() for cell in row.cells] for row in table.rows]
+                            for table in document.tables
+                        ],
+                        "linhas": [p.text.strip() for p in document.paragraphs],
+                    }
                 registros = []
                 for table in document.tables:
                     if len(table.rows) < 2:
@@ -301,6 +314,8 @@ class UniversalImporter:
             try:
                 import pdfplumber
                 with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
+                    if previa_nura and len(pdf.pages) > 20:
+                        raise LimitePreviaNura("Divida o PDF em documentos de até 20 páginas.")
                     texto = "\n".join(page.extract_text() or "" for page in pdf.pages)
                     tabelas = []
                     for page in pdf.pages:
@@ -315,17 +330,24 @@ class UniversalImporter:
                     "linhas": linhas,
                     "tabelas": tabelas,
                 }
+            except LimitePreviaNura:
+                raise
             except ImportError:
                 raise Exception("pdfplumber não instalado")
             except Exception as e:
                 try:
                     import PyPDF2
                     reader = PyPDF2.PdfReader(io.BytesIO(conteudo))
-                    texto = "".join(page.extract_text() or "" for page in reader.pages)
+                    if previa_nura and len(reader.pages) > 20:
+                        raise LimitePreviaNura("Divida o PDF em documentos de até 20 páginas.")
+                    separador = "\n" if previa_nura else ""
+                    texto = separador.join(page.extract_text() or "" for page in reader.pages)
                     linhas = [l.strip() for l in texto.split('\n') if l.strip()]
                     if not texto.strip():
                         logger.warning("PDF sem texto (provavelmente escaneado) – PyPDF2 também não extraiu texto")
                     return {"texto": texto, "linhas": linhas, "tabelas": []}
+                except LimitePreviaNura:
+                    raise
                 except ImportError:
                     raise Exception(f"Falha ao ler PDF: {e} (PyPDF2 não instalado)")
                 except:
@@ -1756,6 +1778,41 @@ def processar_xlsx_multissetorial(
 # =========================================================
 # ENDPOINT DE IMPORTAÇÃO – MULTI-TIPO (COM INFERÊNCIA AUTOMÁTICA)
 # =========================================================
+def preparar_previa_nura(nome: str, conteudo: bytes) -> dict:
+    extensao = UniversalImporter.normalizar_extensao(nome)
+    assinatura = UniversalImporter.assinatura(conteudo)
+    if extensao == "pdf" and assinatura == "pdf":
+        formato = "pdf"
+    elif extensao == "docx" and assinatura == "zip":
+        try:
+            with ZipFile(io.BytesIO(conteudo)) as documento:
+                arquivos = documento.infolist()
+                if len(arquivos) > 1000 or sum(item.file_size for item in arquivos) > 24 * 1024 * 1024:
+                    raise LimitePreviaNura("O documento Word excede o limite de leitura.")
+                if "word/document.xml" not in documento.namelist():
+                    raise ValueError("O arquivo não é um documento DOCX válido.")
+        except BadZipFile as error:
+            raise ValueError("O arquivo não é um documento DOCX válido.") from error
+        formato = "docx"
+    else:
+        raise ValueError("Envie um arquivo PDF ou DOCX válido.")
+
+    try:
+        bruto = UniversalImporter.ler(conteudo, formato, previa_nura=True)
+    except LimitePreviaNura:
+        raise
+    except Exception as error:
+        raise ValueError("Não foi possível ler o documento. Confira se o arquivo abre e tem texto pesquisável.") from error
+
+    tabelas = bruto.get("tabelas", [])
+    linhas = bruto.get("linhas", [])
+    if not any(linha.strip() for linha in linhas) and not tabelas:
+        raise ValueError("O documento não tem texto pesquisável. Aplique OCR e envie o PDF novamente.")
+    if sum(len(linha) for linha in linhas) + sum(len(celula or "") for tabela in tabelas for linha in tabela for celula in linha) > 200_000:
+        raise LimitePreviaNura("O documento contém texto demais. Divida o arquivo e tente novamente.")
+    return {"modo": "previa_nura", "tabelas": tabelas, "linhas": linhas}
+
+
 @app.post("/api/importar/arquivo")
 async def importar_arquivo(
     file: UploadFile = File(...),
@@ -1800,7 +1857,11 @@ async def importar_arquivo(
         )
 
     tipo = (tipo or "auto").strip().lower()
-    if tipo not in {"auto", "financeiro", "rebanho", "pastagem", "engorda"}:
+    beneficio_previa = {
+        "previa_nura_nutricao": "engorda_ultra",
+        "previa_nura_rebanho": "rebanho",
+    }.get(tipo)
+    if tipo not in {"auto", "financeiro", "rebanho", "pastagem", "engorda"} and not beneficio_previa:
         return JSONResponse(
             {"error": "Tipo de importação inválido."},
             status_code=400,
@@ -1819,6 +1880,24 @@ async def importar_arquivo(
             {"error": "Contexto de autorização inválido."},
             status_code=400,
         )
+
+    if beneficio_previa:
+        if beneficios_data.get(beneficio_previa) is not True:
+            return JSONResponse({"error": "O plano não inclui este módulo."}, status_code=403)
+        if UniversalImporter.normalizar_extensao(file.filename or "") == "pdf" and nivel < 2:
+            return JSONResponse({"error": "Importação de PDF disponível a partir do plano Profissional."}, status_code=403)
+        limite = 2 * 1024 * 1024
+        conteudo_previa = await file.read(limite + 1)
+        if not conteudo_previa:
+            return JSONResponse({"error": "Arquivo vazio."}, status_code=400)
+        if len(conteudo_previa) > limite:
+            return JSONResponse({"error": "Use um documento de até 2 MB."}, status_code=413)
+        try:
+            return preparar_previa_nura(file.filename or "", conteudo_previa)
+        except LimitePreviaNura as error:
+            return JSONResponse({"error": str(error)}, status_code=413)
+        except ValueError as error:
+            return JSONResponse({"error": str(error)}, status_code=422)
 
     # === RESONÂNCIA: trace_id único para este upload ===
     trace_id = f"TRACE-{tipo.upper()}-{uuid.uuid4().hex[:8]}"

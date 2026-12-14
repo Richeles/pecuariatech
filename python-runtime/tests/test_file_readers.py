@@ -15,11 +15,43 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
 
-from main import UniversalImporter
+from main import UniversalImporter, preparar_previa_nura
 from core.omega.motors.type_inference import TypeInferenceMotor
 
 
 class MotorPiFileReaderTests(unittest.TestCase):
+    def test_previa_nura_reutiliza_leitores_de_pdf_e_word(self):
+        word = io.BytesIO()
+        documento = Document()
+        tabela = documento.add_table(rows=2, cols=2)
+        tabela.cell(0, 0).text = "Brinco"
+        tabela.cell(0, 1).text = "Vacina"
+        tabela.cell(1, 0).text = "0123"
+        tabela.cell(1, 1).text = "Registro"
+        documento.save(word)
+        previa = preparar_previa_nura("registros.docx", word.getvalue())
+        self.assertEqual(previa["modo"], "previa_nura")
+        self.assertEqual(previa["tabelas"][0][1], ["0123", "Registro"])
+
+        pdf = io.BytesIO()
+        pagina = canvas.Canvas(pdf)
+        pagina.drawString(72, 720, "Brinco: 0456")
+        pagina.drawString(72, 700, "Vacina: Registro")
+        pagina.save()
+        previa = preparar_previa_nura("registros.pdf", pdf.getvalue())
+        self.assertIn("Brinco: 0456", previa["linhas"])
+
+    def test_previa_nura_rejeita_pdf_sem_texto_e_arquivo_renomeado(self):
+        pdf = io.BytesIO()
+        pagina = canvas.Canvas(pdf)
+        pagina.rect(10, 10, 10, 10)
+        pagina.showPage()
+        pagina.save()
+        with self.assertRaisesRegex(ValueError, "OCR"):
+            preparar_previa_nura("registros.pdf", pdf.getvalue())
+        with self.assertRaisesRegex(ValueError, "PDF ou DOCX válido"):
+            preparar_previa_nura("registros.pdf", b"brinco;data")
+
     def test_xlsx_detection_and_reader(self):
         buffer = io.BytesIO()
         workbook = Workbook()
