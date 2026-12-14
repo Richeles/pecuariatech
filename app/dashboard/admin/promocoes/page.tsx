@@ -244,7 +244,7 @@ export default function PromocoesAdminPage() {
                 ))}
               </select>
               <p className="mt-2 text-xs leading-5 text-emerald-100/60">
-                A tabela comercial atual permite descontos de 5% a 20%.
+                A campanha comercial permite descontos de até 75%.
               </p>
             </div>
 

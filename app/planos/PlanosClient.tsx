@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useOfertasComerciais } from "@/app/lib/planos/useOfertasComerciais";
 import {
   useRouter,
   usePathname,
@@ -105,7 +106,6 @@ const PLANOS = {
       nome: "Básico",
       descricao:
         "Para quem quer sair do caderno, organizar a fazenda e ganhar clareza operacional no dia a dia.",
-      mensal: 189.97,
       beneficios: [
         "Dashboard simples e intuitivo",
         "Controle básico de rebanho",
@@ -119,7 +119,6 @@ const PLANOS = {
       nome: "Profissional",
       descricao:
         "Para produtores que precisam compreender os números da operação com maior precisão.",
-      mensal: 389.97,
       beneficios: [
         "Relatórios avançados",
         "Exportação Excel",
@@ -134,7 +133,6 @@ const PLANOS = {
       destaque: true,
       descricao:
         "Tomada de decisão com IA operacional e inteligência pecuária avançada.",
-      mensal: 589.97,
       beneficios: [
         "IA operacional",
         "Análises avançadas",
@@ -148,7 +146,6 @@ const PLANOS = {
       nome: "Empresarial",
       descricao:
         "Gestão integrada para operações com múltiplas fazendas e equipes.",
-      mensal: 789.97,
       beneficios: [
         "Gestão de equipes",
         "Governança operacional",
@@ -162,7 +159,6 @@ const PLANOS = {
       nome: "Dominus 360°",
       descricao:
         "Camada executiva premium com CFO Autônomo e inteligência financeira.",
-      mensal: 989.97,
       beneficios: [
         "CFO Autônomo",
         "IA preditiva",
@@ -178,15 +174,6 @@ const PLANOS = {
 /* =========================================================
    COMPONENT
 ========================================================= */
-
-type PromocaoAtiva = {
-  id: string;
-  desconto: number;
-  planos: string[];
-  periodos: Periodo[];
-  data_inicio: string;
-  data_fim: string;
-};
 
 export default function PlanosClient({ readOnly = false }: { readOnly?: boolean } = {}) {
 
@@ -204,42 +191,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
   const [periodo, setPeriodo] =
     useState<Periodo>("mensal");
 
-  const [promocoes, setPromocoes] =
-    useState<PromocaoAtiva[]>([]);
-
-  useEffect(() => {
-    let ativo = true;
-
-    async function carregarPromocao() {
-      try {
-        const resposta = await fetch(
-          "/api/promocoes/ativas",
-          { cache: "no-store" }
-        );
-
-        if (!resposta.ok) {
-          throw new Error("Falha ao consultar promoções.");
-        }
-
-        const dados = await resposta.json();
-
-        if (ativo && Array.isArray(dados)) {
-          setPromocoes(dados as PromocaoAtiva[]);
-        }
-      } catch (erro) {
-        console.warn(
-          "[PLANOS] Promoção indisponível; mantendo preços-base.",
-          erro
-        );
-      }
-    }
-
-    carregarPromocao();
-
-    return () => {
-      ativo = false;
-    };
-  }, []);
+  const { ofertas, carregando, erro, atualizar } = useOfertasComerciais();
 
   const t =
     TEXTS[lang as keyof typeof TEXTS];
@@ -249,32 +201,11 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
       ? PLANOS[lang as keyof typeof PLANOS]
       : PLANOS.pt;
 
-  function calcularPreco(
-    mensal: number
-  ) {
-
-    if (
-      periodo === "mensal"
-    ) {
-      return mensal;
-    }
-
-    if (
-      periodo === "trimestral"
-    ) {
-      return mensal * 2.7;
-    }
-
-    return mensal * 10;
-  }
-
   /* =========================================================
      FUNÇÃO ASSINAR CORRIGIDA (com locale)
   ========================================================= */
 
-  function assinar(
-    plano: string
-  ) {
+  function assinar(plano: string, precoCentavos: number) {
     const locale =
       pathname.startsWith("/es")
         ? "es"
@@ -287,7 +218,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
         periodo
       )}&locale=${encodeURIComponent(
         locale
-      )}`;
+      )}&preco_exibido_centavos=${precoCentavos}`;
 
     router.push(cadastroUrl);
   }
@@ -464,6 +395,15 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
 
       </div>
 
+      {erro && (
+        <div role="alert" className="mx-auto mt-8 text-center text-amber-100">
+          <p>{lang === "es" ? "No se pudieron consultar los precios oficiales." : erro}</p>
+          <button type="button" className="mt-2 underline" onClick={atualizar}>
+            {lang === "es" ? "Reintentar" : "Tentar novamente"}
+          </button>
+        </div>
+      )}
+
       {/* GRID */}
 
       <div
@@ -481,69 +421,12 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
 
         {planos.map((plano) => {
 
-          const preco =
-            calcularPreco(
-              plano.mensal
-            );
-
-          const planoPromocaoId =
-            plano.id === "dominus"
-              ? "premium_dominus"
-              : plano.id;
-
-          const instanteValidacao = Date.now();
-
-          const promocaoAplicavel =
-            promocoes.find((campanha) => {
-              const desconto = Number(campanha.desconto);
-
-              if (
-                !campanha.id ||
-                !Number.isInteger(desconto) ||
-                (desconto < 0 || desconto > 75) ||
-                !Array.isArray(campanha.planos) ||
-                !Array.isArray(campanha.periodos) ||
-                !campanha.planos.includes(planoPromocaoId) ||
-                !campanha.periodos.includes(periodo) ||
-                !campanha.data_inicio ||
-                !campanha.data_fim
-              ) {
-                return false;
-              }
-
-              const inicio = new Date(campanha.data_inicio).getTime();
-              const fim = new Date(campanha.data_fim).getTime();
-
-              return (
-                Number.isFinite(inicio) &&
-                Number.isFinite(fim) &&
-                instanteValidacao >= inicio &&
-                instanteValidacao <= fim
-              );
-            }) ?? null;
-
-          const precoBaseCentavos = Math.round(preco * 100);
-
-          const precoFinalCentavos =
-            promocaoAplicavel
-              ? Math.round(
-                  (precoBaseCentavos *
-                    (100 - promocaoAplicavel.desconto)) /
-                    100
-                )
-              : precoBaseCentavos;
-
-          const precoPromocional =
-            precoFinalCentavos / 100;
-
-          const precoBaseExibicao =
-            precoBaseCentavos / 100;
-
-          const valorFormatado =
-            (precoFinalCentavos / 100).toFixed(2).split(".");
-
-          const inteiro = valorFormatado[0];
-          const decimal = valorFormatado[1];
+          const codigo = plano.id === "dominus" ? "premium_dominus" : plano.id;
+          const oferta = carregando ? undefined : ofertas[codigo]?.[periodo];
+          const promocaoAplicavel = oferta?.promocao;
+          const [inteiro, decimal] = oferta
+            ? (oferta.precoFinalCentavos / 100).toFixed(2).split(".")
+            : [];
 
           return (
 
@@ -655,7 +538,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
                         </span>
 
                         <span className="text-sm font-bold text-emerald-100/50 line-through">
-                          {precoBaseExibicao.toLocaleString(
+                          {((oferta?.precoBaseCentavos ?? 0) / 100).toLocaleString(
                             lang === "es" ? "es-ES" : "pt-BR",
                             { style: "currency", currency: "BRL" }
                           )}
@@ -670,70 +553,37 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
                     </div>
                   </div>
                 )}
-<div className="flex items-end">
-
-                  <span
-                    className="
-                      mr-2
-                      mb-2
-                      text-lg
-                      font-black
-                      text-emerald-400
-                    "
-                  >
-                    R$
-                  </span>
-
-                  <span
-                    className="
-                      text-[58px]
-                      font-black
-                      leading-none
-                      tracking-[-0.06em]
-                      text-emerald-400
-                    "
-                  >
-                    {inteiro}
-                  </span>
-
-                  <span
-                    className="
-                      mb-2
-                      ml-1
-                      text-[24px]
-                      font-black
-                      text-emerald-400
-                    "
-                  >
-                    ,{decimal}
-                  </span>
-
-                </div>
-
-                <div
-                  className="
-                    mt-2
-                    text-sm
-                    font-bold
-                    text-emerald-100/50
-                  "
-                >
-
-                  {periodo === "mensal" &&
-                    t.porMes}
-
-                  {periodo === "trimestral" &&
-                    t.porTrimestre}
-
-                  {periodo === "anual" &&
-                    t.porAno}
-
-                </div>
+                {oferta ? (
+                  <>
+                    <div className="flex items-end">
+                      <span className="mr-2 mb-2 text-lg font-black text-emerald-400">
+                        R$
+                      </span>
+                      <span className="text-[58px] font-black leading-none tracking-[-0.06em] text-emerald-400">
+                        {inteiro}
+                      </span>
+                      <span className="mb-2 ml-1 text-[24px] font-black text-emerald-400">
+                        ,{decimal}
+                      </span>
+                    </div>
+                    <div className="mt-2 text-sm font-bold text-emerald-100/50">
+                      {periodo === "mensal" && t.porMes}
+                      {periodo === "trimestral" && t.porTrimestre}
+                      {periodo === "anual" && t.porAno}
+                    </div>
+                  </>
+                ) : (
+                  <p className="font-semibold text-emerald-100/80">
+                    {carregando
+                      ? (lang === "es" ? "Consultando precios..." : "Consultando preços...")
+                      : (lang === "es" ? "Precio no disponible" : "Preço indisponível")}
+                  </p>
+                )}
 
                 {promocaoAplicavel && (
                   <p className="mt-1 text-[10px] font-medium text-emerald-300/70">
                     {lang === "es" ? "Válido hasta" : "Válido até"}{" "}
-                    {new Date(promocaoAplicavel.data_fim).toLocaleDateString(
+                    {new Date(promocaoAplicavel.dataFim).toLocaleDateString(
                       lang === "es" ? "es-ES" : "pt-BR"
                     )}
                   </p>
@@ -790,10 +640,9 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
               {/* BUTTON */}
 
               <button
-                disabled={readOnly}
-                aria-disabled={readOnly}
+                disabled={readOnly || !oferta}
                 onClick={() => {
-                  if (!readOnly) assinar(plano.id);
+                  if (!readOnly && oferta) assinar(plano.id, oferta.precoFinalCentavos);
                 }}
                 className={`
                   mt-8

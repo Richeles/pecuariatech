@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/app/lib/supabase-browser";
+import { useOfertasComerciais } from "@/app/lib/planos/useOfertasComerciais";
 
 const supabase = createClient();
 
@@ -15,13 +16,6 @@ type PlanoId =
   | "empresarial"
   | "dominus";
 
-type PrecoPlano = {
-  plano_codigo: string;
-  preco_mensal: number | string | null;
-  preco_trimestral: number | string | null;
-  preco_anual: number | string | null;
-};
-
 type Plano = {
   id: PlanoId;
   codigoPreco: string;
@@ -29,11 +23,6 @@ type Plano = {
   nome: string;
   descricao: string;
 };
-
-type Precos = Record<
-  string,
-  Partial<Record<Periodo, number>>
->;
 
 type StatusAssinatura = {
   ativo?: boolean;
@@ -133,16 +122,6 @@ function formatarMoeda(valor: number): string {
   }).format(valor);
 }
 
-function extrairPreco(valor: unknown): number | null {
-  const numero = Number(valor);
-
-  if (!Number.isFinite(numero) || numero <= 0) {
-    return null;
-  }
-
-  return numero;
-}
-
 export default function PlanoClient() {
   const [loading, setLoading] = useState<string | null>(null);
 
@@ -154,11 +133,8 @@ export default function PlanoClient() {
 
   const [periodo, setPeriodo] = useState<Periodo>("mensal");
 
-  const [precos, setPrecos] = useState<Precos>({});
-
-  const [precosCarregando, setPrecosCarregando] = useState(true);
-
-  const [precosErro, setPrecosErro] = useState("");
+  const { ofertas, carregando: precosCarregando, erro: precosErro, atualizar } =
+    useOfertasComerciais();
 
   const [statusPronto, setStatusPronto] = useState(false);
 
@@ -200,68 +176,6 @@ export default function PlanoClient() {
     }
 
     void carregarUsuario();
-
-    return () => {
-      ativo = false;
-    };
-  }, []);
-
-  // =====================================================
-  // PREÇOS OFICIAIS
-  // Y -> planos_precos
-  // =====================================================
-
-  useEffect(() => {
-    let ativo = true;
-
-    async function carregarPrecos() {
-      try {
-        setPrecosCarregando(true);
-        setPrecosErro("");
-
-        const { data, error } = await supabase
-          .from("planos_precos")
-          .select(
-            "plano_codigo, preco_mensal, preco_trimestral, preco_anual"
-          )
-          .eq("ativo", true);
-
-        if (error) {
-          throw error;
-        }
-
-        const mapa: Precos = {};
-
-        for (const registro of (data ?? []) as PrecoPlano[]) {
-          const codigo = registro.plano_codigo;
-
-          mapa[codigo] = {
-            mensal: extrairPreco(registro.preco_mensal) ?? undefined,
-            trimestral:
-              extrairPreco(registro.preco_trimestral) ?? undefined,
-            anual: extrairPreco(registro.preco_anual) ?? undefined,
-          };
-        }
-
-        if (ativo) {
-          setPrecos(mapa);
-        }
-      } catch (error) {
-        console.error("[PLANOS][PREÇOS]", error);
-
-        if (ativo) {
-          setPrecosErro(
-            "Não foi possível consultar os preços oficiais. Tente novamente."
-          );
-        }
-      } finally {
-        if (ativo) {
-          setPrecosCarregando(false);
-        }
-      }
-    }
-
-    void carregarPrecos();
 
     return () => {
       ativo = false;
@@ -338,12 +252,8 @@ export default function PlanoClient() {
   // CONSULTA DO PREÇO SELECIONADO
   // =====================================================
 
-  function obterPreco(plano: Plano): number | null {
-    const tabela = precos[plano.codigoPreco];
-
-    if (!tabela) return null;
-
-    return tabela[periodo] ?? null;
+  function obterOferta(plano: Plano) {
+    return ofertas[plano.codigoPreco]?.[periodo];
   }
 
   const planoAtualInfo = PLANOS.find(
@@ -401,9 +311,9 @@ export default function PlanoClient() {
       return;
     }
 
-    const preco = obterPreco(plano);
+    const oferta = obterOferta(plano);
 
-    if (preco === null) {
+    if (precosCarregando || !oferta) {
       setMensagem(
         "O preço deste plano e período não está disponível. Nenhuma cobrança foi iniciada."
       );
@@ -421,14 +331,21 @@ export default function PlanoClient() {
           "Content-Type": "application/json",
         },
         // O servidor identifica o usuário pela sessão SSR.
-        // O cliente não envia user_id, email ou preço.
+        // O preço exibido serve apenas para detectar alterações no catálogo.
         body: JSON.stringify({
           plano: plano.codigoCheckout,
           periodo,
+          preco_exibido_centavos: oferta.precoFinalCentavos,
         }),
       });
 
       const data = await res.json().catch(() => null);
+
+      if (res.status === 409 && data?.error === "oferta_atualizada") {
+        atualizar();
+        setMensagem(data.message);
+        return;
+      }
 
       if (
         !res.ok ||
@@ -486,14 +403,6 @@ export default function PlanoClient() {
                 {planoAtualInfo.nome}
               </span>
 
-              {obterPreco(planoAtualInfo) !== null && (
-                <span>
-                  {" – "}
-                  {formatarMoeda(obterPreco(planoAtualInfo)!)}
-                  {" / "}
-                  {periodo}
-                </span>
-              )}
             </p>
           )}
 
@@ -506,8 +415,8 @@ export default function PlanoClient() {
           {origemAcesso === "concessao_gratuita" && (
             <div className="mt-5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-200">
               Seu plano atual foi concedido gratuitamente.
-              A contratação de outro plano utilizará o preço integral
-              selecionado. A gratuidade não gera crédito financeiro.
+              Uma nova contratação usa o valor exibido para o período escolhido.
+              A gratuidade não gera crédito financeiro.
             </div>
           )}
 
@@ -580,6 +489,9 @@ export default function PlanoClient() {
             className="mb-6 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-center text-red-200"
           >
             {precosErro}
+            <button type="button" className="ml-2 underline" onClick={atualizar}>
+              Tentar novamente
+            </button>
           </div>
         )}
 
@@ -595,9 +507,9 @@ export default function PlanoClient() {
               const isRecommended =
                 planoRecomendado === p.id;
 
-              const preco = obterPreco(p);
+              const oferta = obterOferta(p);
 
-              const indisponivel = preco === null;
+              const indisponivel = !oferta;
 
               const bloqueado =
                 loading !== null ||
@@ -634,10 +546,16 @@ export default function PlanoClient() {
                   </p>
 
                   <div className="my-4">
-                    {preco !== null ? (
+                    {oferta ? (
                       <>
+                        {oferta.promocao && (
+                          <p className="mb-1 text-xs text-[#A7F3D0]/70">
+                            <span className="line-through">{formatarMoeda(oferta.precoBaseCentavos / 100)}</span>
+                            {" · "}{oferta.promocao.desconto}% de desconto
+                          </p>
+                        )}
                         <span className="text-3xl font-bold text-white">
-                          {formatarMoeda(preco)}
+                          {formatarMoeda(oferta.precoFinalCentavos / 100)}
                         </span>
 
                         <span className="text-[#A7F3D0]/50 text-xs ml-1">

@@ -1,4 +1,6 @@
 import { cookies, headers } from "next/headers";
+import type { OfertaComercial } from "@/app/lib/planos/ofertas-comerciais";
+import { consultarOfertasComerciais } from "@/app/services/planos/consultarOfertasComerciais";
 
 export const dynamic = "force-dynamic";
 
@@ -8,13 +10,6 @@ type Plano = {
   nome: string;
   nivel: number;
   ativo: boolean;
-  preco: number | null;
-  precos: {
-    mensal: number | null;
-    trimestral: number | null;
-    anual: number | null;
-    ano_base: number | null;
-  } | null;
 };
 
 function moeda(valor: number | null) {
@@ -24,6 +19,19 @@ function moeda(valor: number | null) {
     style: "currency",
     currency: "BRL",
   });
+}
+
+function CelulaPreco({ oferta }: { oferta?: OfertaComercial }) {
+  return (
+    <td className="border-b p-3 text-right">
+      {oferta?.promocao && (
+        <span className="block text-xs text-gray-500 line-through">
+          {moeda(oferta.precoBaseCentavos / 100)}
+        </span>
+      )}
+      {moeda(oferta ? oferta.precoFinalCentavos / 100 : null)}
+    </td>
+  );
 }
 
 export default async function AdminPlanosPage() {
@@ -64,6 +72,7 @@ export default async function AdminPlanosPage() {
     }
 
     const planos: Plano[] = await res.json();
+    const ofertas = await consultarOfertasComerciais();
 
     return (
       <main className="mx-auto max-w-7xl space-y-6 p-6 sm:p-8">
@@ -95,15 +104,9 @@ export default async function AdminPlanosPage() {
                   <td className="border-b p-3 font-semibold">{plano.nome}</td>
                   <td className="border-b p-3">{plano.codigo}</td>
                   <td className="border-b p-3">{plano.nivel}</td>
-                  <td className="border-b p-3 text-right">
-                    {moeda(plano.precos?.mensal ?? plano.preco)}
-                  </td>
-                  <td className="border-b p-3 text-right">
-                    {moeda(plano.precos?.trimestral ?? null)}
-                  </td>
-                  <td className="border-b p-3 text-right">
-                    {moeda(plano.precos?.anual ?? null)}
-                  </td>
+                  <CelulaPreco oferta={ofertas[plano.codigo]?.mensal} />
+                  <CelulaPreco oferta={ofertas[plano.codigo]?.trimestral} />
+                  <CelulaPreco oferta={ofertas[plano.codigo]?.anual} />
                   <td className="border-b p-3 text-center">
                     {plano.ativo ? "Sim" : "Não"}
                   </td>

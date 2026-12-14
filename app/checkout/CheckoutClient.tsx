@@ -19,9 +19,12 @@ export default function CheckoutClient() {
   const lang = getLangFromClient();
   const plano = params.get("plano");
   const periodo = params.get("periodo");
+  const precoExibido = params.get("preco_exibido_centavos");
 
   const [erro, setErro] =
     useState<string | null>(null);
+
+  const [ofertaAtualizada, setOfertaAtualizada] = useState(false);
 
   const checkoutIniciado =
     useRef(false);
@@ -57,6 +60,7 @@ export default function CheckoutClient() {
             body: JSON.stringify({
               plano,
               periodo,
+              preco_exibido_centavos: precoExibido === null ? undefined : Number(precoExibido),
             }),
           }
         );
@@ -78,14 +82,11 @@ export default function CheckoutClient() {
           if (
             response.status === 401
           ) {
-            const encodedNext =
-              encodeURIComponent(
-                `/checkout?plano=${encodeURIComponent(
-                  plano
-                )}&periodo=${encodeURIComponent(
-                  periodo
-                )}`
-              );
+            const checkoutParams = new URLSearchParams({ plano, periodo });
+            if (precoExibido !== null) {
+              checkoutParams.set("preco_exibido_centavos", precoExibido);
+            }
+            const encodedNext = encodeURIComponent(`/checkout?${checkoutParams}`);
 
             window.location.href =
               `/${lang}/login?next=${encodedNext}`;
@@ -93,6 +94,7 @@ export default function CheckoutClient() {
             return;
           }
 
+          setOfertaAtualizada(response.status === 409 && data?.error === "oferta_atualizada");
           setErro(
             data?.detalhe ||
               data?.message ||
@@ -118,7 +120,7 @@ export default function CheckoutClient() {
     }
 
     iniciarCheckout();
-  }, [plano, periodo, lang]);
+  }, [plano, periodo, precoExibido, lang]);
 
   if (erro) {
     return (
@@ -134,12 +136,16 @@ export default function CheckoutClient() {
 
           <button
             type="button"
-            onClick={() =>
-              window.location.reload()
-            }
+            onClick={() => {
+              if (ofertaAtualizada) {
+                window.location.assign(`/${lang}/planos`);
+              } else {
+                window.location.reload();
+              }
+            }}
             className="mt-6 rounded-xl bg-black px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90"
           >
-            Tentar novamente
+            {ofertaAtualizada ? "Consultar planos" : "Tentar novamente"}
           </button>
         </div>
       </div>

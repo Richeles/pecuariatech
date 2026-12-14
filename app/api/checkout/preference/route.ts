@@ -11,6 +11,8 @@ import {
 } from "next/server";
 
 import { cookies } from "next/headers";
+import { periodoComercial } from "@/app/lib/planos/ofertas-comerciais";
+import { consultarOfertasComerciais } from "@/app/services/planos/consultarOfertasComerciais";
 
 import {
   createServerClient,
@@ -65,14 +67,6 @@ const PLANO_ALIAS: Record<
    HELPERS
 ===================================================== */
 
-function n(value: unknown): number {
-  const numberValue = Number(value);
-
-  return Number.isFinite(numberValue)
-    ? numberValue
-    : 0;
-}
-
 function safeOrigin(
   req: NextRequest
 ): string {
@@ -111,175 +105,6 @@ function safeOrigin(
   }
 }
 
-/* =====================================================
-   PREÇO OFICIAL
-   Y = planos_precos
-===================================================== */
-
-async function getPriceFromDatabase(
-  plano: string,
-  periodo:
-    | "mensal"
-    | "trimestral"
-    | "anual"
-): Promise<number> {
-  const supabaseUrl =
-    process.env
-      .NEXT_PUBLIC_SUPABASE_URL;
-
-  const serviceRoleKey =
-    process.env
-      .SUPABASE_SERVICE_ROLE_KEY;
-
-  if (
-    !supabaseUrl ||
-    !serviceRoleKey
-  ) {
-    throw new Error(
-      "supabase_env_missing"
-    );
-  }
-
-  const response =
-    await fetch(
-      `${supabaseUrl}/rest/v1/planos_precos?select=preco_mensal,preco_trimestral,preco_anual,ativo&plano_codigo=eq.${encodeURIComponent(
-        plano
-      )}&ativo=eq.true`,
-      {
-        method: "GET",
-
-        headers: {
-          apikey:
-            serviceRoleKey,
-
-          Authorization:
-            `Bearer ${serviceRoleKey}`,
-        },
-
-        cache: "no-store",
-      }
-    );
-
-  if (!response.ok) {
-    throw new Error(
-      `planos_precos_http_${response.status}`
-    );
-  }
-
-  const rows =
-    await response.json();
-
-  const row =
-    Array.isArray(rows)
-      ? rows[0]
-      : null;
-
-  if (!row) {
-    throw new Error(
-      "plan_not_found"
-    );
-  }
-
-  const preco =
-    n(
-      row[
-        `preco_${periodo}`
-      ]
-    );
-
-  if (preco <= 0) {
-    throw new Error(
-      "invalid_plan_price"
-    );
-  }
-
-  return preco;
-}
-
-
-type PromocaoCheckout = {
-  id: string;
-  desconto: number;
-  validadoEm: string;
-};
-
-async function getActivePromotionFromDatabase(
-  plano: string,
-  periodo: string
-): Promise<PromocaoCheckout | null> {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error("supabase_env_missing");
-  }
-
-  const agora = new Date().toISOString();
-  const url = new URL(`${supabaseUrl}/rest/v1/promocoes_comerciais`);
-
-  url.searchParams.set(
-    "select",
-    "id,desconto,planos,periodos,data_inicio,data_fim"
-  );
-  url.searchParams.set("ativo", "eq.true");
-  url.searchParams.set("data_inicio", `lte.${agora}`);
-  url.searchParams.set("data_fim", `gte.${agora}`);
-  url.searchParams.set("limit", "1");
-
-  const response = await fetch(url.toString(), {
-    method: "GET",
-    headers: {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
-    },
-    cache: "no-store",
-  });
-
-  if (!response.ok) {
-    throw new Error(`promotion_query_http_${response.status}`);
-  }
-
-  const rows = await response.json();
-  const campanha = Array.isArray(rows) ? rows[0] : null;
-
-  if (!campanha) return null;
-
-  const desconto = Number(campanha.desconto);
-
-  if (
-    !campanha.id ||
-    !Number.isInteger(desconto) ||
-    (desconto < 0 || desconto > 75) ||
-    !Array.isArray(campanha.planos) ||
-    !Array.isArray(campanha.periodos) ||
-    !campanha.planos.includes(plano) ||
-    !campanha.periodos.includes(periodo) ||
-    !campanha.data_inicio ||
-    !campanha.data_fim
-  ) {
-    return null;
-  }
-
-  const inicio = new Date(campanha.data_inicio).getTime();
-  const fim = new Date(campanha.data_fim).getTime();
-  const instanteValidacao = new Date();
-  const instante = instanteValidacao.getTime();
-
-  if (
-    !Number.isFinite(inicio) ||
-    !Number.isFinite(fim) ||
-    instante < inicio ||
-    instante > fim
-  ) {
-    return null;
-  }
-
-  return {
-    id: String(campanha.id),
-    desconto,
-    validadoEm: instanteValidacao.toISOString(),
-  };
-}
 /* =====================================================
    POST
 ===================================================== */
@@ -440,7 +265,7 @@ export async function POST(
 
     if (
       !plano ||
-      !PLANOS[plano]
+      !Object.hasOwn(PLANOS, plano)
     ) {
       return NextResponse.json(
         {
@@ -454,11 +279,7 @@ export async function POST(
     }
 
     if (
-      ![
-        "mensal",
-        "trimestral",
-        "anual",
-      ].includes(periodo)
+      !periodoComercial(periodo)
     ) {
       return NextResponse.json(
         {
@@ -477,28 +298,27 @@ export async function POST(
        Y = planos_precos
     ========================================== */
 
-    const precoBase =
-      await getPriceFromDatabase(
-        plano,
-        periodo as
-          | "mensal"
-          | "trimestral"
-          | "anual"
+    const catalogo = await consultarOfertasComerciais(plano);
+    const oferta = catalogo[plano]?.[periodo];
+    if (!oferta) throw new Error("invalid_plan_price");
+
+    const { precoBaseCentavos, precoFinalCentavos, promocao } = oferta;
+    const promocaoAplicadaEm = promocao?.validadoEm ?? null;
+
+    // A oferta é recalculada no servidor. O valor exibido só detecta uma oferta desatualizada.
+    if (
+      body?.preco_exibido_centavos !== undefined &&
+      body.preco_exibido_centavos !== precoFinalCentavos
+    ) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "oferta_atualizada",
+          message: "O preço ou a promoção mudou. Consulte os planos novamente antes de pagar.",
+        },
+        { status: 409 },
       );
-
-    const promocao =
-      await getActivePromotionFromDatabase(plano, periodo);
-
-    const promocaoAplicadaEm =
-      promocao?.validadoEm ?? null;
-
-    const precoBaseCentavos = Math.round(precoBase * 100);
-
-    const precoFinalCentavos = promocao
-      ? Math.round(
-          precoBaseCentavos * (100 - promocao.desconto) / 100
-        )
-      : precoBaseCentavos;
+    }
 
     const preco = precoFinalCentavos / 100;
 

@@ -222,14 +222,13 @@ export default function RegisterClient() {
           return;
         }
 
-        const checkoutUrl =
-          `/${locale}/checkout?plano=${encodeURIComponent(
-            plano
-          )}&periodo=${encodeURIComponent(
-            periodo
-          )}`;
+        const checkoutParams = new URLSearchParams({ plano, periodo });
+        const precoExibido = searchParams.get("preco_exibido_centavos");
+        if (precoExibido) {
+          checkoutParams.set("preco_exibido_centavos", precoExibido);
+        }
 
-        router.push(checkoutUrl);
+        router.push(`/${locale}/checkout?${checkoutParams}`);
         return;
       }
 

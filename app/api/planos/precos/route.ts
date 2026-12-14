@@ -1,10 +1,21 @@
 // app/api/planos/precos/route.ts
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { consultarOfertasComerciais } from "@/app/services/planos/consultarOfertasComerciais";
 
 export const runtime = "nodejs";
 
-export async function GET() {
+export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.get("ofertas") === "1") {
+    const headers = { "Cache-Control": "no-store" };
+    try {
+      return NextResponse.json(await consultarOfertasComerciais(), { headers });
+    } catch (error) {
+      console.error("[CATALOGO_COMERCIAL]", error);
+      return NextResponse.json({ error: "catalogo_indisponivel" }, { status: 503, headers });
+    }
+  }
+
   try {
     // ✅ SUPABASE CRIADO EM RUNTIME (NUNCA NO TOPO)
     const supabase = createClient(
