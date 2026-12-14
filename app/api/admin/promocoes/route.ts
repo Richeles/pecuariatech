@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+import { statusCampanha } from "@/app/lib/planos/vigencia-campanha";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -137,18 +138,30 @@ export async function PATCH(req: NextRequest) {
       return respostaErro("active_campaign_requires_plans_and_periods", 400);
     }
 
-    const inicio = dataInicio ? new Date(dataInicio) : null;
-    const fim = dataFim ? new Date(dataFim) : null;
-
     if (
-      ativo &&
-      (!inicio ||
-        !fim ||
-        !Number.isFinite(inicio.getTime()) ||
-        !Number.isFinite(fim.getTime()) ||
-        fim.getTime() <= inicio.getTime())
+      (dataInicio != null && typeof dataInicio !== "string") ||
+      (dataFim != null && typeof dataFim !== "string")
     ) {
       return respostaErro("invalid_campaign_validity_period", 400);
+    }
+
+    if (
+      (dataInicio && !Number.isFinite(Date.parse(dataInicio))) ||
+      (dataFim && !Number.isFinite(Date.parse(dataFim)))
+    ) {
+      return respostaErro("invalid_campaign_validity_period", 400);
+    }
+
+    const agora = new Date();
+    const status = statusCampanha(
+      { ativo, data_inicio: dataInicio ?? null, data_fim: dataFim ?? null },
+      agora.getTime()
+    );
+    if (status === "Datas inválidas") {
+      return respostaErro("invalid_campaign_validity_period", 400);
+    }
+    if (status === "Expirada") {
+      return respostaErro("campaign_already_expired", 400);
     }
 
     const { data, error } = await context.supabase
@@ -158,9 +171,9 @@ export async function PATCH(req: NextRequest) {
         desconto,
         planos,
         periodos,
-        data_inicio: inicio?.toISOString() ?? null,
-        data_fim: fim?.toISOString() ?? null,
-        atualizado_em: new Date().toISOString(),
+        data_inicio: dataInicio ? new Date(dataInicio).toISOString() : null,
+        data_fim: dataFim ? new Date(dataFim).toISOString() : null,
+        atualizado_em: agora.toISOString(),
         atualizado_por: context.userId,
       })
       .eq("id", id)

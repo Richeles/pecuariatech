@@ -147,6 +147,25 @@ export async function GET() {
       status_assinatura: subscriptionById.get(item.assinatura_id)?.status ?? null,
     }));
 
+    const paymentIds = Array.from(new Set(commissionRows.map((item) => item.payment_id)));
+    const paymentById = new Map<string, { user_id: string; plano: string; periodo: string }>();
+    for (let offset = 0; offset < paymentIds.length; offset += 100) {
+      const { data, error } = await auth.service
+        .from("financeiro_logs")
+        .select("payment_id,user_id,plano,periodo")
+        .in("payment_id", paymentIds.slice(offset, offset + 100))
+        .eq("origem", "mercadopago")
+        .eq("evento", "approved")
+        .eq("validado", true);
+      if (error) {
+        console.error("[ADMIN_RTV_VENDAS][PAYMENTS]", error.code);
+        continue;
+      }
+      for (const { payment_id, ...payment } of data ?? []) {
+        paymentById.set(payment_id, payment);
+      }
+    }
+
     const ajustesPorComissao = new Map<string, number>();
     for (const ajuste of adjustmentRows) {
       ajustesPorComissao.set(
@@ -237,8 +256,12 @@ export async function GET() {
 
       porRtv.set(item.rtv_id, grupo);
 
+      const payment = paymentById.get(item.payment_id);
+      const mesmoProdutor = payment?.user_id === item.produtor_user_id;
       return {
         ...item,
+        plano_pago: mesmoProdutor ? payment.plano : null,
+        periodo_pago: mesmoProdutor ? payment.periodo : null,
         ajustes_total: fromCents(ajustes),
         saldo_liquido: fromCents(liquida),
       };

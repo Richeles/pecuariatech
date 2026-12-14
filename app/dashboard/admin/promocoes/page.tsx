@@ -1,16 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  CHAVE_CATALOGO_ATUALIZADO,
+  statusCampanha,
+  type VigenciaCampanha,
+} from "@/app/lib/planos/vigencia-campanha";
 import ConcessaoUsuarioClient from "./ConcessaoUsuarioClient";
 
-type Campanha = {
+type Campanha = VigenciaCampanha & {
   id: string;
-  ativo: boolean;
   desconto: number;
   planos: string[];
   periodos: string[];
-  data_inicio: string | null;
-  data_fim: string | null;
 };
 
 const PLANOS = [
@@ -29,6 +31,11 @@ const PERIODOS = [
 
 const DESCONTOS = Array.from({ length: 76 }, (_, valor) => valor);
 
+const formatoData = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
 function dataLocal(value: string | null) {
   if (!value) return "";
   const date = new Date(value);
@@ -36,6 +43,62 @@ function dataLocal(value: string | null) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 16);
+}
+
+function dataResumo(value: string | null) {
+  const data = Date.parse(value ?? "");
+  return Number.isFinite(data) ? formatoData.format(data) : "—";
+}
+
+function duracaoCampanha(campanha: Campanha) {
+  const total = Date.parse(campanha.data_fim ?? "") - Date.parse(campanha.data_inicio ?? "");
+  if (!Number.isFinite(total) || total <= 0) return "—";
+
+  const minutos = Math.floor(total / 60000);
+  if (minutos === 0) return "Menos de 1 minuto";
+
+  const dias = Math.floor(minutos / 1440);
+  const horas = Math.floor(minutos % 1440 / 60);
+  const restante = minutos % 60;
+  return [
+    dias ? `${dias} ${dias === 1 ? "dia" : "dias"}` : "",
+    horas ? `${horas} h` : "",
+    restante ? `${restante} min` : "",
+  ].filter(Boolean).join(" ");
+}
+
+function CampanhaSalva({ campanha, agora }: { campanha: Campanha; agora: number }) {
+  const status = statusCampanha(campanha, agora);
+  const nomesPlanos = PLANOS.filter(([codigo]) => campanha.planos?.includes(codigo)).map(([, nome]) => nome);
+  const nomesPeriodos = PERIODOS.filter(([codigo]) => campanha.periodos?.includes(codigo)).map(([, nome]) => nome);
+  const detalhes = [
+    ["Status", status],
+    ["Desconto", `${campanha.desconto}%`],
+    ["Início", dataResumo(campanha.data_inicio)],
+    ["Fim", dataResumo(campanha.data_fim)],
+    ["Duração", duracaoCampanha(campanha)],
+    ["Planos", nomesPlanos.join(", ") || "—"],
+    ["Ciclos de cobrança", nomesPeriodos.join(", ") || "—"],
+  ];
+
+  return (
+    <section className="rounded-xl border border-emerald-300/20 bg-[#0c3324] p-4 text-sm">
+      <h3 className="mb-3 font-semibold text-white">Campanha salva</h3>
+      <dl className="grid gap-3 sm:grid-cols-2">
+        {detalhes.map(([titulo, valor]) => (
+          <div key={titulo}>
+            <dt className="text-emerald-100/70">{titulo}</dt>
+            <dd className="font-semibold text-emerald-50">{valor}</dd>
+          </div>
+        ))}
+      </dl>
+      {status === "Expirada" && (
+        <p className="mt-3 text-amber-200">
+          A validade terminou. Para publicar o desconto, defina novas datas e salve.
+        </p>
+      )}
+    </section>
+  );
 }
 
 export default function PromocoesAdminPage() {
@@ -50,6 +113,8 @@ export default function PromocoesAdminPage() {
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [mensagem, setMensagem] = useState("");
+  const [agora, setAgora] = useState(() => Date.now());
+  const campanhaSalva = campanhas.find((campanha) => campanha.id === selecionada);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -97,6 +162,21 @@ export default function PromocoesAdminPage() {
     void carregar();
   }, [carregar]);
 
+  useEffect(() => {
+    const transicoes = campanhas
+      .filter((campanha) => campanha.ativo)
+      .flatMap((campanha) => [
+        Date.parse(campanha.data_inicio ?? ""),
+        Date.parse(campanha.data_fim ?? "") + 1,
+      ])
+      .filter((instante) => instante > agora);
+    if (transicoes.length === 0) return;
+
+    const espera = Math.max(0, Math.min(Math.min(...transicoes) - Date.now(), 2_147_483_647));
+    const timer = window.setTimeout(() => setAgora(Date.now()), espera);
+    return () => window.clearTimeout(timer);
+  }, [agora, campanhas]);
+
   function selecionarCampanha(id: string) {
     const item = campanhas.find((campanha) => campanha.id === id);
     if (!item) return;
@@ -108,6 +188,7 @@ export default function PromocoesAdminPage() {
     setPeriodos(item.periodos ?? []);
     setInicio(dataLocal(item.data_inicio));
     setFim(dataLocal(item.data_fim));
+    setAgora(Date.now());
     setMensagem("");
   }
 
@@ -165,6 +246,8 @@ export default function PromocoesAdminPage() {
             "Configuração de campanha inválida.",
           invalid_campaign_validity_period:
             "O período de validade é inválido.",
+          campaign_already_expired:
+            "A campanha está expirada. Defina uma data de fim futura para habilitar a publicação.",
           campaign_not_found: "Campanha não encontrada.",
           promotion_update_failed: "Falha ao atualizar a campanha.",
         };
@@ -174,8 +257,17 @@ export default function PromocoesAdminPage() {
         );
       }
 
-      setMensagem("Campanha atualizada com sucesso.");
-      await carregar();
+      const publicada: Campanha = result;
+      const salvoEm = Date.now();
+      const status = statusCampanha(publicada, salvoEm);
+      setCampanhas((lista) => lista.map((item) => item.id === publicada.id ? publicada : item));
+      setAgora(salvoEm);
+      setMensagem(`Campanha salva. Status: ${status}.`);
+      try {
+        window.localStorage.setItem(CHAVE_CATALOGO_ATUALIZADO, String(salvoEm));
+      } catch {
+        // A leitura de ofertas continua disponível nas próximas visitas e ao voltar à aba.
+      }
     } catch (error) {
       setMensagem(
         error instanceof Error ? error.message : "Erro ao salvar."
@@ -222,7 +314,7 @@ export default function PromocoesAdminPage() {
               >
                 {campanhas.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.ativo ? "Ativa" : "Inativa"} — {item.id}
+                    {statusCampanha(item, agora)} — {item.id}
                   </option>
                 ))}
               </select>
@@ -308,7 +400,7 @@ export default function PromocoesAdminPage() {
                 checked={ativo}
                 onChange={(event) => setAtivo(event.target.checked)}
               />
-              <span className="font-semibold">Campanha ativa</span>
+              <span className="font-semibold">Publicar durante a vigência</span>
             </label>
 
             <button
@@ -319,17 +411,17 @@ export default function PromocoesAdminPage() {
             >
               {salvando ? "Salvando..." : "Salvar campanha"}
             </button>
+            {campanhaSalva && <CampanhaSalva campanha={campanhaSalva} agora={agora} />}
           </div>
+        )}
+        {mensagem && (
+          <p role="status" className="mt-4 rounded-xl border border-emerald-300/25 bg-[#123d2b] p-4 text-sm text-emerald-50">
+            {mensagem}
+          </p>
         )}
       </section>
 
       <ConcessaoUsuarioClient />
-
-      {mensagem && (
-        <p role="status" className="rounded-xl border border-emerald-300/25 bg-[#123d2b] p-4 text-sm text-emerald-50">
-          {mensagem}
-        </p>
-      )}
     </main>
   );
 }

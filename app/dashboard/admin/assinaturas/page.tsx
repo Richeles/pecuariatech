@@ -14,6 +14,12 @@ type Assinatura = {
   data_inicio: string | null;
   data_fim: string | null;
   created_at: string | null;
+  ultimo_pagamento_confirmado: {
+    plano: string;
+    periodo: string;
+    valor: number | string;
+    criado_em: string;
+  } | null;
 };
 
 function moeda(value: number) {
@@ -103,7 +109,7 @@ export default async function AdminAssinaturasPage() {
         </section>
       ) : (
         <div className="overflow-x-auto rounded-xl border">
-          <table className="min-w-[1100px] w-full text-sm">
+          <table className="min-w-[1280px] w-full text-sm">
             <thead>
               <tr className="border-b bg-slate-100">
                 <th className="p-3 text-left">User ID</th>
@@ -114,6 +120,7 @@ export default async function AdminAssinaturasPage() {
                 <th className="p-3 text-left">Início</th>
                 <th className="p-3 text-left">Fim</th>
                 <th className="p-3 text-left">Criado em</th>
+                <th className="p-3 text-left">Último pagamento confirmado</th>
               </tr>
             </thead>
             <tbody>
@@ -127,6 +134,19 @@ export default async function AdminAssinaturasPage() {
                   <td className="p-3">{formatDate(assinatura.data_inicio)}</td>
                   <td className="p-3">{formatDate(assinatura.data_fim)}</td>
                   <td className="p-3">{formatDate(assinatura.created_at, true)}</td>
+                  <td className="p-3">
+                    {assinatura.ultimo_pagamento_confirmado ? (
+                      <>
+                        <p className="capitalize">
+                          {assinatura.ultimo_pagamento_confirmado.plano.replaceAll("_", " ")}
+                          {" · "}
+                          {assinatura.ultimo_pagamento_confirmado.periodo}
+                        </p>
+                        <p>{moeda(Number(assinatura.ultimo_pagamento_confirmado.valor))}</p>
+                        <p>{formatDate(assinatura.ultimo_pagamento_confirmado.criado_em, true)}</p>
+                      </>
+                    ) : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>

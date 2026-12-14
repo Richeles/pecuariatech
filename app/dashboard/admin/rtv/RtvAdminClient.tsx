@@ -70,6 +70,8 @@ type Comissao = {
   assinatura_id: string;
   produtor_user_id: string;
   payment_id: string;
+  plano_pago: string | null;
+  periodo_pago: string | null;
   valor_base: number | string;
   percentual: number | string;
   valor_comissao: number | string;
@@ -500,12 +502,13 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
         )}
 
         <div className="mt-5 overflow-x-auto">
-          <table className="w-full min-w-[1050px] text-left text-sm">
+          <table className="w-full min-w-[1150px] text-left text-sm">
             <thead className="border-b border-[#dbe7de] text-xs uppercase text-[#557564]">
               <tr>
                 <th className="py-3 pr-3">RTV</th>
                 <th className="py-3 pr-3">Assinatura</th>
                 <th className="py-3 pr-3">Pagamento</th>
+                <th className="py-3 pr-3">Plano e ciclo</th>
                 <th className="py-3 pr-3">Base paga</th>
                 <th className="py-3 pr-3">Percentual</th>
                 <th className="py-3 pr-3">Comissão</th>
@@ -527,6 +530,10 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
                   <td className="py-3 pr-3 font-mono text-xs" title={item.payment_id}>
                     {item.payment_id.slice(-10)}
                   </td>
+                  <td className="py-3 pr-3 capitalize">
+                    {item.plano_pago?.replaceAll("_", " ") ?? "—"}
+                    {item.periodo_pago && <span className="block text-xs">{item.periodo_pago}</span>}
+                  </td>
                   <td className="py-3 pr-3">{formatCurrency(item.valor_base)}</td>
                   <td className="py-3 pr-3">{Number(item.percentual).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%</td>
                   <td className="py-3 pr-3 font-bold">{formatCurrency(item.valor_comissao)}</td>
@@ -540,7 +547,7 @@ export default function RtvAdminClient({ lang = "pt" }: { lang?: string }) {
               ))}
               {!comissoes.length && (
                 <tr>
-                  <td colSpan={9} className="py-6 text-center text-[#557564]">
+                  <td colSpan={10} className="py-6 text-center text-[#557564]">
                     Nenhuma comissão registrada. O registro é criado pelo webhook após confirmação do pagamento e validação da carteira RTV na data do pagamento.
                   </td>
                 </tr>
