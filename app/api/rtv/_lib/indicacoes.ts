@@ -11,14 +11,10 @@ export async function codigoProprio(context: RtvContext) {
   return data?.codigo_indicacao ?? null;
 }
 
-export function indicacoesVinculadas<Columns extends string>(
-  context: RtvContext,
-  codigo: string,
-  columns: Columns,
-) {
+export function indicacoesVinculadas(context: RtvContext, codigo: string) {
   return context.supabase
     .from("rtv_indicacoes")
-    .select(columns)
+    .select("id,produtor_user_id,origem,vinculo_status,etapa_funil,utm_source,utm_medium,utm_campaign,criado_em")
     .eq("rtv_id", context.rtv.id)
     .eq("codigo_indicacao", codigo)
     .eq("origem", "rtv_link")
@@ -29,7 +25,7 @@ export async function produtorIndicado(context: RtvContext, produtorUserId: stri
   const codigo = await codigoProprio(context);
   if (!codigo) return false;
 
-  const { data, error } = await indicacoesVinculadas(context, codigo, "id")
+  const { data, error } = await indicacoesVinculadas(context, codigo)
     .eq("produtor_user_id", produtorUserId)
     .maybeSingle();
 

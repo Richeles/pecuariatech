@@ -21,11 +21,7 @@ export async function GET() {
     const indicacoes = [];
     const pageSize = 500;
     for (let offset = 0; codigo; offset += pageSize) {
-      const { data, error } = await indicacoesVinculadas(
-        result.context,
-        codigo,
-        "id,produtor_user_id,origem,vinculo_status,etapa_funil,utm_source,utm_medium,utm_campaign,criado_em",
-      )
+      const { data, error } = await indicacoesVinculadas(result.context, codigo)
         .order("criado_em", { ascending: false })
         .order("id", { ascending: false })
         .range(offset, offset + pageSize - 1);
