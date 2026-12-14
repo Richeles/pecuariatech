@@ -115,12 +115,16 @@ export async function PATCH(req: NextRequest) {
     const periodos = body?.periodos;
     const dataInicio = body?.data_inicio;
     const dataFim = body?.data_fim;
+    const versao = body?.versao;
 
     const uuid =
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
     if (!uuid.test(id)) {
       return respostaErro("invalid_campaign_id", 400);
+    }
+    if (versao != null && (typeof versao !== "string" || !Number.isFinite(Date.parse(versao)))) {
+      return respostaErro("invalid_campaign_version", 400);
     }
 
     if (
@@ -164,7 +168,7 @@ export async function PATCH(req: NextRequest) {
       return respostaErro("campaign_already_expired", 400);
     }
 
-    const { data, error } = await context.supabase
+    let atualizacao = context.supabase
       .from("promocoes_comerciais")
       .update({
         ativo,
@@ -176,7 +180,15 @@ export async function PATCH(req: NextRequest) {
         atualizado_em: agora.toISOString(),
         atualizado_por: context.userId,
       })
-      .eq("id", id)
+      .eq("id", id);
+
+    if (versao === null) {
+      atualizacao = atualizacao.is("atualizado_em", null);
+    } else if (typeof versao === "string") {
+      atualizacao = atualizacao.eq("atualizado_em", versao);
+    }
+
+    const { data, error } = await atualizacao
       .select(
         "id, ativo, desconto, planos, periodos, data_inicio, data_fim, atualizado_em, atualizado_por"
       )
@@ -193,7 +205,9 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (!data) {
-      return respostaErro("campaign_not_found", 404);
+      return versao === undefined
+        ? respostaErro("campaign_not_found", 404)
+        : respostaErro("campaign_already_changed", 409);
     }
 
     return NextResponse.json(data, {

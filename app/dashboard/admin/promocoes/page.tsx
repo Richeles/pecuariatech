@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CHAVE_CATALOGO_ATUALIZADO,
+  duracaoEmDias,
+  fimDaCampanha,
   statusCampanha,
   type VigenciaCampanha,
 } from "@/app/lib/planos/vigencia-campanha";
@@ -13,6 +15,7 @@ type Campanha = VigenciaCampanha & {
   desconto: number;
   planos: string[];
   periodos: string[];
+  atualizado_em: string | null;
 };
 
 const PLANOS = [
@@ -82,8 +85,8 @@ function CampanhaSalva({ campanha, agora }: { campanha: Campanha; agora: number 
   ];
 
   return (
-    <section className="rounded-xl border border-emerald-300/20 bg-[#0c3324] p-4 text-sm">
-      <h3 className="mb-3 font-semibold text-white">Campanha salva</h3>
+    <div className="rounded-xl border border-emerald-300/20 bg-[#0c3324] p-4 text-sm">
+      <h3 className="mb-3 font-semibold text-white">Campanha selecionada</h3>
       <dl className="grid gap-3 sm:grid-cols-2">
         {detalhes.map(([titulo, valor]) => (
           <div key={titulo}>
@@ -94,31 +97,71 @@ function CampanhaSalva({ campanha, agora }: { campanha: Campanha; agora: number 
       </dl>
       {status === "Expirada" && (
         <p className="mt-3 text-amber-200">
-          A validade terminou. Para publicar o desconto, defina novas datas e salve.
+          A validade terminou. Defina novas datas para aplicar o desconto novamente.
         </p>
       )}
+    </div>
+  );
+}
+
+function ResumoPromocoes({
+  campanha, campanhas, agora,
+}: {
+  campanha?: Campanha;
+  campanhas: Campanha[];
+  agora: number;
+}) {
+  const vigente = campanhas.find((item) => item.desconto > 0 && statusCampanha(item, agora) === "Vigente");
+  return (
+    <section className="space-y-4 rounded-2xl border border-emerald-300/20 bg-[#0b2f21] p-6 sm:p-8">
+      <h2 className="text-xl font-bold text-white">Resumo das promoções</h2>
+      <p role="status" className={vigente ? "font-semibold text-emerald-300" : "font-semibold text-amber-200"}>
+        {vigente
+          ? `Desconto de ${vigente.desconto}% ativo até ${dataResumo(vigente.data_fim)}.`
+          : "Nenhum desconto comercial ativo."}
+      </p>
+      {campanha && <CampanhaSalva campanha={campanha} agora={agora} />}
     </section>
   );
 }
+
+type AcaoCampanha = "rascunho" | "publicar" | "retirar";
 
 export default function PromocoesAdminPage() {
   const [campanhas, setCampanhas] = useState<Campanha[]>([]);
   const [selecionada, setSelecionada] = useState("");
   const [desconto, setDesconto] = useState(10);
-  const [ativo, setAtivo] = useState(false);
   const [planos, setPlanos] = useState<string[]>([]);
   const [periodos, setPeriodos] = useState<string[]>([]);
   const [inicio, setInicio] = useState("");
   const [fim, setFim] = useState("");
+  const [dias, setDias] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [mensagem, setMensagem] = useState("");
+  const [erroCarga, setErroCarga] = useState(false);
   const [agora, setAgora] = useState(() => Date.now());
   const campanhaSalva = campanhas.find((campanha) => campanha.id === selecionada);
+  const statusSalvo = campanhaSalva && statusCampanha(campanhaSalva, agora);
+  const publicada = statusSalvo === "Vigente" || statusSalvo === "Agendada";
+
+  const preencher = useCallback((item: Campanha) => {
+    const inicioLocal = dataLocal(item.data_inicio);
+    const fimLocal = dataLocal(item.data_fim);
+    setSelecionada(item.id);
+    setDesconto(item.desconto);
+    setPlanos(item.planos ?? []);
+    setPeriodos(item.periodos ?? []);
+    setInicio(inicioLocal);
+    setFim(fimLocal);
+    setDias(duracaoEmDias(inicioLocal, fimLocal));
+    setAgora(Date.now());
+  }, []);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
     setMensagem("");
+    setErroCarga(false);
 
     try {
       const response = await fetch("/api/admin/promocoes", {
@@ -139,24 +182,16 @@ export default function PromocoesAdminPage() {
       setCampanhas(data);
 
       const atual = data.find((item) => item.ativo) ?? data[0];
-
-      if (atual) {
-        setSelecionada(atual.id);
-        setDesconto(atual.desconto);
-        setAtivo(atual.ativo);
-        setPlanos(atual.planos ?? []);
-        setPeriodos(atual.periodos ?? []);
-        setInicio(dataLocal(atual.data_inicio));
-        setFim(dataLocal(atual.data_fim));
-      }
+      if (atual) preencher(atual);
     } catch (error) {
+      setErroCarga(true);
       setMensagem(
         error instanceof Error ? error.message : "Erro inesperado."
       );
     } finally {
       setCarregando(false);
     }
-  }, []);
+  }, [preencher]);
 
   useEffect(() => {
     void carregar();
@@ -181,14 +216,7 @@ export default function PromocoesAdminPage() {
     const item = campanhas.find((campanha) => campanha.id === id);
     if (!item) return;
 
-    setSelecionada(item.id);
-    setDesconto(item.desconto);
-    setAtivo(item.ativo);
-    setPlanos(item.planos ?? []);
-    setPeriodos(item.periodos ?? []);
-    setInicio(dataLocal(item.data_inicio));
-    setFim(dataLocal(item.data_fim));
-    setAgora(Date.now());
+    preencher(item);
     setMensagem("");
   }
 
@@ -204,14 +232,32 @@ export default function PromocoesAdminPage() {
     );
   }
 
-  async function salvar() {
-    if (!selecionada) {
-      setMensagem("Nenhuma campanha disponível para edição.");
-      return;
+  function definirInicio(valor: string) {
+    setInicio(valor);
+    if (dias) {
+      setFim(dataLocal(fimDaCampanha(valor, Number(dias))?.toISOString() ?? null));
+    } else {
+      setDias(duracaoEmDias(valor, fim));
     }
+  }
 
+  function definirDuracao(valor: string) {
+    setDias(valor);
+    if (!valor) return;
+    const prazoAnteriorVencido = campanhaSalva
+      && inicio === dataLocal(campanhaSalva.data_inicio)
+      && Date.parse(campanhaSalva.data_fim ?? "") < Date.now();
+    const inicioDaCampanha = ((inicio && !prazoAnteriorVencido) ? inicio : dataLocal(new Date().toISOString()));
+    setInicio(inicioDaCampanha);
+    setFim(dataLocal(fimDaCampanha(inicioDaCampanha, Number(valor))?.toISOString() ?? null));
+  }
+
+  async function salvar(acao: AcaoCampanha) {
+    if (!campanhaSalva) return;
+
+    const publicar = acao === "publicar";
     if (
-      ativo &&
+      publicar &&
       (!inicio || !fim || planos.length === 0 || periodos.length === 0)
     ) {
       setMensagem("Informe validade, planos e períodos da campanha.");
@@ -222,17 +268,30 @@ export default function PromocoesAdminPage() {
     setMensagem("");
 
     try {
+      const configuracao = acao === "retirar"
+        ? {
+            desconto: campanhaSalva.desconto,
+            planos: campanhaSalva.planos,
+            periodos: campanhaSalva.periodos,
+            data_inicio: campanhaSalva.data_inicio,
+            data_fim: campanhaSalva.data_fim,
+          }
+        : {
+            desconto,
+            planos,
+            periodos,
+            data_inicio: inicio ? new Date(inicio).toISOString() : null,
+            data_fim: fim ? new Date(fim).toISOString() : null,
+          };
+
       const response = await fetch("/api/admin/promocoes", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id: selecionada,
-          ativo,
-          desconto,
-          planos,
-          periodos,
-          data_inicio: inicio ? new Date(inicio).toISOString() : null,
-          data_fim: fim ? new Date(fim).toISOString() : null,
+          ...configuracao,
+          id: campanhaSalva.id,
+          ativo: publicar,
+          versao: campanhaSalva.atualizado_em,
         }),
       });
 
@@ -249,6 +308,8 @@ export default function PromocoesAdminPage() {
           campaign_already_expired:
             "A campanha está expirada. Defina uma data de fim futura para habilitar a publicação.",
           campaign_not_found: "Campanha não encontrada.",
+          campaign_already_changed:
+            "A campanha foi alterada em outra sessão. Recarregue o painel antes de salvar.",
           promotion_update_failed: "Falha ao atualizar a campanha.",
         };
 
@@ -257,12 +318,14 @@ export default function PromocoesAdminPage() {
         );
       }
 
-      const publicada: Campanha = result;
+      const salva: Campanha = result;
       const salvoEm = Date.now();
-      const status = statusCampanha(publicada, salvoEm);
-      setCampanhas((lista) => lista.map((item) => item.id === publicada.id ? publicada : item));
+      const status = statusCampanha(salva, salvoEm);
+      setCampanhas((lista) => lista.map((item) => item.id === salva.id ? salva : item));
       setAgora(salvoEm);
-      setMensagem(`Campanha salva. Status: ${status}.`);
+      setMensagem(acao === "retirar"
+        ? "Desconto retirado. A campanha continua disponível para edição."
+        : `Campanha salva. Status: ${status}.`);
       try {
         window.localStorage.setItem(CHAVE_CATALOGO_ATUALIZADO, String(salvoEm));
       } catch {
@@ -296,15 +359,19 @@ export default function PromocoesAdminPage() {
       <section className="rounded-2xl border border-emerald-300/20 bg-gradient-to-br from-[#123d2b] to-[#0b2f21] p-6 text-[#eaf7ef] shadow-xl sm:p-8">
         <h2 className="text-xl font-bold tracking-tight text-white">Campanha comercial</h2>
         <p className="mt-2 text-sm leading-6 text-emerald-100/70">
-          Edite a campanha existente. Somente uma campanha pode permanecer ativa.
+          Defina a duração e quando aplicar o desconto.
         </p>
 
-        {campanhas.length === 0 ? (
+        {erroCarga ? (
+          <button type="button" onClick={carregar} className="mt-4 rounded-lg border border-emerald-200/30 px-4 py-2 font-semibold">
+            Recarregar campanhas
+          </button>
+        ) : campanhas.length === 0 ? (
           <p className="mt-5 rounded-xl border border-amber-300/25 bg-amber-400/10 p-4 text-sm text-amber-100">
             Nenhuma campanha cadastrada na tabela comercial.
           </p>
         ) : (
-          <div className="mt-6 space-y-5">
+          <fieldset disabled={salvando} className="mt-6 min-w-0 space-y-5 disabled:opacity-70">
             <label className="block text-sm font-semibold text-emerald-50">
               Campanha
               <select
@@ -372,14 +439,35 @@ export default function PromocoesAdminPage() {
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="text-sm font-medium">
+                <label className="block">
+                  Início da campanha
+                  <input
+                    type="datetime-local"
+                    className="mt-2 w-full rounded-xl border border-emerald-200/20 bg-[#08291d] p-3 text-[#f0fff5] shadow-inner outline-none transition focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20 [color-scheme:dark]"
+                    value={inicio}
+                    onChange={(event) => definirInicio(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => definirInicio(dataLocal(new Date().toISOString()))}
+                  className="mt-2 block rounded-md px-1 py-1 font-semibold text-emerald-300 underline-offset-2 hover:underline"
+                >
+                  Começar agora
+                </button>
+              </div>
+
               <label className="text-sm font-medium">
-                Início da campanha
+                Duração em dias
                 <input
-                  type="datetime-local"
-                  className="mt-2 w-full rounded-xl border border-emerald-200/20 bg-[#08291d] p-3 text-[#f0fff5] shadow-inner outline-none transition focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20 [color-scheme:dark]"
-                  value={inicio}
-                  onChange={(event) => setInicio(event.target.value)}
+                  type="number"
+                  min={1}
+                  step={1}
+                  className="mt-2 w-full rounded-xl border border-emerald-200/20 bg-[#08291d] p-3 text-[#f0fff5] outline-none focus:border-emerald-300 [color-scheme:dark]"
+                  value={dias}
+                  onChange={(event) => definirDuracao(event.target.value)}
                 />
               </label>
 
@@ -389,30 +477,37 @@ export default function PromocoesAdminPage() {
                   type="datetime-local"
                   className="mt-2 w-full rounded-xl border border-emerald-200/20 bg-[#08291d] p-3 text-[#f0fff5] shadow-inner outline-none transition focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20 [color-scheme:dark]"
                   value={fim}
-                  onChange={(event) => setFim(event.target.value)}
+                  onChange={(event) => {
+                    setFim(event.target.value);
+                    setDias(duracaoEmDias(inicio, event.target.value));
+                  }}
                 />
               </label>
             </div>
 
-            <label className="flex items-center gap-3 rounded-xl border border-emerald-300/20 bg-[#0c3324] p-4 text-emerald-50">
-              <input
-                type="checkbox"
-                checked={ativo}
-                onChange={(event) => setAtivo(event.target.checked)}
-              />
-              <span className="font-semibold">Publicar durante a vigência</span>
-            </label>
-
-            <button
-              type="button"
-              onClick={salvar}
-              disabled={salvando}
-              className="rounded-xl bg-emerald-400 px-7 py-3 font-bold text-[#082719] shadow-lg shadow-emerald-950/30 transition hover:bg-emerald-300 focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:ring-offset-2 focus:ring-offset-[#0b2f21] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {salvando ? "Salvando..." : "Salvar campanha"}
-            </button>
-            {campanhaSalva && <CampanhaSalva campanha={campanhaSalva} agora={agora} />}
-          </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void salvar("publicar")}
+                className="rounded-xl bg-emerald-400 px-5 py-3 font-bold text-[#082719] transition hover:bg-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                {salvando ? "Salvando..." : publicada ? "Salvar alterações" : "Aplicar desconto"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void salvar(publicada ? "retirar" : "rascunho")}
+                className="rounded-xl border border-emerald-200/30 px-5 py-3 font-semibold text-emerald-50 transition hover:bg-emerald-800/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                {publicada ? "Retirar desconto" : "Salvar rascunho"}
+              </button>
+            </div>
+            {publicada && (
+              <p className="text-sm text-emerald-100/75">
+                Retirar o desconto devolve os preços normais para novos checkouts.
+                Os checkouts já emitidos seguem com o valor e o prazo originais.
+              </p>
+            )}
+          </fieldset>
         )}
         {mensagem && (
           <p role="status" className="mt-4 rounded-xl border border-emerald-300/25 bg-[#123d2b] p-4 text-sm text-emerald-50">
@@ -422,6 +517,7 @@ export default function PromocoesAdminPage() {
       </section>
 
       <ConcessaoUsuarioClient />
+      {!erroCarga && <ResumoPromocoes campanha={campanhaSalva} campanhas={campanhas} agora={agora} />}
     </main>
   );
 }

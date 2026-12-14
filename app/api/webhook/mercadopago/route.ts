@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import MercadoPagoConfig, { Payment } from "mercadopago";
 import { createClient } from "@supabase/supabase-js";
+import { validarOfertaPaga } from "@/app/lib/promocoes/ofertaCheckout";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -302,7 +303,7 @@ export async function POST(req: NextRequest) {
     const externalReference = payment.external_reference ?? null;
     const referencia = parseExternalReference(externalReference);
 
-    if (!referencia) {
+    if (!referencia || !externalReference) {
       return NextResponse.json(
         { ok: false, error: "invalid_external_reference" },
         { status: 400 }
@@ -329,30 +330,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const precos = await getPrecosFromDatabase(supabase, plano);
-
-    if (!precos) {
-      return NextResponse.json(
-        { ok: false, error: "plan_not_found" },
-        { status: 400 }
-      );
-    }
-
-    const camposPreco: Record<Periodo, keyof Precos> = {
-      mensal: "preco_mensal",
-      trimestral: "preco_trimestral",
-      anual: "preco_anual",
-    };
-
-    const precoEsperado = Number(precos[camposPreco[periodo]]);
-
-    if (!Number.isFinite(precoEsperado) || precoEsperado <= 0) {
-      return NextResponse.json(
-        { ok: false, error: "invalid_period_or_price" },
-        { status: 400 }
-      );
-    }
-
     // --------------------------------------------------------
     // CONFERÊNCIA CRUZADA DA METADATA
     // --------------------------------------------------------
@@ -370,112 +347,153 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const precoBaseCentavos = Math.round(precoEsperado * 100);
-    const valorPagoCentavos = Math.round(valorPago * 100);
-
-    // --------------------------------------------------------
-    // PROMOÇÕES — valida novamente no servidor
-    // --------------------------------------------------------
-
-    const promocaoId =
-      typeof metadata.promocao_id === "string"
-        ? metadata.promocao_id
-        : null;
-
-    if (promocaoId) {
-      const desconto = Number(metadata.desconto_percentual);
-      const baseInformada = Number(metadata.preco_base_centavos);
-      const finalInformado = Number(metadata.preco_final_centavos);
-
-      const aplicadaEm =
-        typeof metadata.promocao_aplicada_em === "string"
-          ? new Date(metadata.promocao_aplicada_em).getTime()
-          : NaN;
-
-      if (
-        !Number.isInteger(desconto) ||
-        (desconto < 0 || desconto > 75) ||
-        !Number.isFinite(aplicadaEm) ||
-        baseInformada !== precoBaseCentavos
-      ) {
+    // Ofertas novas mantêm o valor emitido mesmo após a campanha ser editada.
+    if (metadata.promocao_assinatura != null) {
+      if (!validarOfertaPaga(metadata, externalReference, Math.round(valorPago * 100), webhookSecret)) {
         return NextResponse.json(
-          { ok: false, error: "invalid_promotion_metadata" },
+          { ok: false, error: "invalid_signed_promotion" },
           { status: 400 }
         );
       }
-
-      const campanha = await getPromocaoById(supabase, promocaoId);
-
-      if (
-        !campanha ||
-        campanha.ativo !== true ||
-        Number(campanha.desconto) !== desconto ||
-        !Array.isArray(campanha.planos) ||
-        !Array.isArray(campanha.periodos) ||
-        !campanha.planos.includes(plano) ||
-        !campanha.periodos.includes(periodo) ||
-        !campanha.data_inicio ||
-        !campanha.data_fim
-      ) {
-        return NextResponse.json(
-          { ok: false, error: "promotion_not_valid" },
-          { status: 400 }
-        );
-      }
-
-      const inicioCampanha = new Date(campanha.data_inicio).getTime();
-      const fimCampanha = new Date(campanha.data_fim).getTime();
-
-      if (
-        !Number.isFinite(inicioCampanha) ||
-        !Number.isFinite(fimCampanha) ||
-        aplicadaEm < inicioCampanha ||
-        aplicadaEm > fimCampanha
-      ) {
-        return NextResponse.json(
-          { ok: false, error: "promotion_outside_validity" },
-          { status: 400 }
-        );
-      }
-
-      if (
-        payment.date_created &&
-        aplicadaEm > new Date(payment.date_created).getTime()
-      ) {
+      const aplicadaEm = Date.parse(String(metadata.promocao_aplicada_em));
+      if (payment.date_created && aplicadaEm > Date.parse(payment.date_created)) {
         return NextResponse.json(
           { ok: false, error: "promotion_timestamp_after_payment" },
           { status: 400 }
         );
       }
+    } else {
+      const precos = await getPrecosFromDatabase(supabase, plano);
 
-      const precoPromocionalCentavos = Math.round(
-        precoBaseCentavos * (100 - desconto) / 100
-      );
+      if (!precos) {
+        return NextResponse.json(
+          { ok: false, error: "plan_not_found" },
+          { status: 400 }
+        );
+      }
 
-      if (
-        finalInformado !== precoPromocionalCentavos ||
-        valorPagoCentavos !== precoPromocionalCentavos
-      ) {
+      const camposPreco: Record<Periodo, keyof Precos> = {
+        mensal: "preco_mensal",
+        trimestral: "preco_trimestral",
+        anual: "preco_anual",
+      };
+
+      const precoEsperado = Number(precos[camposPreco[periodo]]);
+
+      if (!Number.isFinite(precoEsperado) || precoEsperado <= 0) {
+        return NextResponse.json(
+          { ok: false, error: "invalid_period_or_price" },
+          { status: 400 }
+        );
+      }
+
+      const precoBaseCentavos = Math.round(precoEsperado * 100);
+      const valorPagoCentavos = Math.round(valorPago * 100);
+
+      // --------------------------------------------------------
+      // PROMOÇÕES — valida novamente no servidor
+      // --------------------------------------------------------
+
+      const promocaoId =
+        typeof metadata.promocao_id === "string"
+          ? metadata.promocao_id
+          : null;
+
+      if (promocaoId) {
+        const desconto = Number(metadata.desconto_percentual);
+        const baseInformada = Number(metadata.preco_base_centavos);
+        const finalInformado = Number(metadata.preco_final_centavos);
+
+        const aplicadaEm =
+          typeof metadata.promocao_aplicada_em === "string"
+            ? new Date(metadata.promocao_aplicada_em).getTime()
+            : NaN;
+
+        if (
+          !Number.isInteger(desconto) ||
+          (desconto < 0 || desconto > 75) ||
+          !Number.isFinite(aplicadaEm) ||
+          baseInformada !== precoBaseCentavos
+        ) {
+          return NextResponse.json(
+            { ok: false, error: "invalid_promotion_metadata" },
+            { status: 400 }
+          );
+        }
+
+        const campanha = await getPromocaoById(supabase, promocaoId);
+
+        if (
+          !campanha ||
+          campanha.ativo !== true ||
+          Number(campanha.desconto) !== desconto ||
+          !Array.isArray(campanha.planos) ||
+          !Array.isArray(campanha.periodos) ||
+          !campanha.planos.includes(plano) ||
+          !campanha.periodos.includes(periodo) ||
+          !campanha.data_inicio ||
+          !campanha.data_fim
+        ) {
+          return NextResponse.json(
+            { ok: false, error: "promotion_not_valid" },
+            { status: 400 }
+          );
+        }
+
+        const inicioCampanha = new Date(campanha.data_inicio).getTime();
+        const fimCampanha = new Date(campanha.data_fim).getTime();
+
+        if (
+          !Number.isFinite(inicioCampanha) ||
+          !Number.isFinite(fimCampanha) ||
+          aplicadaEm < inicioCampanha ||
+          aplicadaEm > fimCampanha
+        ) {
+          return NextResponse.json(
+            { ok: false, error: "promotion_outside_validity" },
+            { status: 400 }
+          );
+        }
+
+        if (
+          payment.date_created &&
+          aplicadaEm > new Date(payment.date_created).getTime()
+        ) {
+          return NextResponse.json(
+            { ok: false, error: "promotion_timestamp_after_payment" },
+            { status: 400 }
+          );
+        }
+
+        const precoPromocionalCentavos = Math.round(
+          precoBaseCentavos * (100 - desconto) / 100
+        );
+
+        if (
+          finalInformado !== precoPromocionalCentavos ||
+          valorPagoCentavos !== precoPromocionalCentavos
+        ) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: "promotional_value_mismatch",
+              esperado_centavos: precoPromocionalCentavos,
+              recebido_centavos: valorPagoCentavos,
+            },
+            { status: 400 }
+          );
+        }
+      } else if (!isValidValue(precoEsperado, valorPago)) {
         return NextResponse.json(
           {
             ok: false,
-            error: "promotional_value_mismatch",
-            esperado_centavos: precoPromocionalCentavos,
-            recebido_centavos: valorPagoCentavos,
+            error: "valor_mismatch",
+            esperado: precoEsperado,
+            recebido: valorPago,
           },
           { status: 400 }
         );
       }
-    } else if (!isValidValue(precoEsperado, valorPago)) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: "valor_mismatch",
-          esperado: precoEsperado,
-          recebido: valorPago,
-        },
-        { status: 400 }
-      );
     }
 
     // --------------------------------------------------------

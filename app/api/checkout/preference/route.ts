@@ -13,6 +13,7 @@ import {
 import { cookies } from "next/headers";
 import { periodoComercial } from "@/app/lib/planos/ofertas-comerciais";
 import { consultarOfertasComerciais } from "@/app/services/planos/consultarOfertasComerciais";
+import { assinarOfertaCheckout } from "@/app/lib/promocoes/ofertaCheckout";
 
 import {
   createServerClient,
@@ -303,12 +304,14 @@ export async function POST(
     if (!oferta) throw new Error("invalid_plan_price");
 
     const { precoBaseCentavos, precoFinalCentavos, promocao } = oferta;
-    const promocaoAplicadaEm = promocao?.validadoEm ?? null;
+    const referencia = `${user_id}|${plano}|${periodo}`;
+    const fimPromocao = promocao ? new Date(promocao.dataFim) : null;
 
     // A oferta é recalculada no servidor. O valor exibido só detecta uma oferta desatualizada.
     if (
-      body?.preco_exibido_centavos !== undefined &&
-      body.preco_exibido_centavos !== precoFinalCentavos
+      (body?.preco_exibido_centavos !== undefined &&
+        body.preco_exibido_centavos !== precoFinalCentavos) ||
+      (fimPromocao && fimPromocao.getTime() <= Date.now())
     ) {
       return NextResponse.json(
         {
@@ -319,6 +322,21 @@ export async function POST(
         { status: 409 },
       );
     }
+
+    const segredo = process.env.MERCADOPAGO_WEBHOOK_SECRET;
+    if (promocao && !segredo && process.env.VERCEL_ENV === "production") {
+      throw new Error("promotion_checkout_unavailable");
+    }
+    const assinaturaOferta = promocao && segredo
+      ? assinarOfertaCheckout({
+          referencia,
+          campanhaId: promocao.id,
+          aplicadaEm: promocao.validadoEm,
+          desconto: promocao.desconto,
+          baseCentavos: precoBaseCentavos,
+          finalCentavos: precoFinalCentavos,
+        }, segredo)
+      : null;
 
     const preco = precoFinalCentavos / 100;
 
@@ -404,19 +422,25 @@ export async function POST(
         email,
       },
 
+      ...(promocao && fimPromocao ? {
+        expires: true,
+        expiration_date_from: promocao.validadoEm,
+        expiration_date_to: fimPromocao.toISOString(),
+      } : {}),
+
       metadata: {
         user_id,
         plano,
         periodo,
         promocao_id: promocao?.id ?? null,
         desconto_percentual: promocao?.desconto ?? 0,
-        promocao_aplicada_em: promocaoAplicadaEm,
+        promocao_aplicada_em: promocao?.validadoEm ?? null,
         preco_base_centavos: precoBaseCentavos,
         preco_final_centavos: precoFinalCentavos,
+        ...(assinaturaOferta ? { promocao_assinatura: assinaturaOferta } : {}),
       },
 
-      external_reference:
-        `${user_id}|${plano}|${periodo}`,
+      external_reference: referencia,
 
       back_urls: {
         success: successUrl,
