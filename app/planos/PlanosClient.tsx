@@ -1,5 +1,7 @@
 "use client";
 
+import { campanhaAplica, precoComDescontoCentavos, type CampanhaComercial } from "@/app/lib/promocoes/campanha";
+
 import { useEffect, useState } from "react";
 import {
   useRouter,
@@ -179,15 +181,6 @@ const PLANOS = {
    COMPONENT
 ========================================================= */
 
-type PromocaoAtiva = {
-  id: string;
-  desconto: number;
-  planos: string[];
-  periodos: Periodo[];
-  data_inicio: string;
-  data_fim: string;
-};
-
 export default function PlanosClient({ readOnly = false }: { readOnly?: boolean } = {}) {
 
   const router =
@@ -205,7 +198,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
     useState<Periodo>("mensal");
 
   const [promocoes, setPromocoes] =
-    useState<PromocaoAtiva[]>([]);
+    useState<CampanhaComercial[]>([]);
 
   useEffect(() => {
     let ativo = true;
@@ -224,7 +217,7 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
         const dados = await resposta.json();
 
         if (ativo && Array.isArray(dados)) {
-          setPromocoes(dados as PromocaoAtiva[]);
+          setPromocoes(dados as CampanhaComercial[]);
         }
       } catch (erro) {
         console.warn(
@@ -493,45 +486,11 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
 
           const instanteValidacao = Date.now();
 
-          const promocaoAplicavel =
-            promocoes.find((campanha) => {
-              const desconto = Number(campanha.desconto);
-
-              if (
-                !campanha.id ||
-                !Number.isInteger(desconto) ||
-                (desconto < 0 || desconto > 75) ||
-                !Array.isArray(campanha.planos) ||
-                !Array.isArray(campanha.periodos) ||
-                !campanha.planos.includes(planoPromocaoId) ||
-                !campanha.periodos.includes(periodo) ||
-                !campanha.data_inicio ||
-                !campanha.data_fim
-              ) {
-                return false;
-              }
-
-              const inicio = new Date(campanha.data_inicio).getTime();
-              const fim = new Date(campanha.data_fim).getTime();
-
-              return (
-                Number.isFinite(inicio) &&
-                Number.isFinite(fim) &&
-                instanteValidacao >= inicio &&
-                instanteValidacao <= fim
-              );
-            }) ?? null;
-
+          const promocaoAplicavel = promocoes.find(
+            campanha => campanhaAplica(campanha, planoPromocaoId, periodo, instanteValidacao),
+          ) ?? null;
           const precoBaseCentavos = Math.round(preco * 100);
-
-          const precoFinalCentavos =
-            promocaoAplicavel
-              ? Math.round(
-                  (precoBaseCentavos *
-                    (100 - promocaoAplicavel.desconto)) /
-                    100
-                )
-              : precoBaseCentavos;
+          const precoFinalCentavos = precoComDescontoCentavos(precoBaseCentavos, promocaoAplicavel?.desconto ?? 0);
 
           const precoPromocional =
             precoFinalCentavos / 100;

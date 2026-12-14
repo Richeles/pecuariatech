@@ -10,6 +10,12 @@ on:
       - 'app/dashboard/engorda/nutricao/NutricaoFichaEvidencias.tsx'
       - 'app/services/engorda/gmdFromAssociation.ts'
       - 'app/services/engorda/getContextoNuraLote.ts'
+      - 'app/api/assinaturas/status/route.ts'
+      - 'app/api/checkout/preference/route.ts'
+      - 'app/api/webhook/mercadopago/route.ts'
+      - 'app/lib/promocoes/**'
+      - 'app/planos/PlanosClient.tsx'
+      - 'tests/promocoes.test.mjs'
 
 permissions:
   contents: read
@@ -30,3 +36,5 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm exec -- next typegen
       - run: npm exec -- tsc --noEmit
+      - name: Promoções, pagamento e concessões
+        run: node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/promocoes.test.mjs
