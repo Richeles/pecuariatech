@@ -28,6 +28,8 @@ export default async function ConfirmacaoCheckout({ searchParams }: Props) {
     ? referencia
     : null;
 
+  const confirmacaoHref = paymentId ? `/checkout/confirmacao?payment_id=${paymentId}` : "/checkout/confirmacao";
+  const loginHref = `/pt/login?next=${encodeURIComponent(confirmacaoHref)}`;
   const supabase = await createSupabaseServer();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
 
@@ -64,9 +66,9 @@ export default async function ConfirmacaoCheckout({ searchParams }: Props) {
                   : "A referência do pagamento não veio no retorno. Consulte seu plano no painel."}
         </p>
         <div className="flex flex-wrap gap-4 text-sm font-semibold text-emerald-800">
-          <Link href={user ? "/dashboard" : "/login"}>{user ? "Abrir painel" : "Entrar"}</Link>
+          <Link href={user ? "/dashboard" : loginHref}>{user ? "Abrir painel" : "Entrar"}</Link>
           {user && paymentId && !confirmado && (
-            <a href={`/checkout/confirmacao?payment_id=${paymentId}`}>Consultar novamente</a>
+            <a href={confirmacaoHref}>Consultar novamente</a>
           )}
         </div>
       </section>

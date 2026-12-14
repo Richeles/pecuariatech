@@ -144,7 +144,7 @@ export async function POST(req: NextRequest) {
         supabase,
         user.id,
         loteId,
-        gate.status.beneficios.financeiro === true,
+        gate.status.beneficios.financeiro_ultra === true,
       );
       if (contexto === "lote_inexistente") {
         return NextResponse.json({ error: "Lote não encontrado." }, { status: 404 });
