@@ -39,3 +39,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm exec -- next typegen
       - run: npm exec -- tsc --noEmit
+      - name: Compilar pacote de produção sem credenciais reais
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: build-check
+          SUPABASE_SERVICE_ROLE_KEY: build-check
+        run: npm run build
