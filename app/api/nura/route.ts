@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "../../lib/supabase-server";
 import { requireBenefitSSR } from "../../lib/getStatusPlanoSSR";
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { getContextoNuraLote, type ContextoNuraLote, type ResultadoFinanceiroLote } from "@/app/services/engorda/getContextoNuraLote";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const REQUEST_TIMEOUT_MS = 120000;
+const LOTE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: NextRequest) {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -114,6 +117,45 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    let contextoOperacional: ContextoNuraLote | undefined;
+    let lancamentosDoLote: { tipo: "receita" | "despesa"; valor: string }[] = [];
+    const loteId: unknown = body.engorda_id;
+    if (loteId !== undefined) {
+      if (typeof loteId !== "string" || !LOTE_ID_PATTERN.test(loteId) || calculoBrCorte === undefined) {
+        return NextResponse.json(
+          { error: "Informe um lote válido para o cálculo BR-CORTE." },
+          { status: 400 },
+        );
+      }
+
+      if (gate.status.beneficios.engorda_base !== true) {
+        return NextResponse.json({ error: "Benefício de Engorda não disponível." }, { status: 403 });
+      }
+
+      const acesso = await requireNonRtvOperationalAccess();
+      if (acesso.allowed === false) {
+        return NextResponse.json({ error: "Acesso operacional indisponível.", reason: acesso.reason }, { status: acesso.status });
+      }
+      if (acesso.userId !== user.id) {
+        return NextResponse.json({ error: "Acesso operacional negado." }, { status: 403 });
+      }
+
+      const contexto = await getContextoNuraLote(
+        supabase,
+        user.id,
+        loteId,
+        gate.status.beneficios.financeiro_ultra === true,
+      );
+      if (contexto === "lote_inexistente") {
+        return NextResponse.json({ error: "Lote não encontrado." }, { status: 404 });
+      }
+      if (contexto === "indisponivel") {
+        return NextResponse.json({ error: "Não foi possível consultar o lote de Engorda." }, { status: 503 });
+      }
+      contextoOperacional = contexto.contexto;
+      lancamentosDoLote = contexto.lancamentos;
+    }
+
     const controller = new AbortController();
 
     timeoutId = setTimeout(
@@ -136,6 +178,7 @@ export async function POST(req: NextRequest) {
           fazenda_id: user.id,
           user_id: user.id,
           ...(calculoBrCorte !== undefined ? { calculo_brcorte: calculoBrCorte } : {}),
+          ...(lancamentosDoLote.length ? { lancamentos_financeiros_lote: lancamentosDoLote } : {}),
         }),
         signal: controller.signal,
         cache: "no-store",
@@ -173,11 +216,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const resumoFinanceiro = data.financeiro_lote as ResultadoFinanceiroLote | undefined;
+    if (
+      contextoOperacional?.financeiro.status === "calculo_indisponivel" &&
+      resumoFinanceiro &&
+      [resumoFinanceiro.receitas_rs, resumoFinanceiro.custos_despesas_rs, resumoFinanceiro.resultado_rs, resumoFinanceiro.margem_pct]
+        .every((valor) => valor === null || (typeof valor === "string" && /^-?\d+\.\d{2}$/.test(valor)))
+    ) {
+      contextoOperacional.financeiro = {
+        ...contextoOperacional.financeiro,
+        status: "disponivel",
+        resumo: resumoFinanceiro,
+      };
+    }
+
     return NextResponse.json({
       resposta: data.resposta,
       metadata: data.metadata ?? null,
       ...(data.calculo_brcorte ? { calculo_brcorte: data.calculo_brcorte } : {}),
-    });
+      ...(data.calculo_brcorte && contextoOperacional ? { contexto_operacional: contextoOperacional } : {}),
+    }, contextoOperacional ? { headers: { "Cache-Control": "private, no-store" } } : undefined);
   } catch (error) {
     const aborted =
       error instanceof Error &&

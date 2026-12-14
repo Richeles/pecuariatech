@@ -1,18 +1,18 @@
 import os
 import json
-import hashlib
 import hmac
 import re
 import uuid
 import requests
 import numpy as np
-from datetime import datetime
 from typing import Any, Optional
 from fastapi import FastAPI, HTTPException, Header
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from groq import Groq
 from core.nutricao.br_corte_2023 import BrCorteInputError, calcular_brcorte_2023
+from core.nutricao.cache_respostas import CacheRespostas
+from core.nutricao.financeiro_lote import LancamentosLote, calcular_financeiro_lote
 
 # Carrega variáveis de ambiente
 load_dotenv()
@@ -139,28 +139,9 @@ async def buscar_web(pergunta: str) -> Optional[str]:
         return None
 
 # ============================================
-# Memória cache (em dicionário)
+# Cache de respostas
 # ============================================
-class MemoriaFazenda:
-    def __init__(self, fazenda_id: str):
-        self.fazenda_id = fazenda_id
-        self.cache = {}
-    def obter_cache(self, pergunta: str) -> Optional[dict]:
-        h = hashlib.md5(pergunta.encode()).hexdigest()
-        if h in self.cache:
-            ts, resp = self.cache[h]
-            if datetime.now().timestamp() - ts < 3600:
-                return resp
-        return None
-    def salvar_cache(self, pergunta: str, resposta: dict):
-        h = hashlib.md5(pergunta.encode()).hexdigest()
-        self.cache[h] = (datetime.now().timestamp(), resposta)
-
-memorias = {}
-def get_memoria(fazenda_id: str):
-    if fazenda_id not in memorias:
-        memorias[fazenda_id] = MemoriaFazenda(fazenda_id)
-    return memorias[fazenda_id]
+respostas_cache = CacheRespostas()
 
 # ============================================
 # Endpoint principal
@@ -170,6 +151,7 @@ class Pergunta(BaseModel):
     fazenda_id: str = "demo_fazenda"
     plano: str = "basico"
     calculo_brcorte: Optional[dict[str, Any]] = None
+    lancamentos_financeiros_lote: LancamentosLote | None = None
 
 def validar_acesso_interno(token_recebido: Optional[str]) -> None:
     """Permite chamadas ao motor somente pelo gateway autenticado."""
@@ -201,7 +183,7 @@ async def nura(
         except BrCorteInputError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        return {
+        resultado = {
             "resposta": "Cálculo BR-CORTE 2023 concluído para o escopo homologado. "
                         "O resultado estima exigências e não prescreve uma dieta.",
             "metadata": {
@@ -213,13 +195,15 @@ async def nura(
             },
             "calculo_brcorte": calculo,
         }
+        if pergunta.lancamentos_financeiros_lote is not None:
+            resultado["financeiro_lote"] = calcular_financeiro_lote(pergunta.lancamentos_financeiros_lote)
+        return resultado
 
     texto_limpo = pergunta.texto.strip().lower()
     if re.match(r"^(bom dia|boa tarde|boa noite|oi|olá|ola)$", texto_limpo):
         return {"resposta": "Olá! Sou a NURA. Como posso ajudar?"}
 
-    memoria = get_memoria(pergunta.fazenda_id)
-    cached = memoria.obter_cache(pergunta.texto)
+    cached = respostas_cache.obter(pergunta.fazenda_id, pergunta.texto)
     if cached:
         return cached
 
@@ -296,7 +280,7 @@ async def nura(
             "rag_ativado": ENABLE_RAG
         }
     }
-    memoria.salvar_cache(pergunta.texto, resposta_final)
+    respostas_cache.salvar(pergunta.fazenda_id, pergunta.texto, resposta_final)
     return resposta_final
 
 class PerguntaDiretoria(BaseModel):

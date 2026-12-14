@@ -11,19 +11,12 @@ import { createClient } from "@supabase/supabase-js";
 
 import { createSupabaseServer } from "@/app/lib/supabase-server";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+import { beneficiosDoNivel } from "@/app/lib/assinaturas/beneficiosDoNivel";
+import { compararEntitlements, concessaoGratuitaVigente, type Entitlement } from "@/app/lib/promocoes/acesso";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-type FonteEntitlement = "assinatura" | "concessao_gratuita" | "trial";
-
-type Entitlement = {
-  plano: string;
-  origem: FonteEntitlement;
-  expires_at: string | null;
-  desconto_percentual: number;
-};
 
 type PlanoCatalogo = {
   codigo: string;
@@ -69,44 +62,6 @@ function diasRestantes(expiracao: string | null): number {
   if (!Number.isFinite(dataFim) || dataFim <= agora) return 0;
 
   return Math.ceil((dataFim - agora) / (1000 * 60 * 60 * 24));
-}
-
-function beneficiosDoNivel(nivel: number) {
-  if (nivel >= 999) {
-    return {
-      all: true,
-      rebanho: true,
-      pastagem: true,
-      financeiro: true,
-      financeiro_profissional: true,
-      financeiro_ultra: true,
-      cfo: true,
-      cfo_ultra: true,
-      motor_pi: true,
-      engorda_base: true,
-      engorda_ultra: true,
-      multiusuario: true,
-      esg: true,
-    };
-  }
-
-  return {
-    all: false,
-    rebanho: true,
-    pastagem: true,
-    engorda_base: nivel >= 2,
-    // Financeiro essencial integra todos os planos ativos.
-    // Profundidade profissional e ultra permanece diferenciada por nível.
-    financeiro: nivel >= 1,
-    financeiro_profissional: nivel >= 2,
-    financeiro_ultra: nivel >= 3,
-    cfo: nivel >= 3,
-    cfo_ultra: nivel >= 3,
-    motor_pi: nivel >= 3,
-    engorda_ultra: nivel >= 3,
-    multiusuario: nivel >= 4,
-    esg: nivel >= 3,
-  };
 }
 
 function respostaInativa(reason: string, status = 200) {
@@ -254,6 +209,7 @@ export async function GET() {
         .select("plano,desconto,data_inicio,data_fim,ativo")
         .eq("user_id", user.id)
         .eq("ativo", true)
+        .eq("desconto", 100)
         .lte("data_inicio", agora)
         .gt("data_fim", agora)
         .order("data_fim", { ascending: false })
@@ -298,12 +254,12 @@ export async function GET() {
 
     const entitlements: Entitlement[] = [];
 
-    if (concessaoResult.data) {
+    if (concessaoResult.data && concessaoGratuitaVigente(concessaoResult.data, Date.parse(agora))) {
       entitlements.push({
         plano: normalizarPlano(concessaoResult.data.plano),
         origem: "concessao_gratuita",
         expires_at: concessaoResult.data.data_fim,
-        desconto_percentual: Number(concessaoResult.data.desconto) || 100,
+        desconto_percentual: 100,
       });
     }
 
@@ -367,26 +323,7 @@ export async function GET() {
     // Não reduz um plano pago quando existe uma concessão simultânea
     // de nível inferior. Uma concessão de nível superior, aprovada pelo
     // Admin Master, libera o nível concedido enquanto estiver vigente.
-    validEntitlements.sort((a, b) => {
-      if (b.nivel !== a.nivel) return b.nivel - a.nivel;
-
-      const expiryA = a.expires_at
-        ? new Date(a.expires_at).getTime()
-        : Number.MAX_SAFE_INTEGER;
-      const expiryB = b.expires_at
-        ? new Date(b.expires_at).getTime()
-        : Number.MAX_SAFE_INTEGER;
-
-      if (expiryB !== expiryA) return expiryB - expiryA;
-
-      const priority = {
-        assinatura: 0,
-        concessao_gratuita: 1,
-        trial: 2,
-      } satisfies Record<FonteEntitlement, number>;
-
-      return priority[a.origem] - priority[b.origem];
-    });
+    validEntitlements.sort(compararEntitlements);
 
     const selected = validEntitlements[0];
 

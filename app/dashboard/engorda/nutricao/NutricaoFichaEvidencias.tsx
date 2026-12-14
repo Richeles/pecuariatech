@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import type { ContextoNuraLote } from "@/app/services/engorda/getContextoNuraLote";
 
 type Lot = { id: string; lote?: string | null; data_inicio?: string | null };
 type Ficha = {
@@ -53,6 +54,80 @@ type BrCorteResult = {
   bloqueios_recomendacao: string[];
   fontes: { titulo: string; ano: number; url: string; doi: string };
 };
+
+function formatarDecimalFinanceiro(valor: string) {
+  const negativo = valor.startsWith("-");
+  const [inteiro, centavos] = (negativo ? valor.slice(1) : valor).split(".");
+  return `${negativo ? "-" : ""}${BigInt(inteiro).toLocaleString("pt-BR")},${centavos}`;
+}
+
+function formatarValorOperacional(valor: string | null) {
+  return valor === null ? "Indisponível" : `R$ ${formatarDecimalFinanceiro(valor)}`;
+}
+
+function EvidenciasDoLote({ contexto }: { contexto: ContextoNuraLote }) {
+  const { gmd_medido: gmd, custo_alimentar_dia_informado: custo, financeiro } = contexto;
+
+  const gmdDescricao = {
+    disponivel: "",
+    sem_pesagens_validas: "Aguardando registros válidos de entrada e saída.",
+    limite_consulta: "O lote excede o limite de pesagens desta consulta.",
+    indisponivel: "Consulta de pesagens indisponível.",
+  }[gmd.status];
+
+  const financeiroDescricao = {
+    sem_beneficio: "Seu plano não inclui este acesso ao Financeiro.",
+    indisponivel: "Consulta ao Financeiro indisponível.",
+    sem_eventos: "Nenhum lançamento financeiro vinculado ao lote.",
+    classificacao_pendente: "Os lançamentos precisam de classificação operacional válida.",
+    limite_consulta: "O lote excede o limite de lançamentos desta consulta.",
+    calculo_indisponivel: "Cálculo financeiro indisponível.",
+    disponivel: "",
+  }[financeiro.status];
+
+  return (
+    <div className="rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+      <h4 className="font-bold text-slate-900">Evidências operacionais do lote</h4>
+      <dl className="mt-2 grid gap-3 sm:grid-cols-3">
+        <div>
+          <dt className="font-semibold">GMD medido na Engorda</dt>
+          <dd>{gmd.status === "disponivel"
+            ? `${gmd.kg_dia.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} kg/animal/dia · ${gmd.pesagens_validas} registros válidos`
+            : gmdDescricao}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Custo alimentar diário informado</dt>
+          <dd>{custo === null
+            ? "Aguardando valor no cadastro da Engorda."
+            : custo.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</dd>
+        </div>
+        <div>
+          <dt className="font-semibold">Financeiro do lote</dt>
+          <dd>
+            {"eventos_vinculados" in financeiro && financeiro.eventos_vinculados > 0 && (
+              <span className="block">{financeiro.eventos_vinculados.toLocaleString("pt-BR")} lançamentos vinculados.</span>
+            )}
+            {financeiroDescricao}
+            {financeiro.status === "disponivel" && financeiro.resumo && (
+              <div className="mt-1 space-y-1">
+                <p>{financeiro.periodo.inicio.split("-").reverse().join("/")} a {financeiro.periodo.fim.split("-").reverse().join("/")}</p>
+                <p>Receitas registradas · {formatarValorOperacional(financeiro.resumo.receitas_rs)}</p>
+                <p>Custos e despesas registrados · {formatarValorOperacional(financeiro.resumo.custos_despesas_rs)}</p>
+                <p>Resultado dos lançamentos · {formatarValorOperacional(financeiro.resumo.resultado_rs)}</p>
+                <p>Margem dos lançamentos · {financeiro.resumo.margem_pct === null
+                  ? "Aguardando receitas e despesas"
+                  : `${formatarDecimalFinanceiro(financeiro.resumo.margem_pct)}%`}</p>
+                {financeiro.eventos_excluidos > 0 && (
+                  <p>{financeiro.eventos_excluidos} registros de investimento ou ajuste excluídos.</p>
+                )}
+              </div>
+            )}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
 
 const initialFicha = {
   quantidade_animais: "",
@@ -168,7 +243,7 @@ export default function NutricaoFichaEvidencias() {
   const [savingFicha, setSavingFicha] = useState(false);
   const [savingAnalise, setSavingAnalise] = useState(false);
   const [calculatingBrCorte, setCalculatingBrCorte] = useState(false);
-  const [brCorteResult, setBrCorteResult] = useState<BrCorteResult | null>(null);
+  const [brCorteResult, setBrCorteResult] = useState<(BrCorteResult & { fichaId: string; contexto?: ContextoNuraLote }) | null>(null);
   const [brCorteError, setBrCorteError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -365,6 +440,7 @@ export default function NutricaoFichaEvidencias() {
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           pergunta: "Executar o cálculo determinístico de exigências BR-CORTE 2023 com os dados estruturados enviados. Não gerar prescrição de dieta.",
+          engorda_id: loteId,
           calculo_brcorte: {
             grupo_genetico: ficha.raca_grupo_genetico,
             classe_sexual: ficha.categoria_sexual,
@@ -381,7 +457,11 @@ export default function NutricaoFichaEvidencias() {
       if (!body?.calculo_brcorte?.resultados) {
         throw new Error("A NURA não retornou o objeto de cálculo BR-CORTE esperado.");
       }
-      setBrCorteResult(body.calculo_brcorte as BrCorteResult);
+      setBrCorteResult({
+        ...body.calculo_brcorte as BrCorteResult,
+        fichaId: ultimaFicha.id,
+        contexto: body.contexto_operacional,
+      });
     } catch (err) {
       setBrCorteError(err instanceof Error ? err.message : "Não foi possível executar o BR-CORTE 2023.");
     } finally {
@@ -404,7 +484,7 @@ export default function NutricaoFichaEvidencias() {
         </div>
         <div className="min-w-0 sm:w-72">
           <label className="mb-1.5 block text-sm font-semibold text-slate-700">Lote de Engorda</label>
-          <select className={selectClass} value={loteId} onChange={(event) => { setBrCorteResult(null); setBrCorteError(null); setLoteId(event.target.value); }} disabled={loading || lotes.length === 0}>
+          <select className={selectClass} value={loteId} onChange={(event) => { setBrCorteResult(null); setBrCorteError(null); setLoteId(event.target.value); }} disabled={loading || calculatingBrCorte || lotes.length === 0}>
             <option value="">Selecione um lote</option>
             {lotes.map((lot) => <option key={lot.id} value={lot.id}>{lot.lote || lot.id.slice(0, 8)}</option>)}
           </select>
@@ -468,7 +548,7 @@ export default function NutricaoFichaEvidencias() {
               <p className="text-xs text-amber-800">A ficha foi alterada após o último salvamento. Registre a nova versão antes de calcular.</p>
             )}
             {brCorteError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{brCorteError}</p>}
-            {brCorteResult && (
+            {brCorteResult && fichaSalvaCorresponde && brCorteResult.fichaId === ultimaFicha?.id && (
               <div className="space-y-3 rounded-xl border border-indigo-200 bg-white p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <strong className="text-sm text-slate-900">{brCorteResult.modelo} · {brCorteResult.edicao}</strong>
@@ -480,6 +560,7 @@ export default function NutricaoFichaEvidencias() {
                   <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">NDT</p><p className="mt-1 text-xl font-black text-slate-900">{brCorteResult.resultados.ndt_kg_dia.toLocaleString("pt-BR",{maximumFractionDigits:2})} <span className="text-xs font-semibold">kg/dia</span></p><p className="mt-1 text-xs text-slate-500">{brCorteResult.resultados.ndt_percent_ms.toLocaleString("pt-BR",{maximumFractionDigits:1})}% da MS</p></div>
                   <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-slate-500">Proteína metabolizável total</p><p className="mt-1 text-xl font-black text-slate-900">{brCorteResult.resultados.proteina_metabolizavel_total_g_dia.toLocaleString("pt-BR",{maximumFractionDigits:1})} <span className="text-xs font-semibold">g/animal/dia</span></p></div>
                 </div>
+                {brCorteResult.contexto && <EvidenciasDoLote contexto={brCorteResult.contexto} />}
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
                   <strong>Bloqueio de recomendação ativo.</strong> Estes valores são estimativas de exigências, não uma dieta balanceada. A NURA ainda precisa comparar composição e consumo real de cada alimento em base de matéria compatível, validar laudos e conferir ambiente/manejo antes de sugerir qualquer alternativa.
                 </div>

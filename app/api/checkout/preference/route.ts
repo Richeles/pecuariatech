@@ -19,6 +19,9 @@ import {
 import MercadoPagoConfig, {
   Preference,
 } from "mercadopago";
+import { campanhaAplica, precoComDescontoCentavos } from "@/app/lib/promocoes/campanha";
+import { assinarOfertaCheckout } from "@/app/lib/promocoes/ofertaCheckout";
+import { resolverAmbienteMercadoPago, resolverLinkCheckout } from "@/app/lib/mercadopago/ambiente";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -242,41 +245,14 @@ async function getActivePromotionFromDatabase(
   const rows = await response.json();
   const campanha = Array.isArray(rows) ? rows[0] : null;
 
-  if (!campanha) return null;
-
-  const desconto = Number(campanha.desconto);
-
-  if (
-    !campanha.id ||
-    !Number.isInteger(desconto) ||
-    (desconto < 0 || desconto > 75) ||
-    !Array.isArray(campanha.planos) ||
-    !Array.isArray(campanha.periodos) ||
-    !campanha.planos.includes(plano) ||
-    !campanha.periodos.includes(periodo) ||
-    !campanha.data_inicio ||
-    !campanha.data_fim
-  ) {
-    return null;
-  }
-
-  const inicio = new Date(campanha.data_inicio).getTime();
-  const fim = new Date(campanha.data_fim).getTime();
   const instanteValidacao = new Date();
-  const instante = instanteValidacao.getTime();
-
-  if (
-    !Number.isFinite(inicio) ||
-    !Number.isFinite(fim) ||
-    instante < inicio ||
-    instante > fim
-  ) {
+  if (!campanha || !campanhaAplica(campanha, plano, periodo, instanteValidacao.getTime())) {
     return null;
   }
 
   return {
     id: String(campanha.id),
-    desconto,
+    desconto: Number(campanha.desconto),
     validadoEm: instanteValidacao.toISOString(),
   };
 }
@@ -385,21 +361,21 @@ export async function POST(
        MERCADO PAGO
     ========================================== */
 
-    const MP_TOKEN =
-      process.env
-        .MERCADOPAGO_ACCESS_TOKEN;
+    const ambiente = resolverAmbienteMercadoPago();
 
-    if (!MP_TOKEN) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "MERCADOPAGO_ACCESS_TOKEN ausente",
-        },
-        {
-          status: 500,
-        }
-      );
+    if (!ambiente.token) {
+      return NextResponse.json({
+        ok: false,
+        error: "mercadopago_access_token_nao_resolvido",
+      }, { status: 503 });
+    }
+
+    const origin = ambiente.producao ? safeOrigin(req) : ambiente.origemTeste;
+    if (!origin || !ambiente.bancoConfigurado) {
+      return NextResponse.json({
+        ok: false,
+        error: "mercadopago_ambiente_teste_incompleto",
+      }, { status: 503 });
     }
 
     /* ==========================================
@@ -494,20 +470,25 @@ export async function POST(
 
     const precoBaseCentavos = Math.round(precoBase * 100);
 
-    const precoFinalCentavos = promocao
-      ? Math.round(
-          precoBaseCentavos * (100 - promocao.desconto) / 100
-        )
-      : precoBaseCentavos;
+    const precoFinalCentavos = precoComDescontoCentavos(precoBaseCentavos, promocao?.desconto ?? 0);
+    const referencia = `${user_id}|${plano}|${periodo}`;
+    let assinaturaOferta: string | undefined;
+
+    if (promocao) {
+      const segredo = process.env.MERCADOPAGO_WEBHOOK_SECRET;
+      if (!segredo) throw new Error("promotion_checkout_unavailable");
+
+      assinaturaOferta = assinarOfertaCheckout({
+        referencia,
+        campanhaId: promocao.id,
+        aplicadaEm: promocao.validadoEm,
+        desconto: promocao.desconto,
+        baseCentavos: precoBaseCentavos,
+        finalCentavos: precoFinalCentavos,
+      }, segredo);
+    }
 
     const preco = precoFinalCentavos / 100;
-
-    /* ==========================================
-       ORIGIN
-    ========================================== */
-
-    const origin =
-      safeOrigin(req);
 
     /* ==========================================
        URLS DE RETORNO
@@ -515,7 +496,7 @@ export async function POST(
 
     const successUrl =
       new URL(
-        "/dashboard",
+        "/checkout/confirmacao",
         `${origin}/`
       ).toString();
 
@@ -531,9 +512,7 @@ export async function POST(
         `${origin}/`
       ).toString();
 
-    const webhookUrl =
-      process.env
-        .WEBHOOK_PUBLIC_URL ||
+    const webhookUrl = (ambiente.producao && process.env.WEBHOOK_PUBLIC_URL) ||
       `${origin}/api/webhook/mercadopago`;
 
     console.log(
@@ -553,7 +532,7 @@ export async function POST(
 
     const mp =
       new MercadoPagoConfig({
-        accessToken: MP_TOKEN,
+        accessToken: ambiente.token,
       });
 
     const preference =
@@ -591,12 +570,12 @@ export async function POST(
         promocao_id: promocao?.id ?? null,
         desconto_percentual: promocao?.desconto ?? 0,
         promocao_aplicada_em: promocaoAplicadaEm,
+        ...(assinaturaOferta ? { promocao_assinatura: assinaturaOferta } : {}),
         preco_base_centavos: precoBaseCentavos,
         preco_final_centavos: precoFinalCentavos,
       },
 
-      external_reference:
-        `${user_id}|${plano}|${periodo}`,
+      external_reference: referencia,
 
       back_urls: {
         success: successUrl,
@@ -613,19 +592,15 @@ export async function POST(
         body: preferenceBody,
       });
 
-    if (
-      !result?.init_point
-    ) {
-      throw new Error(
-        "mercadopago_init_point_missing"
-      );
+    const checkoutUrl = result ? resolverLinkCheckout(ambiente.producao, result) : undefined;
+    if (!checkoutUrl) {
+      throw new Error("mercadopago_init_point_missing");
     }
 
     return NextResponse.json({
       ok: true,
       provider: "mercadopago",
-      init_point:
-        result.init_point,
+      init_point: checkoutUrl,
       sandbox_init_point:
         result.sandbox_init_point,
       plano,
