@@ -13,6 +13,7 @@ import {
 import { cookies } from "next/headers";
 import { periodoComercial } from "@/app/lib/planos/ofertas-comerciais";
 import { consultarOfertasComerciais } from "@/app/services/planos/consultarOfertasComerciais";
+import { isRtvRestricted } from "@/app/lib/rtv-membership";
 import { assinarOfertaCheckout } from "@/app/lib/promocoes/ofertaCheckout";
 
 import {
@@ -190,6 +191,13 @@ export async function POST(
         {
           status: 401,
         }
+      );
+    }
+
+    if (await isRtvRestricted(supabase, user.id)) {
+      return NextResponse.json(
+        { ok: false, error: "rtv_operational_access_denied" },
+        { status: 403 },
       );
     }
 

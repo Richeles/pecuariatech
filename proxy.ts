@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
+import { isRtvRestricted } from "@/app/lib/rtv-membership";
 
 /* =========================================================
    PECUARIATECH PROXY
@@ -14,14 +15,16 @@ export async function proxy(request: NextRequest) {
   }
 
   const pathname = request.nextUrl.pathname;
-
+  const pathnameWithoutLocale = pathname.replace(/^\/(pt|es)(?=\/|$)/, "") || "/";
+  const protectedModule = /^\/(?:dashboard(?:-real|-executive)?|financeiro|pastagem|rebanho|ultrabiologica)(?:\/|$)/
+    .test(pathnameWithoutLocale);
   console.log("🛰️ PROXY:", pathname);
 
   // Preservar exclusões de assets e arquivos estáticos.
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon.ico") ||
-    pathname.includes(".")
+    (pathname.includes(".") && !protectedModule)
   ) {
     return NextResponse.next();
   }
@@ -53,11 +56,8 @@ export async function proxy(request: NextRequest) {
   // Idiomas existentes.
   const locales = ["pt", "es"];
 
-  const pathnameWithoutLocale =
-    pathname.replace(/^\/(pt|es)/, "") || "/";
-
   const locale =
-    locales.find((l) => pathname.startsWith(`/${l}`)) || "pt";
+    locales.find((l) => pathname === `/${l}` || pathname.startsWith(`/${l}/`)) || "pt";
 
   console.log("🌎 LOCALE:", locale);
 
@@ -147,11 +147,12 @@ export async function proxy(request: NextRequest) {
 
   // Validar JWT e permitir renovação da sessão.
   const {
-    data: { claims },
+    data,
     error: authError,
   } = await supabase.auth.getClaims();
+  const claims = data?.claims;
 
-  if (authError || !claims) {
+  if (authError || !claims?.sub) {
     console.warn(
       "[AUTH SSR] Sessão inválida ou expirada:",
       authError?.message ?? "Claims ausentes"
@@ -182,6 +183,24 @@ export async function proxy(request: NextRequest) {
     return loginResponse;
   }
 
+  const painelRtv = `/${locale}/dashboard/rtv`;
+  const apenasPainelRtv = pathname === painelRtv || pathname === painelRtv + "/";
+  if (protectedModule && !apenasPainelRtv) {
+    try {
+      if (await isRtvRestricted(supabase, claims.sub)) {
+        const redirect = NextResponse.redirect(new URL(painelRtv, request.url));
+        supabaseResponse.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+        redirect.headers.set("Cache-Control", "private, no-store");
+        return redirect;
+      }
+    } catch {
+      return new NextResponse("Não foi possível validar o acesso.", {
+        status: 503,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+  }
+
   // Identidade validada.
   console.log("🧠 DASHBOARD SSR: AUTHORIZED");
   console.log("🟢 EQUAÇÃO Y: ATIVA");
@@ -194,5 +213,10 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next|.*\\..*).*)"],
+  matcher: [
+    "/((?!api|_next|.*\\..*).*)",
+    "/dashboard/:path*",
+    "/pt/dashboard/:path*",
+    "/es/dashboard/:path*",
+  ],
 };

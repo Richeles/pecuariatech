@@ -3,11 +3,20 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
 export const runtime = "nodejs";
 
 export async function GET() {
   try {
+    const authorization = await requireAdminMaster();
+    if (!authorization.authorized) {
+      return NextResponse.json({ error: "dashboard_kpis_access_denied" }, {
+        status: authorization.status,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -68,7 +77,7 @@ export async function GET() {
       pesoMedio,
       ganhoMedio,
       custoMedio,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("Erro KPIs:", err);
     return NextResponse.json(

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getRtvContext } from "@/app/api/rtv/_lib/context";
+import { produtorIndicado } from "@/app/api/rtv/_lib/indicacoes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,6 +51,9 @@ export async function POST(request: NextRequest) {
       return errorResponse("assignment_lookup_failed", 500);
     }
     if (!assigned) return errorResponse("producer_not_in_active_portfolio", 403);
+    if (!await produtorIndicado(result.context, produtorUserId)) {
+      return errorResponse("producer_not_referred_by_rtv", 403);
+    }
 
     const { data, error } = await result.context.supabase
       .from("rtv_atividades")
@@ -93,6 +97,17 @@ export async function PATCH(request: NextRequest) {
     if (!isUuid(atividadeId)) return errorResponse("invalid_activity_id", 400);
     if (!STATUS.includes(status as (typeof STATUS)[number])) return errorResponse("invalid_status", 400);
 
+    const { data: atividade, error: atividadeError } = await result.context.supabase
+      .from("rtv_atividades")
+      .select("produtor_user_id")
+      .eq("id", atividadeId)
+      .eq("rtv_id", result.context.rtv.id)
+      .maybeSingle();
+    if (atividadeError) return errorResponse("activity_lookup_failed", 500);
+    if (!atividade || !await produtorIndicado(result.context, atividade.produtor_user_id)) {
+      return errorResponse("activity_not_found", 404);
+    }
+
     const serviceUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!serviceUrl || !serviceKey) return errorResponse("supabase_server_config_missing", 500);
@@ -107,6 +122,7 @@ export async function PATCH(request: NextRequest) {
       .update({ status, atualizado_em: new Date().toISOString() })
       .eq("id", atividadeId)
       .eq("rtv_id", result.context.rtv.id)
+      .eq("produtor_user_id", atividade.produtor_user_id)
       .select("id,status")
       .maybeSingle();
 

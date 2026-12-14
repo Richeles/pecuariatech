@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getRtvContext } from "@/app/api/rtv/_lib/context";
+import { codigoProprio, indicacoesVinculadas } from "@/app/api/rtv/_lib/indicacoes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +17,27 @@ export async function GET() {
     }
 
     const { supabase, rtv } = result.context;
-    const [carteiraResult, atividadesResult, vendasResult, codigoResult, indicacoesResult] = await Promise.all([
+    const codigo = await codigoProprio(result.context);
+    const indicacoes = [];
+    const pageSize = 500;
+    for (let offset = 0; codigo; offset += pageSize) {
+      const { data, error } = await indicacoesVinculadas(
+        result.context,
+        codigo,
+        "id,produtor_user_id,origem,vinculo_status,etapa_funil,utm_source,utm_medium,utm_campaign,criado_em",
+      )
+        .order("criado_em", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      if (error) {
+        console.error("[RTV_DASHBOARD][INDICACOES]", error.code);
+        return NextResponse.json({ error: "rtv_indications_unavailable" }, { status: 503 });
+      }
+      indicacoes.push(...(data ?? []));
+      if (!data || data.length < pageSize) break;
+    }
+    const produtoresIndicados = new Set(indicacoes.map((item) => item.produtor_user_id));
+    const [carteiraResult, atividadesResult, vendasResult] = await Promise.all([
       supabase
         .from("rtv_carteira")
         .select("id,produtor_user_id,status,data_atribuicao,data_encerramento,motivo_encerramento")
@@ -35,18 +56,6 @@ export async function GET() {
         .eq("rtv_id", rtv.id)
         .order("atribuido_em", { ascending: false })
         .limit(100),
-      supabase
-        .from("rtv_colaboradores")
-        .select("codigo_indicacao")
-        .eq("id", rtv.id)
-        .maybeSingle(),
-      supabase
-        .from("rtv_indicacoes")
-        .select("id,produtor_user_id,origem,vinculo_status,etapa_funil,utm_source,utm_medium,utm_campaign,criado_em")
-        .eq("rtv_id", rtv.id)
-        .eq("vinculo_status", "vinculado")
-        .order("criado_em", { ascending: false })
-        .limit(200),
     ]);
 
     const queryError = carteiraResult.error ?? atividadesResult.error ?? vendasResult.error;
@@ -58,18 +67,24 @@ export async function GET() {
       return NextResponse.json({ error: "rtv_dashboard_query_failed" }, { status: 500 });
     }
 
-    const userIds = Array.from(new Set([
-      ...(carteiraResult.data ?? []).map((item) => item.produtor_user_id),
-      ...(atividadesResult.data ?? []).map((item) => item.produtor_user_id),
-      ...(vendasResult.data ?? []).map((item) => item.produtor_user_id),
-      ...(!indicacoesResult.error ? (indicacoesResult.data ?? []).map((item) => item.produtor_user_id) : []),
-    ]));
+    const pertenceAsIndicacoes = (item: { produtor_user_id: string }) =>
+      produtoresIndicados.has(item.produtor_user_id);
+    const carteiraVinculada = (carteiraResult.data ?? []).filter(pertenceAsIndicacoes);
+    const atividadesVinculadas = (atividadesResult.data ?? []).filter(pertenceAsIndicacoes);
+    const vendasVinculadas = (vendasResult.data ?? []).filter(pertenceAsIndicacoes);
+    const indicacoesVisiveis = indicacoes.slice(0, 200);
+    const userIds = new Set([
+      ...carteiraVinculada.map((item) => item.produtor_user_id),
+      ...atividadesVinculadas.map((item) => item.produtor_user_id),
+      ...vendasVinculadas.map((item) => item.produtor_user_id),
+      ...indicacoesVisiveis.map((item) => item.produtor_user_id),
+    ]);
 
     const serviceUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const emailById = new Map<string, string>();
 
-    if (serviceUrl && serviceKey && userIds.length > 0) {
+    if (serviceUrl && serviceKey && userIds.size > 0) {
       const service = createClient(serviceUrl, serviceKey, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       });
@@ -91,36 +106,21 @@ export async function GET() {
       }
     }
 
-    const carteira = (carteiraResult.data ?? []).map((item) => ({
+    const carteira = carteiraVinculada.map((item) => ({
       ...item,
       produtor_email: emailById.get(item.produtor_user_id) ?? "",
     }));
-    const atividades = (atividadesResult.data ?? []).map((item) => ({
+    const atividades = atividadesVinculadas.map((item) => ({
       ...item,
       produtor_email: emailById.get(item.produtor_user_id) ?? "",
     }));
-    const vendas = (vendasResult.data ?? []).map((item) => ({
+    const vendas = vendasVinculadas.map((item) => ({
       ...item,
       produtor_email: emailById.get(item.produtor_user_id) ?? "",
     }));
-    // A tabela/campo só aparece após a migration aprovada. Ausência no Preview
-    // não interfere no painel RTV legado.
-    const indicacoes = indicacoesResult.error
-      ? []
-      : (indicacoesResult.data ?? []).map((item) => ({
-          ...item,
-          produtor_email: emailById.get(item.produtor_user_id) ?? "",
-        }));
-    if (indicacoesResult.error && indicacoesResult.error.code !== "42P01" && indicacoesResult.error.code !== "42703") {
-      console.error("[RTV_DASHBOARD][INDICACOES]", indicacoesResult.error.code);
-    }
-    if (codigoResult.error && codigoResult.error.code !== "42703") {
-      console.error("[RTV_DASHBOARD][CODIGO]", codigoResult.error.code);
-    }
-
     return NextResponse.json({
       rtv: { id: rtv.id, nome: rtv.nome, email: rtv.email },
-      codigo_indicacao: codigoResult.error ? null : (codigoResult.data?.codigo_indicacao ?? null),
+      codigo_indicacao: codigo,
       resumo: {
         produtores_ativos: carteira.length,
         atividades: atividades.length,
@@ -131,7 +131,10 @@ export async function GET() {
       carteira,
       atividades,
       vendas,
-      indicacoes,
+      indicacoes: indicacoesVisiveis.map((item) => ({
+        ...item,
+        produtor_email: emailById.get(item.produtor_user_id) ?? "",
+      })),
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[RTV_DASHBOARD]", error);

@@ -11,6 +11,7 @@ import { createClient } from "@supabase/supabase-js";
 
 import { createSupabaseServer } from "@/app/lib/supabase-server";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+import { readRtvMembership } from "@/app/lib/rtv-membership";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -234,6 +235,10 @@ export async function GET() {
       console.error("[PLAN_STATUS][ADMIN]", "admin_authorization_unavailable");
       return respostaInativa("admin_authorization_unavailable", 503);
     }
+
+    const { data: rtv, error: rtvError } = await readRtvMembership(authClient, user.id);
+    if (rtvError) return respostaInativa("rtv_classification_unavailable", 503);
+    if (rtv) return respostaInativa("rtv_operational_access_denied");
 
     const service = criarClienteLeituraPrivilegiada();
 

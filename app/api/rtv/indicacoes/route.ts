@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRtvContext } from "@/app/api/rtv/_lib/context";
+import { codigoProprio } from "@/app/api/rtv/_lib/indicacoes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,11 +37,16 @@ export async function PATCH(request: NextRequest) {
       return errorResponse("invalid_funnel_stage", 400);
     }
 
+    const codigo = await codigoProprio(result.context);
+    if (!codigo) return errorResponse("indication_not_found", 404);
+
     const { data, error } = await result.context.supabase
       .from("rtv_indicacoes")
       .update({ etapa_funil: etapa })
       .eq("id", indicacaoId)
       .eq("rtv_id", result.context.rtv.id)
+      .eq("codigo_indicacao", codigo)
+      .eq("origem", "rtv_link")
       .eq("vinculo_status", "vinculado")
       .neq("etapa_funil", "convertido")
       .select("id,etapa_funil,atualizado_em")

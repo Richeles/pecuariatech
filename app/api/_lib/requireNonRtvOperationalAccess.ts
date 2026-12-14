@@ -6,6 +6,7 @@
 
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 import { createSSRClient } from "@/app/lib/supabase/server";
+import { readRtvMembership } from "@/app/lib/rtv-membership";
 
 export type OperationalAccessResult =
   | {
@@ -66,11 +67,7 @@ export async function requireNonRtvOperationalAccess(): Promise<OperationalAcces
     const {
       data: rtv,
       error: rtvError,
-    } = await supabase
-      .from("rtv_colaboradores")
-      .select("id,ativo")
-      .eq("user_id", userId)
-      .maybeSingle();
+    } = await readRtvMembership(supabase, userId);
 
     if (rtvError) {
       console.error(

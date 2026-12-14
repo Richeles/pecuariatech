@@ -41,10 +41,12 @@ export default function Sidebar({
   // Não repetir /api/admin/me e /api/rtv/me no navegador.
   const isAdmin = initialIsAdmin;
   const isRtv = initialIsRtv;
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!isRtv || isAdmin);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
+    if (isRtv && !isAdmin) return;
+
     async function fetchPlano() {
       try {
         const res = await fetch("/api/assinaturas/status");
@@ -58,7 +60,7 @@ export default function Sidebar({
       setLoading(false);
     }
     fetchPlano();
-  }, []);
+  }, [isAdmin, isRtv]);
 
 
   useEffect(() => {
@@ -187,17 +189,6 @@ export default function Sidebar({
                     <span className="font-medium">Equipe RTV</span>
                   </Link>
                 )}
-                {isRtv && !isAdmin && (
-  <Link
-    href={`/${lang}/dashboard/rtv/planos`}
-    prefetch={false}
-    onClick={() => setMobileOpen(false)}
-    className="flex min-h-12 items-center gap-3 rounded-xl border border-transparent px-4 py-3 text-[#d7ffe5] transition-colors hover:border-[#4f9b68] hover:bg-[#214734] hover:text-white"
-  >
-    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg bg-[#234d35] px-1.5 text-[10px] font-black text-[#34D399]" aria-hidden="true">PL</span>
-    <span className="font-medium">{lang === "es" ? "Catálogo de planes" : "Catálogo de Planos"}</span>
-  </Link>
-)}
               </nav>
               {!isDominus && !isAdmin && !isRtv && plano !== "master" && !loading && (
                 <Link
@@ -313,17 +304,6 @@ export default function Sidebar({
                 <span className="font-medium">Equipe RTV</span>
               </Link>
             )}
-                {isRtv && !isAdmin && (
-  <Link
-    href={`/${lang}/dashboard/rtv/planos`}
-    prefetch={false}
-    onClick={() => setMobileOpen(false)}
-    className="flex min-h-12 items-center gap-3 rounded-xl border border-transparent px-4 py-3 text-[#d7ffe5] transition-colors hover:border-[#4f9b68] hover:bg-[#214734] hover:text-white"
-  >
-    <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg bg-[#234d35] px-1.5 text-[10px] font-black text-[#34D399]" aria-hidden="true">PL</span>
-    <span className="font-medium">{lang === "es" ? "Catálogo de planes" : "Catálogo de Planos"}</span>
-  </Link>
-)}
           </div>
         </nav>
 
