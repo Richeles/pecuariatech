@@ -160,3 +160,34 @@ test("ocorrência sanitária conserva a data e não cria uma dose de vacinação
   assert.equal(db.tabelas.eventos_sanitarios[0].data_evento, "2026-12-04");
   assert.equal(db.tabelas.animal_tratamentos.length, 0);
 });
+
+
+const { previaImportacaoNura, tabelasMarkdown } = await import("../app/lib/previa-importacao-nura.ts");
+const esquemaVacina = {
+  colunas: ["brinco", "imunogeno", "data_aplicacao", "proxima_dose"],
+  obrigatorias: ["brinco", "imunogeno", "data_aplicacao"],
+};
+
+test("prevê tabelas com títulos, aliases e cabeçalho repetido preservando o brinco", () => {
+  const registros = previaImportacaoNura([
+    [["Relatório de vacinação"], ["Número do brinco", "Vacina", "Data de aplicação"], ["0123", "Registro", "01/12/2026"]],
+    [["Brinco", "Vacina", "Data"], ["Brinco", "Vacina", "Data"], ["0456", "Registro", "02/12/2026"]],
+  ], [], esquemaVacina);
+  assert.deepEqual(registros.map(registro => registro.brinco), ["0123", "0456"]);
+  assert.equal(registros[0].data_aplicacao, "01/12/2026");
+});
+
+test("prevê rascunhos rotulados e deixa o campo que falta vazio para revisão", () => {
+  const registros = previaImportacaoNura([], [
+    "Brinco: 0110", "Vacina: Registro", "Data da aplicação: 01/12/2026", "",
+    "Brinco: 0111", "Vacina: Registro",
+  ], esquemaVacina);
+  assert.equal(registros.length, 2);
+  assert.equal(registros[1].data_aplicacao, undefined);
+});
+
+test("converte tabela Markdown em prévia e rejeita documento sem um esquema reconhecido", () => {
+  const tabelas = tabelasMarkdown(["| Brinco | Vacina | Data |", "| --- | --- | --- |", "| 0012 | Registro | 01/12/2026 |"]);
+  assert.equal(previaImportacaoNura(tabelas, [], esquemaVacina)[0].brinco, "0012");
+  assert.throws(() => previaImportacaoNura([], ["Rascunho sem identificação dos campos"], esquemaVacina), /Não encontrei registros/);
+});

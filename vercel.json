@@ -15,7 +15,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "feat/nura-importacao-operacional": false
+      "feat/nura-importacao-operacional": false,
+      "fix/nura-formatos-importacao": false
     }
   }
 }
