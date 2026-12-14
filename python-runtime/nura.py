@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 from groq import Groq
 from core.nutricao.br_corte_2023 import BrCorteInputError, calcular_brcorte_2023
 from core.nutricao.cache_respostas import CacheRespostas
+from core.nutricao.financeiro_lote import LancamentosLote, calcular_financeiro_lote
 
 # Carrega variáveis de ambiente
 load_dotenv()
@@ -150,6 +151,7 @@ class Pergunta(BaseModel):
     fazenda_id: str = "demo_fazenda"
     plano: str = "basico"
     calculo_brcorte: Optional[dict[str, Any]] = None
+    lancamentos_financeiros_lote: LancamentosLote | None = None
 
 def validar_acesso_interno(token_recebido: Optional[str]) -> None:
     """Permite chamadas ao motor somente pelo gateway autenticado."""
@@ -181,7 +183,7 @@ async def nura(
         except BrCorteInputError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-        return {
+        resultado = {
             "resposta": "Cálculo BR-CORTE 2023 concluído para o escopo homologado. "
                         "O resultado estima exigências e não prescreve uma dieta.",
             "metadata": {
@@ -193,6 +195,9 @@ async def nura(
             },
             "calculo_brcorte": calculo,
         }
+        if pergunta.lancamentos_financeiros_lote is not None:
+            resultado["financeiro_lote"] = calcular_financeiro_lote(pergunta.lancamentos_financeiros_lote)
+        return resultado
 
     texto_limpo = pergunta.texto.strip().lower()
     if re.match(r"^(bom dia|boa tarde|boa noite|oi|olá|ola)$", texto_limpo):

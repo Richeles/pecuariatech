@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "../../lib/supabase-server";
 import { requireBenefitSSR } from "../../lib/getStatusPlanoSSR";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
-import { getContextoNuraLote, type ContextoNuraLote } from "@/app/services/engorda/getContextoNuraLote";
+import { getContextoNuraLote, type ContextoNuraLote, type ResultadoFinanceiroLote } from "@/app/services/engorda/getContextoNuraLote";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -118,6 +118,7 @@ export async function POST(req: NextRequest) {
     }
 
     let contextoOperacional: ContextoNuraLote | undefined;
+    let lancamentosDoLote: { tipo: "receita" | "despesa"; valor: string }[] = [];
     const loteId: unknown = body.engorda_id;
     if (loteId !== undefined) {
       if (typeof loteId !== "string" || !LOTE_ID_PATTERN.test(loteId) || calculoBrCorte === undefined) {
@@ -151,7 +152,8 @@ export async function POST(req: NextRequest) {
       if (contexto === "indisponivel") {
         return NextResponse.json({ error: "Não foi possível consultar o lote de Engorda." }, { status: 503 });
       }
-      contextoOperacional = contexto;
+      contextoOperacional = contexto.contexto;
+      lancamentosDoLote = contexto.lancamentos;
     }
 
     const controller = new AbortController();
@@ -176,6 +178,7 @@ export async function POST(req: NextRequest) {
           fazenda_id: user.id,
           user_id: user.id,
           ...(calculoBrCorte !== undefined ? { calculo_brcorte: calculoBrCorte } : {}),
+          ...(lancamentosDoLote.length ? { lancamentos_financeiros_lote: lancamentosDoLote } : {}),
         }),
         signal: controller.signal,
         cache: "no-store",
@@ -211,6 +214,20 @@ export async function POST(req: NextRequest) {
         { error: "Resposta inválida do motor NURA." },
         { status: 502 }
       );
+    }
+
+    const resumoFinanceiro = data.financeiro_lote as ResultadoFinanceiroLote | undefined;
+    if (
+      contextoOperacional?.financeiro.status === "calculo_indisponivel" &&
+      resumoFinanceiro &&
+      [resumoFinanceiro.receitas_rs, resumoFinanceiro.custos_despesas_rs, resumoFinanceiro.resultado_rs, resumoFinanceiro.margem_pct]
+        .every((valor) => valor === null || (typeof valor === "string" && /^-?\d+\.\d{2}$/.test(valor)))
+    ) {
+      contextoOperacional.financeiro = {
+        ...contextoOperacional.financeiro,
+        status: "disponivel",
+        resumo: resumoFinanceiro,
+      };
     }
 
     return NextResponse.json({

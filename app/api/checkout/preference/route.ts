@@ -515,7 +515,7 @@ export async function POST(
 
     const successUrl =
       new URL(
-        "/dashboard",
+        "/checkout/confirmacao",
         `${origin}/`
       ).toString();
 

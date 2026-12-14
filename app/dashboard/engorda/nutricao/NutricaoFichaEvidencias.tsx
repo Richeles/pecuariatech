@@ -55,6 +55,16 @@ type BrCorteResult = {
   fontes: { titulo: string; ano: number; url: string; doi: string };
 };
 
+function formatarDecimalFinanceiro(valor: string) {
+  const negativo = valor.startsWith("-");
+  const [inteiro, centavos] = (negativo ? valor.slice(1) : valor).split(".");
+  return `${negativo ? "-" : ""}${BigInt(inteiro).toLocaleString("pt-BR")},${centavos}`;
+}
+
+function formatarValorOperacional(valor: string | null) {
+  return valor === null ? "Indisponível" : `R$ ${formatarDecimalFinanceiro(valor)}`;
+}
+
 function EvidenciasDoLote({ contexto }: { contexto: ContextoNuraLote }) {
   const { gmd_medido: gmd, custo_alimentar_dia_informado: custo, financeiro } = contexto;
 
@@ -69,7 +79,10 @@ function EvidenciasDoLote({ contexto }: { contexto: ContextoNuraLote }) {
     sem_beneficio: "Seu plano não inclui este acesso ao Financeiro.",
     indisponivel: "Consulta ao Financeiro indisponível.",
     sem_eventos: "Nenhum lançamento financeiro vinculado ao lote.",
-    classificacao_pendente: "A margem depende da classificação dos custos e das receitas do lote.",
+    classificacao_pendente: "Os lançamentos precisam de classificação operacional válida.",
+    limite_consulta: "O lote excede o limite de lançamentos desta consulta.",
+    calculo_indisponivel: "Cálculo financeiro indisponível.",
+    disponivel: "",
   }[financeiro.status];
 
   return (
@@ -91,10 +104,24 @@ function EvidenciasDoLote({ contexto }: { contexto: ContextoNuraLote }) {
         <div>
           <dt className="font-semibold">Financeiro do lote</dt>
           <dd>
-            {financeiro.status === "classificacao_pendente" && (
+            {"eventos_vinculados" in financeiro && financeiro.eventos_vinculados > 0 && (
               <span className="block">{financeiro.eventos_vinculados.toLocaleString("pt-BR")} lançamentos vinculados.</span>
             )}
             {financeiroDescricao}
+            {financeiro.status === "disponivel" && financeiro.resumo && (
+              <div className="mt-1 space-y-1">
+                <p>{financeiro.periodo.inicio.split("-").reverse().join("/")} a {financeiro.periodo.fim.split("-").reverse().join("/")}</p>
+                <p>Receitas registradas · {formatarValorOperacional(financeiro.resumo.receitas_rs)}</p>
+                <p>Custos e despesas registrados · {formatarValorOperacional(financeiro.resumo.custos_despesas_rs)}</p>
+                <p>Resultado dos lançamentos · {formatarValorOperacional(financeiro.resumo.resultado_rs)}</p>
+                <p>Margem dos lançamentos · {financeiro.resumo.margem_pct === null
+                  ? "Aguardando receitas e despesas"
+                  : `${formatarDecimalFinanceiro(financeiro.resumo.margem_pct)}%`}</p>
+                {financeiro.eventos_excluidos > 0 && (
+                  <p>{financeiro.eventos_excluidos} registros de investimento ou ajuste excluídos.</p>
+                )}
+              </div>
+            )}
           </dd>
         </div>
       </dl>
