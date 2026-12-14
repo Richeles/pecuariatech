@@ -41,17 +41,17 @@ export function serieGmd(associacoes: Associacao[], pesagens: Pesagem[], inicio:
     if (entrada > 0 && Number.isFinite(entrada)) pesos.set(associacao.data_entrada, entrada);
     if (saida > 0 && Number.isFinite(saida) && associacao.data_saida) pesos.set(associacao.data_saida, saida);
 
-    const pontos = [...pesos.entries()]
-      .filter(([data]) => data >= inicio && data <= fim)
-      .sort(([a], [b]) => a.localeCompare(b));
+    const pontos = [...pesos.entries()].sort(([a], [b]) => a.localeCompare(b));
     for (let i = 1; i < pontos.length; i += 1) {
       const [dataAnterior, pesoAnterior] = pontos[i - 1];
       const [data, peso] = pontos[i];
       const diasMedidos = (Date.parse(data) - Date.parse(dataAnterior)) / DIA_MS;
       const ganho = peso - pesoAnterior;
-      if (diasMedidos <= 0 || !Number.isFinite(ganho)) continue;
-      ganhoKg += ganho;
-      animalDias += diasMedidos;
+      if (data < inicio || data > fim || diasMedidos <= 0 || !Number.isFinite(ganho)) continue;
+      if (dataAnterior >= inicio) {
+        ganhoKg += ganho;
+        animalDias += diasMedidos;
+      }
       if (diasMedidos === 1) {
         const dia = dias.get(data) ?? { somaKg: 0, amostras: 0 };
         dia.somaKg += ganho;

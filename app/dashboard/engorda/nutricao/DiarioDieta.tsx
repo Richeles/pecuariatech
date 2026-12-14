@@ -6,6 +6,7 @@ type Lote = { id: string; lote: string | null };
 type Serie = {
   gmd_periodo_kg_dia: number | null;
   animal_dias_medidos: number;
+  detalhe: { data: string; aplicacoes: { id: string; item: string; alvo: string; dose_dia: number; unidade_dose: string }[] } | null;
   animais_vinculados: number;
   dias: { data: string; gmd_kg_dia: number | null; animais_medidos: number; aplicacoes_planejadas: number }[];
 };
@@ -17,6 +18,7 @@ const formatoGmd = (valor: number | null) => valor === null
 export default function DiarioDieta({ revisao }: { revisao: number }) {
   const [lotes, setLotes] = useState<Lote[]>([]);
   const [loteId, setLoteId] = useState("");
+  const [diaDetalhe, setDiaDetalhe] = useState("");
   const [inicio, setInicio] = useState(() => new Date().toISOString().slice(0, 7) + "-01");
   const [fim, setFim] = useState(() => new Date().toISOString().slice(0, 10));
   const [serie, setSerie] = useState<Serie | null>(null);
@@ -51,6 +53,7 @@ export default function DiarioDieta({ revisao }: { revisao: number }) {
       setConsultando(true);
       try {
         const query = new URLSearchParams({ engorda_id: loteId, inicio, fim });
+        if (diaDetalhe) query.set("dia", diaDetalhe);
         const response = await fetch(`/api/nutricao/aplicacoes?${query}`, { cache: "no-store", signal: controller.signal });
         const body = await response.json();
         if (!response.ok || !body.ok) throw new Error(body.error || "Não foi possível carregar o acompanhamento.");
@@ -63,7 +66,7 @@ export default function DiarioDieta({ revisao }: { revisao: number }) {
     }
     void carregarSerie();
     return () => controller.abort();
-  }, [loteId, inicio, fim, revisao]);
+  }, [loteId, inicio, fim, diaDetalhe, revisao]);
 
   return (
     <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
@@ -71,16 +74,16 @@ export default function DiarioDieta({ revisao }: { revisao: number }) {
       <p className="text-slate-600">O GMD diário usa pesagens de dias consecutivos. O GMD do período divide o ganho medido pelos dias de acompanhamento dos animais pesados.</p>
       <div className="flex flex-wrap gap-3">
         <label className="grid gap-1 font-medium">Lote
-          <select className="rounded border border-slate-300 px-2 py-1" value={loteId} onChange={event => setLoteId(event.target.value)}>
+          <select className="rounded border border-slate-300 px-2 py-1" value={loteId} onChange={event => { setDiaDetalhe(""); setLoteId(event.target.value); }}>
             <option value="">Selecione o lote</option>
             {lotes.map(lote => <option key={lote.id} value={lote.id}>{lote.lote || lote.id}</option>)}
           </select>
         </label>
         <label className="grid gap-1 font-medium">Início
-          <input className="rounded border border-slate-300 px-2 py-1" type="date" value={inicio} onChange={event => setInicio(event.target.value)} />
+          <input className="rounded border border-slate-300 px-2 py-1" type="date" value={inicio} onChange={event => { setDiaDetalhe(""); setInicio(event.target.value); }} />
         </label>
         <label className="grid gap-1 font-medium">Fim
-          <input className="rounded border border-slate-300 px-2 py-1" type="date" value={fim} onChange={event => setFim(event.target.value)} />
+          <input className="rounded border border-slate-300 px-2 py-1" type="date" value={fim} onChange={event => { setDiaDetalhe(""); setFim(event.target.value); }} />
         </label>
       </div>
       {(erroLotes || erroSerie) && <p className="text-red-800" role="alert">{erroLotes || erroSerie}</p>}
@@ -99,11 +102,29 @@ export default function DiarioDieta({ revisao }: { revisao: number }) {
               <tbody>
                 {serie.dias.map(dia => <tr className="border-b border-slate-100" key={dia.data}>
                   <td className="p-2">{dia.data.split("-").reverse().join("/")}</td>
-                  <td>{dia.aplicacoes_planejadas}</td><td>{formatoGmd(dia.gmd_kg_dia)}</td><td>{dia.animais_medidos}</td>
+                  <td>
+                    {dia.aplicacoes_planejadas > 0 ? (
+                      <button type="button" className="underline" onClick={() => setDiaDetalhe(dia.data)}
+                        aria-label={`Ver dietas de ${dia.data.split("-").reverse().join("/")}`}>
+                        {dia.aplicacoes_planejadas} · Ver dietas
+                      </button>
+                    ) : "—"}
+                  </td><td>{formatoGmd(dia.gmd_kg_dia)}</td><td>{dia.animais_medidos}</td>
                 </tr>)}
               </tbody>
             </table>
           </div>
+          {serie.detalhe && (
+            <div role="region" aria-label="Dietas planejadas no dia" className="rounded-lg border border-emerald-100 bg-emerald-50 p-3">
+              <h4 className="font-semibold">Dietas planejadas em {serie.detalhe.data.split("-").reverse().join("/")}</h4>
+              <ul className="mt-2 space-y-1">
+                {serie.detalhe.aplicacoes.map(aplicacao => (
+                  <li key={aplicacao.id}>{aplicacao.alvo} · {aplicacao.item} · {aplicacao.dose_dia} {aplicacao.unidade_dose}/dia</li>
+                ))}
+              </ul>
+              {!serie.detalhe.aplicacoes.length && <p className="mt-2">Nenhuma dieta planejada para o dia.</p>}
+            </div>
+          )}
         </>
       )}
     </section>

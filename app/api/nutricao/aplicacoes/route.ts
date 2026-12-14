@@ -176,7 +176,11 @@ export async function GET(request: Request) {
         return nutricaoJson({ ok: false, error: "Selecione um período de até 92 dias." }, 400);
       }
 
-      const serie = await acompanharDietaLote(db, userId, lote, inicio, fim);
+      const diaDetalhe = params.has("dia") ? validarData(params.get("dia"), "dia") : null;
+      if (diaDetalhe && (diaDetalhe < inicio || diaDetalhe > fim)) {
+        return nutricaoJson({ ok: false, error: "Escolha um dia dentro do período." }, 400);
+      }
+      const serie = await acompanharDietaLote(db, userId, lote, inicio, fim, diaDetalhe);
       return serie ? nutricaoJson({ ok: true, data: serie })
         : nutricaoJson({ ok: false, error: "Lote não encontrado nesta fazenda." }, 404);
     }

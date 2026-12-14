@@ -29,7 +29,7 @@ function dataPesagem(instante: string): string {
   return `${partes.year}-${partes.month}-${partes.day}`;
 }
 
-export async function acompanharDietaLote(db: SupabaseClient, userId: string, loteId: string, inicio: string, fim: string) {
+export async function acompanharDietaLote(db: SupabaseClient, userId: string, loteId: string, inicio: string, fim: string, diaDetalhe: string | null) {
   const lote = await db.from("engorda").select("id").eq("user_id", userId).eq("id", loteId).maybeSingle();
   if (lote.error) throw new Error("lote_indisponivel");
   if (!lote.data) return null;
@@ -54,7 +54,7 @@ export async function acompanharDietaLote(db: SupabaseClient, userId: string, lo
       .in("animal_id", grupo)
       .eq("tipo", "peso").eq("unidade", "kg").eq("qualidade_dado", 1)
       .gt("valor_numero", 0)
-      .gte("leitura_em", `${inicio}T00:00:00`).lt("leitura_em", new Date(Date.parse(fim) + 2 * 86_400_000).toISOString().slice(0, -1))
+      .gte("leitura_em", new Date(Date.parse(inicio) - 86_400_000).toISOString().slice(0, -1)).lt("leitura_em", new Date(Date.parse(fim) + 2 * 86_400_000).toISOString().slice(0, -1))
       .order("leitura_em").order("id").limit(LIMITE_REGISTROS))),
     Promise.all(gruposAnimais.map(grupo => db.from("animal_piquete_historico")
       .select("animal_id,piquete_id,data_entrada,data_saida", { count: "exact" })
@@ -73,13 +73,13 @@ export async function acompanharDietaLote(db: SupabaseClient, userId: string, lo
   });
   const serie = serieGmd(historico, pesagens, inicio, fim);
   if (!animalIds.length) {
-    return { ...serie, animais_vinculados: 0, dias: serie.dias.map(dia => ({ ...dia, aplicacoes_planejadas: 0 })) };
+    return { ...serie, animais_vinculados: 0, dias: serie.dias.map(dia => ({ ...dia, aplicacoes_planejadas: 0 })), detalhe: diaDetalhe ? { data: diaDetalhe, aplicacoes: [] } : null };
   }
 
   const gruposPiquetes = lotesDeBusca([...new Set(locais.map(row => row.piquete_id))]);
   const buscarAplicacoes = (campo: "animal_id" | "piquete_id", grupo: string[]) =>
     db.from("nutricao_aplicacoes")
-      .select("animal_id,piquete_id,data_inicio,data_fim", { count: "exact" })
+      .select("id,item_id,animal_id,piquete_id,dose_dia,unidade_dose,data_inicio,data_fim", { count: "exact" })
       .eq("owner_id", userId).eq("ativo", true).in(campo, grupo)
       .lte("data_inicio", fim).or(`data_fim.is.null,data_fim.gte.${inicio}`)
       .limit(LIMITE_REGISTROS);
@@ -88,24 +88,53 @@ export async function acompanharDietaLote(db: SupabaseClient, userId: string, lo
     ...gruposPiquetes.map(grupo => buscarAplicacoes("piquete_id", grupo)),
   ]));
 
+  function noDia(data: string) {
+    const animais = new Set(historico.filter(row =>
+      row.data_entrada <= data && (!row.data_saida || row.data_saida > data),
+    ).map(row => row.animal_id));
+    const piquetes = new Set(locais.filter(row => animais.has(row.animal_id) &&
+      row.data_entrada <= data && (!row.data_saida || row.data_saida > data),
+    ).map(row => row.piquete_id));
+
+    return aplicacoes.filter(row =>
+      row.data_inicio <= data && (!row.data_fim || row.data_fim >= data) &&
+      (animais.has(row.animal_id) || piquetes.has(row.piquete_id)),
+    );
+  }
+
+  const aplicacoesDoDia = diaDetalhe ? noDia(diaDetalhe) : [];
+  const [itens, animais, piquetes] = await Promise.all([
+    Promise.all(lotesDeBusca([...new Set(aplicacoesDoDia.map(row => row.item_id))]).map(grupo =>
+      db.from("nutricao_itens").select("id,nome").eq("owner_id", userId).in("id", grupo),
+    )),
+    Promise.all(lotesDeBusca([...new Set(aplicacoesDoDia.map(row => row.animal_id).filter(Boolean))]).map(grupo =>
+      db.from("animais").select("id,brinco").eq("user_id", userId).in("id", grupo),
+    )),
+    Promise.all(lotesDeBusca([...new Set(aplicacoesDoDia.map(row => row.piquete_id).filter(Boolean))]).map(grupo =>
+      db.from("piquetes").select("id,nome").eq("user_id", userId).in("id", grupo),
+    )),
+  ]);
+  if ([...itens, ...animais, ...piquetes].some(resultado => resultado.error)) {
+    throw new Error("detalhe_dieta_indisponivel");
+  }
+  const itemPorId = new Map(itens.flatMap(resultado => resultado.data ?? []).map(row => [row.id, row.nome]));
+  const brincoPorId = new Map(animais.flatMap(resultado => resultado.data ?? []).map(row => [row.id, row.brinco]));
+  const piquetePorId = new Map(piquetes.flatMap(resultado => resultado.data ?? []).map(row => [row.id, row.nome]));
+
   return {
     ...serie,
     animais_vinculados: animalIds.length,
-    dias: serie.dias.map(dia => {
-      const animais = new Set(historico.filter(row =>
-        row.data_entrada <= dia.data && (!row.data_saida || row.data_saida > dia.data),
-      ).map(row => row.animal_id));
-      const piquetes = new Set(locais.filter(row => animais.has(row.animal_id) &&
-        row.data_entrada <= dia.data && (!row.data_saida || row.data_saida > dia.data),
-      ).map(row => row.piquete_id));
-
-      return {
-        ...dia,
-        aplicacoes_planejadas: aplicacoes.filter(row =>
-          row.data_inicio <= dia.data && (!row.data_fim || row.data_fim >= dia.data) &&
-          (animais.has(row.animal_id) || piquetes.has(row.piquete_id)),
-        ).length,
-      };
-    }),
+    dias: serie.dias.map(dia => ({ ...dia, aplicacoes_planejadas: noDia(dia.data).length })),
+    detalhe: diaDetalhe ? {
+      data: diaDetalhe,
+      aplicacoes: aplicacoesDoDia.map(row => ({
+        id: row.id,
+        item: itemPorId.get(row.item_id) ?? "Item indisponível",
+        alvo: row.animal_id ? `Brinco ${brincoPorId.get(row.animal_id) ?? "indisponível"}`
+          : `Piquete ${piquetePorId.get(row.piquete_id) ?? "indisponível"}`,
+        dose_dia: row.dose_dia,
+        unidade_dose: row.unidade_dose,
+      })),
+    } : null,
   };
 }
