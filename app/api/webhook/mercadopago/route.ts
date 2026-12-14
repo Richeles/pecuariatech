@@ -10,6 +10,7 @@ import MercadoPagoConfig, { Payment } from "mercadopago";
 import { createClient } from "@supabase/supabase-js";
 import { precoComDescontoCentavos } from "@/app/lib/promocoes/campanha";
 import { validarOfertaPaga } from "@/app/lib/promocoes/ofertaCheckout";
+import { resolverAmbienteMercadoPago } from "@/app/lib/mercadopago/ambiente";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -192,10 +193,7 @@ function isValidValue(esperado: number, recebido: number): boolean {
 export async function POST(req: NextRequest) {
   const ambiente = process.env.VERCEL_ENV ?? "development";
 
-  const accessToken =
-    ambiente === "production"
-      ? process.env.MERCADOPAGO_ACCESS_TOKEN
-      : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
+  const { token: accessToken, bancoConfigurado } = resolverAmbienteMercadoPago();
 
   if (!accessToken) {
     console.error("[MP_WEBHOOK] Credencial do Mercado Pago ausente.");
@@ -203,6 +201,10 @@ export async function POST(req: NextRequest) {
       { ok: false, error: "mercadopago_access_token_nao_resolvido" },
       { status: 500 }
     );
+  }
+
+  if (!bancoConfigurado) {
+    return NextResponse.json({ ok: false, error: "mercadopago_banco_teste_nao_configurado" }, { status: 503 });
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

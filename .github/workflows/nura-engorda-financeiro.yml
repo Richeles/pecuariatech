@@ -16,6 +16,10 @@ on:
       - 'app/lib/promocoes/**'
       - 'app/planos/PlanosClient.tsx'
       - 'tests/promocoes.test.mjs'
+      - 'app/lib/mercadopago/**'
+      - 'app/lib/assinaturas/beneficiosDoNivel.ts'
+      - 'tests/mercadopago*'
+      - 'tests/fixtures/mercadopago-ativacao-rpc.sql'
 
 permissions:
   contents: read
@@ -38,3 +42,35 @@ jobs:
       - run: npm exec -- tsc --noEmit
       - name: Promoções, pagamento e concessões
         run: node --disable-warning=ExperimentalWarning --experimental-strip-types --test tests/promocoes.test.mjs
+
+  pagamento-simulado:
+    name: Ativação comercial no PostgreSQL efêmero
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: pecuariatech_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: pecuariatech_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d pecuariatech_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Testar credenciais e ativação de assinaturas
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGDATABASE: pecuariatech_ci
+          PGUSER: postgres
+          PGPASSWORD: pecuariatech_ci
+        run: node --experimental-strip-types --test tests/mercadopago.test.mjs

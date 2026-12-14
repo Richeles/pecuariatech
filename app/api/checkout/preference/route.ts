@@ -21,6 +21,7 @@ import MercadoPagoConfig, {
 } from "mercadopago";
 import { campanhaAplica, precoComDescontoCentavos } from "@/app/lib/promocoes/campanha";
 import { assinarOfertaCheckout } from "@/app/lib/promocoes/ofertaCheckout";
+import { resolverAmbienteMercadoPago, resolverLinkCheckout } from "@/app/lib/mercadopago/ambiente";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -360,21 +361,21 @@ export async function POST(
        MERCADO PAGO
     ========================================== */
 
-    const MP_TOKEN =
-      process.env
-        .MERCADOPAGO_ACCESS_TOKEN;
+    const ambiente = resolverAmbienteMercadoPago();
 
-    if (!MP_TOKEN) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "MERCADOPAGO_ACCESS_TOKEN ausente",
-        },
-        {
-          status: 500,
-        }
-      );
+    if (!ambiente.token) {
+      return NextResponse.json({
+        ok: false,
+        error: "mercadopago_access_token_nao_resolvido",
+      }, { status: 503 });
+    }
+
+    const origin = ambiente.producao ? safeOrigin(req) : ambiente.origemTeste;
+    if (!origin || !ambiente.bancoConfigurado) {
+      return NextResponse.json({
+        ok: false,
+        error: "mercadopago_ambiente_teste_incompleto",
+      }, { status: 503 });
     }
 
     /* ==========================================
@@ -490,13 +491,6 @@ export async function POST(
     const preco = precoFinalCentavos / 100;
 
     /* ==========================================
-       ORIGIN
-    ========================================== */
-
-    const origin =
-      safeOrigin(req);
-
-    /* ==========================================
        URLS DE RETORNO
     ========================================== */
 
@@ -518,9 +512,7 @@ export async function POST(
         `${origin}/`
       ).toString();
 
-    const webhookUrl =
-      process.env
-        .WEBHOOK_PUBLIC_URL ||
+    const webhookUrl = (ambiente.producao && process.env.WEBHOOK_PUBLIC_URL) ||
       `${origin}/api/webhook/mercadopago`;
 
     console.log(
@@ -540,7 +532,7 @@ export async function POST(
 
     const mp =
       new MercadoPagoConfig({
-        accessToken: MP_TOKEN,
+        accessToken: ambiente.token,
       });
 
     const preference =
@@ -600,19 +592,15 @@ export async function POST(
         body: preferenceBody,
       });
 
-    if (
-      !result?.init_point
-    ) {
-      throw new Error(
-        "mercadopago_init_point_missing"
-      );
+    const checkoutUrl = result ? resolverLinkCheckout(ambiente.producao, result) : undefined;
+    if (!checkoutUrl) {
+      throw new Error("mercadopago_init_point_missing");
     }
 
     return NextResponse.json({
       ok: true,
       provider: "mercadopago",
-      init_point:
-        result.init_point,
+      init_point: checkoutUrl,
       sandbox_init_point:
         result.sandbox_init_point,
       plano,
