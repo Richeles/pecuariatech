@@ -2,13 +2,15 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { createSupabaseServer } from "@/app/lib/supabase-server";
-import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
+import { getStatusPlanoSSR, requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const MEAT_PAGE_SIZE = 100;
 
 const BASE_ASSOCIATION_FIELDS =
   "id,user_id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,observacoes,created_at,updated_at";
@@ -59,7 +61,7 @@ function isPastureIntegrationPending(error: { code: string; message: string } | 
     isMissingPastureAssociationColumn(error);
 }
 
-async function getContext(request: NextRequest) {
+async function getContext(request: NextRequest, meatIntelligence = false) {
   const operational = await requireNonRtvOperationalAccess();
   if (operational.allowed === false) {
     return {
@@ -78,13 +80,27 @@ async function getContext(request: NextRequest) {
     };
   }
 
-  for (const benefit of ["engorda_base", "rebanho"] as const) {
-    const gate = await requireBenefitSSR(benefit, request);
-    if (!gate.allowed) {
-      return {
-        ok: false as const,
-        response: responseError(gate.reason, gate.httpStatus),
-      };
+  if (meatIntelligence) {
+    if (operational.actor !== "admin_master") {
+      const status = await getStatusPlanoSSR(request);
+      if (status.degraded || !status.ativo || status.plano !== "premium_dominus") {
+        return {
+          ok: false as const,
+          response: status.degraded
+            ? responseError("subscription_status_unavailable", 503)
+            : responseError("meat_intelligence_not_included", 403),
+        };
+      }
+    }
+  } else {
+    for (const benefit of ["engorda_base", "rebanho"] as const) {
+      const gate = await requireBenefitSSR(benefit, request);
+      if (!gate.allowed) {
+        return {
+          ok: false as const,
+          response: responseError(gate.reason, gate.httpStatus),
+        };
+      }
     }
   }
 
@@ -209,15 +225,24 @@ async function enrichAssociations(
 
 export async function GET(request: NextRequest) {
   try {
-    const context = await getContext(request);
+    const meatIntelligence = request.nextUrl.searchParams.get("visao") === "meat-intelligence";
+    const cursor = meatIntelligence ? request.nextUrl.searchParams.get("cursor") : null;
+    const context = await getContext(request, meatIntelligence);
     if (!context.ok) return context.response;
 
-    const listAssociations = (fields: string) => context.db
-      .from("engorda_animais")
-      .select(fields)
-      .eq("user_id", context.user.id)
-      .order("data_entrada", { ascending: false })
-      .overrideTypes<AssociationRow[], { merge: false }>();
+    if (cursor !== null && !UUID_PATTERN.test(cursor)) {
+      return responseError("Cursor de rastreabilidade inválido.", 400);
+    }
+
+    const listAssociations = (fields: string) => {
+      const scoped = context.db.from("engorda_animais").select(fields)
+        .eq("user_id", context.user.id);
+      if (cursor !== null) scoped.gt("id", cursor);
+      const ordered = meatIntelligence
+        ? scoped.order("id").limit(MEAT_PAGE_SIZE + 1)
+        : scoped.order("data_entrada", { ascending: false });
+      return ordered.overrideTypes<AssociationRow[], { merge: false }>();
+    };
 
     const current = await listAssociations(ASSOCIATION_FIELDS);
     const integrationPending = isMissingPastureAssociationColumn(current.error);
@@ -230,11 +255,24 @@ export async function GET(request: NextRequest) {
       return responseError("Não foi possível consultar os vínculos animal–Engorda.", 500);
     }
 
-    const associations = await enrichAssociations(
-      context.db,
-      context.user.id,
-      result.data ?? []
-    );
+    const rows = result.data ?? [];
+    const page = meatIntelligence ? rows.slice(0, MEAT_PAGE_SIZE) : rows;
+    const associations = await enrichAssociations(context.db, context.user.id, page);
+
+    if (meatIntelligence) {
+      return NextResponse.json({
+        ok: true,
+        associations: associations.map((row) => ({
+          id: row.id,
+          animal: row.animal?.brinco ?? null,
+          lote: row.engorda?.lote ?? null,
+          origem: row.piquete_origem?.nome ?? row.pastagem_origem?.nome ?? null,
+          data_entrada: row.data_entrada,
+          data_saida: row.data_saida,
+        })),
+        proximo_cursor: rows.length > MEAT_PAGE_SIZE ? page.at(-1)?.id ?? null : null,
+      }, { headers: { "Cache-Control": "private, no-store" } });
+    }
 
     return NextResponse.json(
       {

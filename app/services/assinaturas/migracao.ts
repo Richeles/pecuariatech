@@ -12,6 +12,7 @@ export type CotacaoMigracao = {
   total_centavos: number;
   emitida_em: string;
   expira_em: string;
+  checkout_expira_em?: string | null;
 };
 
 const MENSAGENS: Record<string, string> = {
@@ -21,6 +22,7 @@ const MENSAGENS: Record<string, string> = {
   migracao_em_andamento: "Já existe uma migração em processamento. Consulte a mesma opção ou aguarde a confirmação.",
   ciclo_sem_credito_confirmado: "O ciclo atual precisa de conferência antes de calcular o crédito.",
   diferenca_sem_cobranca: "A mudança sem saldo a pagar precisa de conferência.",
+  janela_pagamento_encerrando: "O prazo da oferta ou do dia está terminando. Consulte uma nova cotação após a virada.",
   cotacao_alterada: "A cotação mudou. Confira os valores novamente.",
   migracao_indisponivel: "A migração está indisponível no momento. Tente novamente mais tarde.",
 };

@@ -331,6 +331,9 @@ export async function POST(
       const cotacao = await cotarMigracao(comercial, user_id, plano, periodo, oferta, confirmado);
       if ("erro" in cotacao) return respostaMigracao(cotacao.erro);
       if (cotacao.preferencia_url) {
+        if (cotacao.checkout_expira_em && Date.parse(cotacao.checkout_expira_em) <= Date.now()) {
+          return respostaMigracao("migracao_em_andamento");
+        }
         return NextResponse.json({
           ok: true, provider: "mercadopago", init_point: cotacao.preferencia_url,
           plano, periodo, preco: cotacao.total_centavos / 100,
@@ -338,6 +341,9 @@ export async function POST(
       }
       if (!cotacao.criar_preferencia || !cotacao.id) {
         return respostaMigracao("migracao_em_andamento");
+      }
+      if (!cotacao.checkout_expira_em) {
+        return respostaMigracao("migracao_indisponivel", 503);
       }
       migracao = cotacao;
     } else {
@@ -473,7 +479,7 @@ export async function POST(
       ...(migracao ? {
         expires: true,
         expiration_date_from: migracao.emitida_em,
-        expiration_date_to: migracao.expira_em,
+        expiration_date_to: migracao.checkout_expira_em,
         date_of_expiration: migracao.expira_em,
         payment_methods: {
           excluded_payment_types: [{ id: "ticket" }, { id: "atm" }],
