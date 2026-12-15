@@ -14,6 +14,11 @@ import { cookies } from "next/headers";
 import { periodoComercial } from "@/app/lib/planos/ofertas-comerciais";
 import { consultarOfertasComerciais } from "@/app/services/planos/consultarOfertasComerciais";
 import { isRtvRestricted } from "@/app/lib/rtv-membership";
+import {
+  assinaturaPagaAtual, cotarMigracao, criarClienteComercial, migracaoNoAmbiente,
+  respostaMigracao, type CotacaoMigracao,
+} from "@/app/services/assinaturas/migracao";
+import { referenciaMigracao } from "@/app/lib/planos/referencia-migracao";
 import { assinarOfertaCheckout } from "@/app/lib/promocoes/ofertaCheckout";
 
 import {
@@ -219,9 +224,16 @@ export async function POST(
        MERCADO PAGO
     ========================================== */
 
-    const MP_TOKEN =
-      process.env
-        .MERCADOPAGO_ACCESS_TOKEN;
+    const body = await req.json();
+    const solicitarMigracao = body?.migracao === true;
+    const sandboxMigracao = solicitarMigracao && process.env.VERCEL_ENV !== "production";
+
+    if (solicitarMigracao && !migracaoNoAmbiente()) {
+      return respostaMigracao("migracao_indisponivel", 503);
+    }
+    const MP_TOKEN = sandboxMigracao
+      ? process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE
+      : process.env.MERCADOPAGO_ACCESS_TOKEN;
 
     if (!MP_TOKEN) {
       return NextResponse.json(
@@ -239,9 +251,6 @@ export async function POST(
     /* ==========================================
        BODY
     ========================================== */
-
-    const body =
-      await req.json();
 
     const planoRecebido =
       String(
@@ -311,15 +320,49 @@ export async function POST(
     const oferta = catalogo[plano]?.[periodo];
     if (!oferta) throw new Error("invalid_plan_price");
 
+    const comercial = criarClienteComercial();
+    let migracao: CotacaoMigracao | null = null;
+
+    if (solicitarMigracao) {
+      const confirmado = body?.total_migracao_centavos;
+      if (!Number.isSafeInteger(confirmado) || confirmado <= 0) {
+        return respostaMigracao("cotacao_alterada");
+      }
+      const cotacao = await cotarMigracao(comercial, user_id, plano, periodo, oferta, confirmado);
+      if ("erro" in cotacao) return respostaMigracao(cotacao.erro);
+      if (cotacao.preferencia_url) {
+        return NextResponse.json({
+          ok: true, provider: "mercadopago", init_point: cotacao.preferencia_url,
+          plano, periodo, preco: cotacao.total_centavos / 100,
+        });
+      }
+      if (!cotacao.criar_preferencia || !cotacao.id) {
+        return respostaMigracao("migracao_em_andamento");
+      }
+      migracao = cotacao;
+    } else {
+      const planoPago = await assinaturaPagaAtual(comercial, user_id);
+      if (planoPago && (PLANO_ALIAS[planoPago] ?? planoPago) !== plano) {
+        return NextResponse.json({
+          ok: false, error: "plan_upgrade_checkout_required",
+          message: "Acesse Planos no dashboard para consultar a mudança com crédito.",
+        }, { status: 409 });
+      }
+    }
+
     const { precoBaseCentavos, precoFinalCentavos, promocao } = oferta;
-    const referencia = `${user_id}|${plano}|${periodo}`;
+    const referencia = migracao?.id
+      ? referenciaMigracao(migracao.id)
+      : `${user_id}|${plano}|${periodo}`;
     const fimPromocao = promocao ? new Date(promocao.dataFim) : null;
 
     // A oferta é recalculada no servidor. O valor exibido só detecta uma oferta desatualizada.
     if (
-      (body?.preco_exibido_centavos !== undefined &&
-        body.preco_exibido_centavos !== precoFinalCentavos) ||
-      (fimPromocao && fimPromocao.getTime() <= Date.now())
+      !migracao && (
+        (body?.preco_exibido_centavos !== undefined &&
+          body.preco_exibido_centavos !== precoFinalCentavos) ||
+        (fimPromocao && fimPromocao.getTime() <= Date.now())
+      )
     ) {
       return NextResponse.json(
         {
@@ -332,10 +375,10 @@ export async function POST(
     }
 
     const segredo = process.env.MERCADOPAGO_WEBHOOK_SECRET;
-    if (promocao && !segredo && process.env.VERCEL_ENV === "production") {
+    if (!migracao && promocao && !segredo && process.env.VERCEL_ENV === "production") {
       throw new Error("promotion_checkout_unavailable");
     }
-    const assinaturaOferta = promocao && segredo
+    const assinaturaOferta = !migracao && promocao && segredo
       ? assinarOfertaCheckout({
           referencia,
           campanhaId: promocao.id,
@@ -346,14 +389,13 @@ export async function POST(
         }, segredo)
       : null;
 
-    const preco = precoFinalCentavos / 100;
+    const preco = (migracao?.total_centavos ?? precoFinalCentavos) / 100;
 
     /* ==========================================
        ORIGIN
     ========================================== */
 
-    const origin =
-      safeOrigin(req);
+    const origin = sandboxMigracao ? req.nextUrl.origin : safeOrigin(req);
 
     /* ==========================================
        URLS DE RETORNO
@@ -377,10 +419,8 @@ export async function POST(
         `${origin}/`
       ).toString();
 
-    const webhookUrl =
-      process.env
-        .WEBHOOK_PUBLIC_URL ||
-      `${origin}/api/webhook/mercadopago`;
+    const webhookOficial = new URL("/api/webhook/mercadopago", origin).toString();
+    const webhookUrl = migracao ? webhookOficial : process.env.WEBHOOK_PUBLIC_URL || webhookOficial;
 
     console.log(
       "[CHECKOUT_URLS]",
@@ -422,7 +462,7 @@ export async function POST(
           currency_id: "BRL",
 
           unit_price:
-            precoFinalCentavos / 100,
+            preco,
         },
       ],
 
@@ -430,7 +470,16 @@ export async function POST(
         email,
       },
 
-      ...(promocao && fimPromocao ? {
+      ...(migracao ? {
+        expires: true,
+        expiration_date_from: migracao.emitida_em,
+        expiration_date_to: migracao.expira_em,
+        date_of_expiration: migracao.expira_em,
+        payment_methods: {
+          excluded_payment_types: [{ id: "ticket" }, { id: "atm" }],
+          installments: 1,
+        },
+      } : promocao && fimPromocao ? {
         expires: true,
         expiration_date_from: promocao.validadoEm,
         expiration_date_to: fimPromocao.toISOString(),
@@ -440,12 +489,14 @@ export async function POST(
         user_id,
         plano,
         periodo,
-        promocao_id: promocao?.id ?? null,
-        desconto_percentual: promocao?.desconto ?? 0,
-        promocao_aplicada_em: promocao?.validadoEm ?? null,
-        preco_base_centavos: precoBaseCentavos,
-        preco_final_centavos: precoFinalCentavos,
-        ...(assinaturaOferta ? { promocao_assinatura: assinaturaOferta } : {}),
+        ...(!migracao && {
+          promocao_id: promocao?.id ?? null,
+          desconto_percentual: promocao?.desconto ?? 0,
+          promocao_aplicada_em: promocao?.validadoEm ?? null,
+          preco_base_centavos: precoBaseCentavos,
+          preco_final_centavos: precoFinalCentavos,
+          ...(assinaturaOferta ? { promocao_assinatura: assinaturaOferta } : {}),
+        }),
       },
 
       external_reference: referencia,
@@ -466,19 +517,28 @@ export async function POST(
         body: preferenceBody,
       });
 
-    if (
-      !result?.init_point
-    ) {
+    const initPoint = sandboxMigracao ? result?.sandbox_init_point : result?.init_point;
+    if (!initPoint) {
       throw new Error(
         "mercadopago_init_point_missing"
       );
     }
 
+    if (migracao?.id) {
+      const { data, error } = await comercial.from("cotacoes_migracao_assinatura")
+        .update({ preferencia_url: initPoint })
+        .eq("user_id", user_id)
+        .eq("id", migracao.id)
+        .is("preferencia_url", null)
+        .select("id")
+        .single();
+      if (error || !data) throw new Error("migracao_preferencia_nao_registrada");
+    }
+
     return NextResponse.json({
       ok: true,
       provider: "mercadopago",
-      init_point:
-        result.init_point,
+      init_point: initPoint,
       sandbox_init_point:
         result.sandbox_init_point,
       plano,

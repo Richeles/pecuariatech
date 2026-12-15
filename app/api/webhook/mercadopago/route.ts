@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import MercadoPagoConfig, { Payment } from "mercadopago";
 import { createClient } from "@supabase/supabase-js";
+import { identificarMigracao } from "@/app/lib/planos/referencia-migracao";
 import { validarOfertaPaga } from "@/app/lib/promocoes/ofertaCheckout";
 
 export const runtime = "nodejs";
@@ -301,7 +302,11 @@ export async function POST(req: NextRequest) {
     // --------------------------------------------------------
 
     const externalReference = payment.external_reference ?? null;
-    const referencia = parseExternalReference(externalReference);
+    const migracaoId = identificarMigracao(externalReference);
+    const metadata = (payment.metadata ?? {}) as Record<string, unknown>;
+    const referencia = migracaoId
+      ? parseExternalReference(`${metadata.user_id ?? ""}|${metadata.plano ?? ""}|${metadata.periodo ?? ""}`)
+      : parseExternalReference(externalReference);
 
     if (!referencia || !externalReference) {
       return NextResponse.json(
@@ -334,8 +339,6 @@ export async function POST(req: NextRequest) {
     // CONFERÊNCIA CRUZADA DA METADATA
     // --------------------------------------------------------
 
-    const metadata = (payment.metadata ?? {}) as Record<string, unknown>;
-
     if (
       (metadata.user_id && String(metadata.user_id) !== user_id) ||
       (metadata.plano && String(metadata.plano) !== plano) ||
@@ -348,7 +351,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Ofertas novas mantêm o valor emitido mesmo após a campanha ser editada.
-    if (metadata.promocao_assinatura != null) {
+    if (!migracaoId && metadata.promocao_assinatura != null) {
       if (!validarOfertaPaga(metadata, externalReference, Math.round(valorPago * 100), webhookSecret)) {
         return NextResponse.json(
           { ok: false, error: "invalid_signed_promotion" },
@@ -362,7 +365,7 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-    } else {
+    } else if (!migracaoId) {
       const precos = await getPrecosFromDatabase(supabase, plano);
 
       if (!precos) {
@@ -520,19 +523,36 @@ export async function POST(req: NextRequest) {
     // Repetição do mesmo payment_id não acumula novamente.
     // --------------------------------------------------------
 
-    const { data: resultado, error: rpcError } = await supabase.rpc(
-      "processar_pagamento_mercadopago",
-      {
-        p_payment_id: String(paymentId),
-        p_user_id: user_id,
-        p_plano: plano,
-        p_periodo: periodo,
-        p_valor: valorPago,
-        p_moeda: moeda,
-        p_external_reference: externalReference,
-        p_data_aprovacao: dataAprovacao.toISOString(),
-      }
-    );
+    const criacaoMigracao = migracaoId ? new Date(payment.date_created ?? "") : null;
+    if (migracaoId && (!payment.date_approved || !Number.isFinite(criacaoMigracao?.getTime()))) {
+      return NextResponse.json({ ok: false, error: "invalid_upgrade_payment_dates" }, { status: 400 });
+    }
+
+    const { data: resultado, error: rpcError } = migracaoId
+      ? await supabase.rpc("liquidar_migracao_assinatura", {
+          p_cotacao: migracaoId,
+          p_payment_id: String(paymentId),
+          p_user_id: user_id,
+          p_plano: plano,
+          p_periodo: periodo,
+          p_valor: valorPago,
+          p_moeda: moeda,
+          p_criado_em: criacaoMigracao?.toISOString(),
+          p_aprovado_em: dataAprovacao.toISOString(),
+        })
+      : await supabase.rpc(
+          "processar_pagamento_mercadopago",
+          {
+            p_payment_id: String(paymentId),
+            p_user_id: user_id,
+            p_plano: plano,
+            p_periodo: periodo,
+            p_valor: valorPago,
+            p_moeda: moeda,
+            p_external_reference: externalReference,
+            p_data_aprovacao: dataAprovacao.toISOString(),
+          }
+      );
 
     if (rpcError) {
       console.error("[MP_WEBHOOK] RPC transacional falhou.", {
@@ -541,6 +561,14 @@ export async function POST(req: NextRequest) {
       });
 
       throw new Error(`subscription_transaction_failed:${rpcError.code ?? "unknown"}`);
+    }
+
+    if (migracaoId && resultado?.revisao) {
+      console.error("[MP_WEBHOOK] Migração precisa de conciliação.", { paymentId: String(paymentId), migracaoId });
+      return NextResponse.json({ ok: true, revisao: true });
+    }
+    if (migracaoId && resultado?.erro) {
+      return NextResponse.json({ ok: false, error: resultado.erro }, { status: 400 });
     }
 
     const persistencia = resultado as ResultadoPersistencia | null;

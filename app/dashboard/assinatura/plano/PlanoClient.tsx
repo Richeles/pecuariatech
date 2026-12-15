@@ -30,7 +30,16 @@ type StatusAssinatura = {
   origem?: string | null;
   dias_restantes?: number;
   assinatura_paga_ativa?: boolean;
+  plano_pago?: string | null;
   is_admin?: boolean;
+};
+
+type Cotacao = {
+  plano: Plano;
+  periodo: Periodo;
+  preco_centavos: number;
+  credito_centavos: number;
+  total_centavos: number;
 };
 
 const PLANOS: Plano[] = [
@@ -143,6 +152,9 @@ export default function PlanoClient() {
   const [assinaturaPagaAtiva, setAssinaturaPagaAtiva] =
     useState(false);
 
+  const [planoPago, setPlanoPago] = useState<PlanoId | "master" | null>(null);
+  const [cotacao, setCotacao] = useState<Cotacao | null>(null);
+
   const [origemAcesso, setOrigemAcesso] = useState<string | null>(null);
 
   const [adminMaster, setAdminMaster] = useState(false);
@@ -222,6 +234,7 @@ export default function PlanoClient() {
           data.assinatura_paga_ativa === true
         );
 
+        setPlanoPago(normalizarPlano(data.plano_pago));
         setOrigemAcesso(data.origem ?? null);
 
         setAdminMaster(
@@ -264,6 +277,10 @@ export default function PlanoClient() {
     ? ORDEM_PLANOS.indexOf(planoAtual as PlanoId)
     : -1;
 
+  const indicePago = ORDEM_PLANOS.indexOf(planoPago as PlanoId);
+  const podeMigrar = (plano: Plano) =>
+    indicePago >= 0 && ORDEM_PLANOS.indexOf(plano.id) > indicePago;
+
   const planoRecomendado =
     !adminMaster
       ? indiceAtual === -1
@@ -297,17 +314,32 @@ export default function PlanoClient() {
       return;
     }
 
-    if (planoAtual === plano.id) {
+    if ((assinaturaPagaAtiva ? planoPago : planoAtual) === plano.id) {
       setMensagem("Este já é o seu plano atual.");
       return;
     }
 
-    // Não cobrar novamente enquanto houver assinatura paga ativa
-    // e o crédito proporcional ainda não estiver integrado.
     if (assinaturaPagaAtiva) {
-      setMensagem(
-        "Sua assinatura paga ainda possui período ativo. A migração com crédito proporcional será disponibilizada após a integração segura do histórico financeiro. Nenhuma cobrança foi iniciada."
-      );
+      if (!podeMigrar(plano)) return;
+      setCotacao(null);
+      setMensagem("");
+      setLoading(plano.id);
+      try {
+        const params = new URLSearchParams({ plano: plano.codigoCheckout, periodo });
+        const res = await fetch(`/api/assinaturas/upgrade?${params}`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok || data?.ok !== true) {
+          throw new Error(data?.message ?? "Não foi possível consultar o crédito.");
+        }
+        setCotacao({
+          plano, periodo, preco_centavos: data.preco_centavos,
+          credito_centavos: data.credito_centavos, total_centavos: data.total_centavos,
+        });
+      } catch (error) {
+        setMensagem(error instanceof Error ? error.message : "Não foi possível consultar o crédito.");
+      } finally {
+        setLoading(null);
+      }
       return;
     }
 
@@ -376,6 +408,34 @@ export default function PlanoClient() {
     }
   }
 
+  async function confirmarMigracao() {
+    if (!cotacao || loading !== null) return;
+    setLoading(cotacao.plano.id);
+    setMensagem("");
+    try {
+      const res = await fetch("/api/checkout/preference", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plano: cotacao.plano.codigoCheckout,
+          periodo: cotacao.periodo,
+          migracao: true,
+          total_migracao_centavos: cotacao.total_centavos,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data?.ok !== true || typeof data.init_point !== "string") {
+        if (data?.error === "cotacao_alterada") setCotacao(null);
+        throw new Error(data?.message ?? "Não foi possível abrir o pagamento da diferença.");
+      }
+      window.location.assign(data.init_point);
+    } catch (error) {
+      setMensagem(error instanceof Error ? error.message : "Não foi possível abrir o pagamento da diferença.");
+      setLoading(null);
+    }
+  }
+
   // =====================================================
   // INTERFACE
   // =====================================================
@@ -412,7 +472,7 @@ export default function PlanoClient() {
             </div>
           )}
 
-          {origemAcesso === "concessao_gratuita" && (
+          {origemAcesso === "concessao_gratuita" && !assinaturaPagaAtiva && (
             <div className="mt-5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-200">
               Seu plano atual foi concedido gratuitamente.
               Uma nova contratação usa o valor exibido para o período escolhido.
@@ -420,13 +480,10 @@ export default function PlanoClient() {
             </div>
           )}
 
-          {assinaturaPagaAtiva && (
-            <div className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-200">
-              Sua assinatura paga possui período ativo.
-              A mudança de plano com aproveitamento proporcional
-              ainda não está disponível. Suas cobranças estão
-              protegidas contra uma segunda contratação nesta tela.
-            </div>
+          {assinaturaPagaAtiva && indicePago >= 0 && indicePago < PLANOS.length - 1 && (
+            <p className="mt-4 text-sm text-emerald-200">
+              Selecione um plano superior para consultar o crédito pelo período restante.
+            </p>
           )}
 
           {mensagem && (
@@ -453,6 +510,7 @@ export default function PlanoClient() {
                 type="button"
                 onClick={() => {
                   setPeriodo(item.id);
+                  setCotacao(null);
                   setMensagem("");
                 }}
                 disabled={loading !== null}
@@ -481,6 +539,29 @@ export default function PlanoClient() {
           </div>
         </div>
 
+        {cotacao && (
+          <section aria-live="polite" className="mx-auto mb-8 max-w-xl rounded-xl border border-emerald-400/30 bg-[#1A3F2A] p-5 text-emerald-100">
+            <h2 className="text-lg font-bold">{cotacao.plano.nome} · {cotacao.periodo}</h2>
+            <dl className="my-3 grid grid-cols-[1fr_auto] gap-2 text-sm">
+              <dt>Preço do novo ciclo</dt>
+              <dd>{formatarMoeda(cotacao.preco_centavos / 100)}</dd>
+              <dt>Crédito pelo período restante</dt>
+              <dd>− {formatarMoeda(cotacao.credito_centavos / 100)}</dd>
+              <dt className="font-bold">Total a pagar</dt>
+              <dd className="font-bold">{formatarMoeda(cotacao.total_centavos / 100)}</dd>
+            </dl>
+            <p className="text-sm">O novo ciclo começa após a aprovação do pagamento.</p>
+            <button
+              type="button"
+              disabled={loading !== null}
+              onClick={() => void confirmarMigracao()}
+              className="mt-4 rounded-lg bg-emerald-400 px-4 py-2 font-bold text-[#0F2A1A] disabled:opacity-40"
+            >
+              {loading ? "Processando…" : "Pagar diferença"}
+            </button>
+          </section>
+        )}
+
         {/* PLANOS */}
 
         {precosErro && (
@@ -502,7 +583,7 @@ export default function PlanoClient() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
             {PLANOS.map((p) => {
-              const isActive = planoAtual === p.id;
+              const isActive = (assinaturaPagaAtiva ? planoPago : planoAtual) === p.id;
 
               const isRecommended =
                 planoRecomendado === p.id;
@@ -517,7 +598,7 @@ export default function PlanoClient() {
                 !statusPronto ||
                 !!statusErro ||
                 adminMaster ||
-                assinaturaPagaAtiva ||
+                (assinaturaPagaAtiva && !podeMigrar(p)) ||
                 indisponivel;
 
               return (
@@ -589,9 +670,9 @@ export default function PlanoClient() {
                     >
                       {loading === p.id
                         ? "⏳ Processando..."
-                        : isRecommended
-                          ? "⬆ Evoluir para este plano"
-                          : "Escolher este plano"}
+                        : assinaturaPagaAtiva
+                          ? podeMigrar(p) ? "Simular mudança" : "Plano inferior"
+                          : isRecommended ? "⬆ Evoluir para este plano" : "Escolher este plano"}
                     </button>
                   )}
                 </div>

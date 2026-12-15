@@ -147,7 +147,7 @@ function respostaAtiva(
   plano: string,
   nivel: number,
   entitlement: Entitlement,
-  assinaturaPagaAtiva: boolean
+  planoPago: string | null
 ) {
   return NextResponse.json(
     {
@@ -156,7 +156,8 @@ function respostaAtiva(
       nivel,
       beneficios: beneficiosDoNivel(nivel),
       is_admin: false,
-      assinatura_paga_ativa: assinaturaPagaAtiva,
+      assinatura_paga_ativa: planoPago !== null,
+      plano_pago: planoPago,
       expires_at: entitlement.expires_at,
       dias_restantes: diasRestantes(entitlement.expires_at),
       origem: entitlement.origem,
@@ -399,7 +400,7 @@ export async function GET() {
       selected.plano,
       selected.nivel,
       selected,
-      entitlements.some((item) => item.origem === "assinatura")
+      entitlements.find((item) => item.origem === "assinatura")?.plano ?? null
     );
   } catch (error) {
     console.error(
