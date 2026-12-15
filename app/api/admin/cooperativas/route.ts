@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 import { uuidConvenio } from "@/app/lib/cooperativas/pacotes";
 import { bancoCooperativa, CAMPOS_PACOTE, convenioJson, emailConvenio, listarConvites } from "@/app/services/cooperativas/contexto";
-import { conferirPagamentoCooperativa, criarCheckoutCooperativa } from "@/app/services/cooperativas/pagamento";
+import { conferirPagamentoCooperativa } from "@/app/services/cooperativas/pagamento";
 
 export const runtime = "nodejs";
 
@@ -65,11 +65,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (!uuidConvenio(body?.pacote)) return convenioJson({ erro: "Pacote inválido." }, 400);
-
-    if (body.acao === "checkout") {
-      const url = await criarCheckoutCooperativa(db, body.pacote);
-      return url ? convenioJson({ url }) : convenioJson({ erro: "Checkout já solicitado ou indisponível para este lote." }, 409);
-    }
 
     if (body.acao === "conferir_pagamento") {
       const status = await conferirPagamentoCooperativa(db, body.pacote);

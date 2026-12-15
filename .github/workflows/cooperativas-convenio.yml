@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/cooperativas-convenio.yml'
       - 'app/**/cooperativa*/**'
+      - 'app/api/checkout/preference/route.ts'
       - 'app/api/webhook/mercadopago/route.ts'
       - 'app/api/assinaturas/status/route.ts'
       - 'supabase/migrations/20261215180319_convenios_cooperativas.sql'

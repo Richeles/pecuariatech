@@ -84,10 +84,72 @@ const envTeste = {
   VERCEL_ENV: "production",
   NEXT_PUBLIC_SITE_URL: "https://pecuariatech.example",
   NEXT_PUBLIC_SUPABASE_URL: "https://supabase.example",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "chave-publica-ficticia",
   SUPABASE_SERVICE_ROLE_KEY: "chave-ficticia",
   MERCADOPAGO_ACCESS_TOKEN: "token-ficticio",
   MERCADOPAGO_WEBHOOK_SECRET: "segredo-ficticio",
 };
+
+test("o checkout oficial emite a cobrança do pacote apenas para o Admin Master da sessão", async () => {
+  const usuario = "admin-sessao";
+  const banco = {};
+  const emitidos = [];
+  const link = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=ficticio";
+  let sessao = { id: usuario };
+  let admin = { authorized: false, status: 403 };
+  let rtv = false;
+  let bancoConsultado = 0;
+  const fluxo = loadTypeScript("../app/services/cooperativas/checkout.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    "@/app/services/admin/requireAdminMaster": { requireAdminMaster: async () => admin },
+    "./contexto": {
+      bancoCooperativa() { bancoConsultado++; return banco; },
+      convenioJson: (body, status = 200) => Response.json(body, { status }),
+    },
+    "./pagamento": {
+      async criarCheckoutCooperativa(...args) {
+        emitidos.push(args);
+        return args[1] === pacote ? link : null;
+      },
+    },
+  });
+  const rota = loadTypeScript("../app/api/checkout/preference/route.ts", {
+    "next/server": { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    "next/headers": { cookies: async () => ({ getAll: () => [] }) },
+    "@supabase/ssr": { createServerClient: () => ({ auth: { getUser: async () => ({ data: { user: sessao } }) } }) },
+    "@/app/lib/rtv-membership": { isRtvRestricted: async () => rtv },
+    "@/app/lib/planos/ofertas-comerciais": {},
+    "@/app/services/planos/consultarOfertasComerciais": {},
+    "@/app/services/assinaturas/migracao": {},
+    "@/app/lib/planos/referencia-migracao": {},
+    "@/app/lib/promocoes/ofertaCheckout": {},
+    "@/app/services/cooperativas/checkout": fluxo,
+    mercadopago: {},
+  }, envTeste);
+  const emitir = (args = {}) => rota.POST(new Request("https://pecuariatech.example/api/checkout/preference", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tipo: "cooperativa", pacote, ...args }),
+  }));
+
+  assert.equal((await emitir()).status, 403);
+  admin = { authorized: true, userId: "outra-conta" };
+  assert.equal((await emitir()).status, 403);
+  admin = { authorized: true, userId: usuario };
+  rtv = true;
+  assert.equal((await emitir()).status, 403);
+  rtv = false;
+  sessao = null;
+  assert.equal((await emitir()).status, 401);
+  sessao = { id: usuario };
+  assert.equal((await emitir({ pacote: "invalido" })).status, 400);
+  assert.equal(bancoConsultado, 0);
+
+  const resposta = await emitir({ preco: 0.01, plano: "basico", periodo: "mensal" });
+  assert.equal(resposta.status, 200);
+  assert.deepEqual(await resposta.json(), { ok: true, provider: "mercadopago", init_point: link });
+  assert.deepEqual(emitidos, [[banco, pacote]]);
+  assert.equal((await emitir({ pacote: "d4c92b15-aa85-4604-9cec-cf3f39271b87" })).status, 409);
+});
 
 test("checkout emite um link por pacote pelo valor persistido e recupera o mesmo link", async () => {
   const link = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=ficticio";
@@ -149,6 +211,24 @@ test("checkout emite um link por pacote pelo valor persistido e recupera o mesmo
   assert.equal(emitidos[0].items[0].unit_price, 692979);
   assert.equal(new URL(emitidos[0].back_urls.success).searchParams.get("pacote"), pacote);
   assert.equal(new URL(emitidos[0].notification_url).pathname, "/api/webhook/mercadopago");
+});
+
+test("o checkout dos convênios em preview exige a credencial de teste", async () => {
+  const servico = loadTypeScript("../app/services/cooperativas/pagamento.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    mercadopago: {
+      __esModule: true,
+      default: class { constructor() { assert.fail("Preview não pode criar o cliente com a credencial real"); } },
+    },
+  }, { ...envTeste, VERCEL_ENV: "preview" });
+  const db = { from() {
+    return {
+      select() { return this; },
+      eq() { return this; },
+      async maybeSingle() { return { data: { id: pacote, meio_pagamento: "mercadopago" } }; },
+    };
+  } };
+  await assert.rejects(servico.criarCheckoutCooperativa(db, pacote), /cooperativa_checkout_indisponivel/);
 });
 
 test("conferência no provedor relê o pagamento e sinaliza duas aprovações", async () => {

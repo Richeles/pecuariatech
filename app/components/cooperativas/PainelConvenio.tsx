@@ -81,12 +81,12 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
     return () => controller.abort();
   }, [api, pacoteId, pagina, atualizacao]);
 
-  async function enviar(acao: Record<string, unknown>, sucesso: string) {
+  async function enviar(acao: Record<string, unknown>, sucesso: string, destino = api) {
     setOcupado(true);
     setMensagem("");
     setErro("");
     try {
-      const resposta = await chamada(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(acao) });
+      const resposta = await chamada(destino, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(acao) });
       setId(acao.acao === "criar" ? resposta.id ?? "" : pacoteId ?? "");
       setPagina(0);
       setMensagem(resposta.mensagem ?? sucesso);
@@ -221,7 +221,11 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
                 </div>
               ) : admin ? (
                 <button type="button" className={botao} disabled={ocupado}
-                  onClick={() => void enviar({ acao: "checkout", pacote: pacote.id }, "Link de pagamento disponível.")}>
+                  onClick={() => void enviar(
+                    { tipo: "cooperativa", pacote: pacote.id },
+                    "Link de pagamento disponível.",
+                    "/api/checkout/preference"
+                  )}>
                   Gerar link de pagamento
                 </button>
               ) : <p>Aguarde a emissão do link de pagamento.</p>
