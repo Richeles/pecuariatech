@@ -16,7 +16,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/nura-importacao-operacional": false,
-      "fix/nura-formatos-importacao": false
+      "fix/nura-formatos-importacao": false,
+      "fix/meat-intelligence-engorda": false
     }
   }
 }

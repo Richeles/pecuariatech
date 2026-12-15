@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import MeatIntelligencePanel from "../../components/MeatIntelligencePanel";
 import EngordaAnimalAssociationPanel from "./EngordaAnimalAssociationPanel";
 import EngordaLotesTable from "./EngordaLotesTable";
 import CentroCognitivoEngorda from "./cognitivo/CentroCognitivoEngorda";
@@ -68,12 +70,43 @@ function asNumber(value: unknown): number | null {
 }
 
 export default function EngordaClient() {
+  const { lang } = useParams<{ lang?: string }>();
   const [lotes, setLotes] = useState<EngordaLote[]>([]);
   const [summary, setSummary] = useState<EngordaSummary | null>(null);
   const [cognitive, setCognitive] = useState<EngordaCognitive | null>(null);
   const [marketReference, setMarketReference] = useState<MarketReference | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [showMeatIntelligence, setShowMeatIntelligence] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadMeatAccess() {
+      try {
+        const response = await fetch("/api/assinaturas/status", {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        if (!response.ok) return;
+
+        const status = await response.json();
+        if (!controller.signal.aborted) {
+          setShowMeatIntelligence(
+            status?.ativo === true &&
+              (status.plano === "premium_dominus" ||
+                (status.plano === "master" && status.is_admin === true))
+          );
+        }
+      } catch {
+        // Engorda continua disponível se a consulta do plano falhar.
+      }
+    }
+
+    void loadMeatAccess();
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -171,6 +204,14 @@ export default function EngordaClient() {
               >
                 🌾 Nutrição + NURA
               </Link>
+              {showMeatIntelligence && (
+                <Link
+                  href="#meat-intelligence"
+                  className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 font-bold text-emerald-100 transition hover:bg-emerald-500/20"
+                >
+                  Meat Intelligence
+                </Link>
+              )}
             </div>
           </div>
         </header>
@@ -180,6 +221,12 @@ export default function EngordaClient() {
             {loadError}
           </div>
         ) : null}
+
+        {showMeatIntelligence && (
+          <div id="meat-intelligence" className="scroll-mt-20 lg:scroll-mt-8">
+            <MeatIntelligencePanel lang={lang === "es" ? "es" : "pt"} />
+          </div>
+        )}
 
         <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-5">
