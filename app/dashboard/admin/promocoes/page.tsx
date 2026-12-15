@@ -2,6 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
+  descontoComercialValido,
+  DESCONTO_COMERCIAL_MAXIMO,
+  DESCONTO_COMERCIAL_MINIMO,
+} from "@/app/lib/planos/ofertas-comerciais";
+import {
   CHAVE_CATALOGO_ATUALIZADO,
   duracaoEmDias,
   fimDaCampanha,
@@ -32,7 +37,10 @@ const PERIODOS = [
   ["anual", "Anual"],
 ];
 
-const DESCONTOS = Array.from({ length: 76 }, (_, valor) => valor);
+const DESCONTOS = Array.from(
+  { length: DESCONTO_COMERCIAL_MAXIMO - DESCONTO_COMERCIAL_MINIMO + 1 },
+  (_, indice) => DESCONTO_COMERCIAL_MINIMO + indice,
+);
 
 const formatoData = new Intl.DateTimeFormat("pt-BR", {
   dateStyle: "short",
@@ -111,7 +119,8 @@ function ResumoPromocoes({
   campanhas: Campanha[];
   agora: number;
 }) {
-  const vigente = campanhas.find((item) => item.desconto > 0 && statusCampanha(item, agora) === "Vigente");
+  const vigente = campanhas.find((item) =>
+    descontoComercialValido(item.desconto) && statusCampanha(item, agora) === "Vigente");
   return (
     <section className="space-y-4 rounded-2xl border border-emerald-300/20 bg-[#0b2f21] p-6 sm:p-8">
       <h2 className="text-xl font-bold text-white">Resumo das promoções</h2>
@@ -303,6 +312,8 @@ export default function PromocoesAdminPage() {
             "Já existe outra campanha ativa.",
           invalid_campaign_configuration:
             "Configuração de campanha inválida.",
+          invalid_campaign_discount:
+            `Selecione um desconto inteiro de ${DESCONTO_COMERCIAL_MINIMO}% a ${DESCONTO_COMERCIAL_MAXIMO}%.`,
           invalid_campaign_validity_period:
             "O período de validade é inválido.",
           campaign_already_expired:
@@ -393,9 +404,12 @@ export default function PromocoesAdminPage() {
               </label>
               <select
                 className="mt-2 w-full rounded-xl border border-emerald-200/20 bg-[#08291d] p-3 text-[#f0fff5] shadow-inner outline-none transition focus:border-emerald-300 focus:ring-2 focus:ring-emerald-300/20 [color-scheme:dark]"
-                value={desconto}
+                value={descontoComercialValido(desconto) ? desconto : ""}
                 onChange={(event) => setDesconto(Number(event.target.value))}
               >
+                {!descontoComercialValido(desconto) && (
+                  <option value="" disabled>Selecione um desconto</option>
+                )}
                 {DESCONTOS.map((valor) => (
                   <option key={valor} value={valor}>
                     {valor}%
@@ -403,7 +417,7 @@ export default function PromocoesAdminPage() {
                 ))}
               </select>
               <p className="mt-2 text-xs leading-5 text-emerald-100/60">
-                A campanha comercial permite descontos de até 75%.
+                Descontos comerciais de {DESCONTO_COMERCIAL_MINIMO}% a {DESCONTO_COMERCIAL_MAXIMO}%.
               </p>
             </div>
 

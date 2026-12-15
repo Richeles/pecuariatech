@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { descontoComercialValido } from "@/app/lib/planos/ofertas-comerciais";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,7 +50,9 @@ export async function GET() {
       return respostaErro();
     }
 
-    return NextResponse.json(data ?? [], {
+    const campanhas = (data ?? []).filter((campanha) =>
+      descontoComercialValido(Number(campanha.desconto)));
+    return NextResponse.json(campanhas, {
       status: 200,
       headers: {
         "Cache-Control": "no-store, no-cache, must-revalidate",

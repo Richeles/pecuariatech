@@ -6,6 +6,15 @@ const CAMPOS_PRECO = {
 
 export type PeriodoComercial = keyof typeof CAMPOS_PRECO;
 
+export const DESCONTO_COMERCIAL_MINIMO = 5;
+export const DESCONTO_COMERCIAL_MAXIMO = 75;
+
+export function descontoComercialValido(desconto: number) {
+  return Number.isInteger(desconto)
+    && desconto >= DESCONTO_COMERCIAL_MINIMO
+    && desconto <= DESCONTO_COMERCIAL_MAXIMO;
+}
+
 export type PrecosOficiais = {
   plano_codigo: string;
 } & Record<(typeof CAMPOS_PRECO)[PeriodoComercial], number | string | null>;
@@ -50,9 +59,7 @@ export function montarOfertasComerciais(
   const fim = Date.parse(campanha?.data_fim ?? "");
   const campanhaVigente = campanha &&
     Boolean(campanha.id) &&
-    Number.isInteger(desconto) &&
-    desconto >= 0 &&
-    desconto <= 75 &&
+    descontoComercialValido(desconto) &&
     Array.isArray(campanha.planos) &&
     Array.isArray(campanha.periodos) &&
     inicio <= instante &&

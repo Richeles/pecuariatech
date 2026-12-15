@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+import { descontoComercialValido, DESCONTO_COMERCIAL_MAXIMO } from "@/app/lib/planos/ofertas-comerciais";
 import { statusCampanha } from "@/app/lib/planos/vigencia-campanha";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const DESCONTOS = Array.from({ length: 76 }, (_, valor) => valor);
 
 const PLANOS = [
   "basico",
@@ -109,7 +108,10 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
 
     const id = String(body?.id ?? "");
-    const desconto = Number(body?.desconto);
+    const descontoInformado = body?.desconto;
+    const desconto = typeof descontoInformado === "number" || (
+      typeof descontoInformado === "string" && descontoInformado.trim() !== ""
+    ) ? Number(descontoInformado) : NaN;
     const ativo = body?.ativo;
     const planos = body?.planos;
     const periodos = body?.periodos;
@@ -129,13 +131,20 @@ export async function PATCH(req: NextRequest) {
 
     if (
       typeof ativo !== "boolean" ||
-      !DESCONTOS.includes(desconto) ||
       !Array.isArray(planos) ||
       !Array.isArray(periodos) ||
       !planos.every((p: unknown) => typeof p === "string" && PLANOS.includes(p)) ||
       !periodos.every((p: unknown) => typeof p === "string" && PERIODOS.includes(p))
     ) {
       return respostaErro("invalid_campaign_configuration", 400);
+    }
+
+    // A retirada de uma campanha antiga também aceita o seu percentual legado.
+    if (
+      !Number.isInteger(desconto) || desconto < 0 || desconto > DESCONTO_COMERCIAL_MAXIMO ||
+      (ativo && !descontoComercialValido(desconto))
+    ) {
+      return respostaErro("invalid_campaign_discount", 400);
     }
 
     if (ativo && (planos.length === 0 || periodos.length === 0)) {
