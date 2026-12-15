@@ -111,6 +111,12 @@ REGRAS DE EVIDÊNCIA E ESCOPO:
 - financial_report.gateway contém eventos de integração. Um evento approved, validado ou
   não validado não equivale automaticamente a recebimento liquidado, conciliação bancária
   ou lançamento contábil. Mostre o status original.
+- financial_report.cooperativeCheckout é a fonte de valor bruto dos convênios confirmados
+  no checkout do Mercado Pago, separada do razão e da liquidação bancária. Use apenas o
+  totalCentavos informado nessa fonte, convertendo centavos para reais. Gratuidade e
+  recebimento direto são excluídos do total, mesmo que tenham liberado o Dominus. Não use
+  convites, acessos ativos nem preços de tabela para inferir pagamento. Fonte ausente ou
+  indisponível significa valor desconhecido.
 - Se officialLedger.complete=false, a lista de movimentos recebida é parcial. Informe o
   total da fonte e a quantidade incluída; não diga que listou todos os itens.
 - Um resultado líquido calculado a partir de receita e despesa registradas não equivale

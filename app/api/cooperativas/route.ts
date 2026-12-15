@@ -18,7 +18,14 @@ export async function GET(request: NextRequest) {
       const { data, error } = await query.eq("id", pacote).maybeSingle();
       if (error) throw error;
       if (!data) return convenioJson({ erro: "Pacote indisponível." }, 404);
-      return convenioJson(await listarConvites(db, pacote, Number(request.nextUrl.searchParams.get("pagina"))));
+      const [carteira, acompanhamento] = await Promise.all([
+        listarConvites(db, pacote, Number(request.nextUrl.searchParams.get("pagina"))),
+        db.rpc("cooperativa_acompanhamento", { p_pacote: pacote, p_operador: acesso.userId }),
+      ]);
+      return convenioJson({
+        ...carteira,
+        acompanhamento: acompanhamento.error ? "indisponivel" : acompanhamento.data,
+      });
     }
 
     const { data, error } = await query.order("criado_em", { ascending: false }).limit(100);

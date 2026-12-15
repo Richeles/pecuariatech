@@ -18,12 +18,21 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const { data, error } = await bancoCooperativa().rpc("cooperativa_resgatar_convite", {
+    const db = bancoCooperativa();
+    if (body.acao === "acompanhamento") {
+      if (typeof body.autorizar !== "boolean") return convenioJson({ erro: "Escolha uma opção de compartilhamento." }, 400);
+      const { data, error } = await db.rpc("cooperativa_autorizar_acompanhamento", {
+        p_codigo: body.codigo, p_usuario: acesso.userId, p_autorizar: body.autorizar,
+      });
+      if (error) throw error;
+      return data ? convenioJson({ ok: true }) : convenioJson({ erro: "Ative o convite nesta conta antes de alterar o compartilhamento." }, 409);
+    }
+    const { data, error } = await db.rpc("cooperativa_resgatar_convite", {
       p_codigo: body.codigo, p_usuario: acesso.userId,
     });
     if (error) throw error;
     return data ? convenioJson({ ok: true }) : convenioJson({ erro: "Convite indisponível para o e-mail desta conta." }, 409);
   } catch {
-    return convenioJson({ erro: "Não foi possível ativar o Dominus." }, 503);
+    return convenioJson({ erro: "Não foi possível concluir a operação do convite." }, 503);
   }
 }

@@ -3,13 +3,13 @@ create table public.cooperativa_pacotes (
   nome text not null check (length(nome) between 2 and 120),
   operador_id uuid not null references auth.users(id),
   criado_por uuid not null references auth.users(id),
-  vagas integer not null check (vagas > 0),
+  vagas numeric check (vagas > 0 and vagas < 'Infinity'::numeric and vagas = trunc(vagas)),
   meses integer not null check (meses in (6, 12)),
   desconto integer not null check (desconto between 0 and 100),
   preco_base_centavos integer not null check (preco_base_centavos > 0),
   preco_base_negociado boolean not null default false,
   preco_vaga_centavos integer not null check (preco_vaga_centavos >= 0),
-  total_centavos bigint generated always as (preco_vaga_centavos::bigint * vagas) stored,
+  total_centavos numeric generated always as (preco_vaga_centavos::numeric * coalesce(vagas, 1)) stored,
   meio_pagamento text not null check (meio_pagamento in ('mercadopago', 'banco', 'gratuidade')),
   pagamento_referencia text,
   pago_em timestamptz,
@@ -23,7 +23,7 @@ create table public.cooperativa_pacotes (
   checkout_url text,
   criado_em timestamptz not null default now(),
   unique (meio_pagamento, pagamento_referencia),
-  check (total_centavos <= 9007199254740991),
+  check (vagas is not null or meio_pagamento = 'gratuidade' or preco_base_negociado),
   check ((meio_pagamento = 'gratuidade' and desconto = 100 and preco_vaga_centavos = 0) or
          (meio_pagamento <> 'gratuidade' and desconto < 100 and preco_vaga_centavos > 0)),
   check ((pagamento_direto_forma is null and pagamento_direto_confirmado_por is null) or
@@ -58,6 +58,8 @@ create table public.cooperativa_convites (
   resgatado_por uuid references auth.users(id),
   resgatado_em timestamptz,
   revogado_em timestamptz,
+  acompanhamento_autorizado_em timestamptz,
+  check (acompanhamento_autorizado_em is null or resgatado_em is not null),
   check ((resgatado_por is null) = (resgatado_em is null)),
   check (revogado_em is null or resgatado_em is null),
   unique (pacote_id, resgatado_por)
@@ -78,7 +80,7 @@ grant select on public.cooperativa_convites to service_role;
 grant select, insert on public.cooperativa_pagamentos_revertidos to service_role;
 
 create function public.cooperativa_criar_pacote(
-  p_nome text, p_email text, p_admin uuid, p_vagas integer,
+  p_nome text, p_email text, p_admin uuid, p_vagas numeric,
   p_meses integer, p_desconto integer, p_meio text, p_preco_base_centavos integer default null
 ) returns uuid
 language plpgsql
@@ -110,7 +112,8 @@ begin
       from public.planos_precos where plano_codigo = 'premium_dominus' and ativo and preco_anual > 0;
   end if;
   preco := round(base::numeric * (100 - p_desconto) / 100)::integer;
-  if p_vagas <= 0 or (p_meio <> 'gratuidade' and preco <= 0) or p_vagas::bigint * preco > 9007199254740991 then
+  if (p_vagas is not null and not (p_vagas > 0 and p_vagas < 'Infinity'::numeric and p_vagas = trunc(p_vagas)))
+     or (p_meio <> 'gratuidade' and (preco <= 0 or (p_vagas is null and p_preco_base_centavos is null))) then
     raise exception using message = 'total_pacote_invalido', errcode = 'P0001';
   end if;
 
@@ -124,7 +127,7 @@ end;
 $$;
 
 create function public.cooperativa_confirmar_pagamento(
-  p_pacote uuid, p_meio text, p_referencia text, p_total_centavos bigint
+  p_pacote uuid, p_meio text, p_referencia text, p_total_centavos numeric
 ) returns boolean
 language plpgsql
 security invoker set search_path = ''
@@ -140,6 +143,7 @@ begin
     return false;
   end if;
   if pacote.suspenso_em is not null then return false; end if;
+  if p_meio = 'mercadopago' and pacote.checkout_iniciado_em is null then return false; end if;
   if p_meio = 'mercadopago' and exists (
     select 1 from public.cooperativa_pagamentos_revertidos r
     where r.pacote_id = p_pacote and r.referencia = btrim(p_referencia)
@@ -160,7 +164,7 @@ end;
 $$;
 
 create function public.cooperativa_confirmar_recebimento_direto(
-  p_pacote uuid, p_admin uuid, p_forma text, p_referencia text, p_total_centavos bigint
+  p_pacote uuid, p_admin uuid, p_forma text, p_referencia text, p_total_centavos numeric
 ) returns boolean
 language plpgsql
 security invoker set search_path = ''
@@ -223,7 +227,7 @@ end;
 $$;
 
 create function public.cooperativa_reverter_pagamento(
-  p_pacote uuid, p_referencia text, p_total_centavos bigint
+  p_pacote uuid, p_referencia text, p_total_centavos numeric
 ) returns boolean
 language plpgsql
 security invoker set search_path = ''
@@ -274,7 +278,8 @@ begin
     where not exists (select 1 from public.cooperativa_convites c
       where c.pacote_id = pacote.id and c.email = lower(btrim(e)) and c.revogado_em is null)) into novos;
 
-  if (select count(*) from public.cooperativa_convites where pacote_id = pacote.id and revogado_em is null)
+  if pacote.vagas is not null
+     and (select count(*) from public.cooperativa_convites where pacote_id = pacote.id and revogado_em is null)
        + cardinality(novos) > pacote.vagas then
     raise exception using message = 'vagas_esgotadas', errcode = 'P0001';
   end if;
@@ -339,27 +344,106 @@ as $$
   select max(p.expira_em)
   from public.cooperativa_convites c
   join public.cooperativa_pacotes p on p.id = c.pacote_id
-  where c.resgatado_por = p_usuario and p.expira_em > now() and p.suspenso_em is null;
+  where c.resgatado_por = p_usuario and c.revogado_em is null and p.expira_em > now() and p.suspenso_em is null;
 $$;
 
-revoke execute on function public.cooperativa_criar_pacote(text,text,uuid,integer,integer,integer,text,integer),
-  public.cooperativa_confirmar_pagamento(uuid,text,text,bigint),
-  public.cooperativa_confirmar_recebimento_direto(uuid,uuid,text,text,bigint),
+create function public.cooperativa_autorizar_acompanhamento(p_codigo uuid, p_usuario uuid, p_autorizar boolean)
+returns boolean
+language plpgsql
+security definer set search_path = ''
+as $$
+begin
+  if p_autorizar is null then return false; end if;
+  update public.cooperativa_convites
+  set acompanhamento_autorizado_em = case
+    when p_autorizar then coalesce(acompanhamento_autorizado_em, now())
+    else null
+  end
+  where id = p_codigo and resgatado_por = p_usuario and revogado_em is null;
+  return found;
+end;
+$$;
+
+create function public.cooperativa_acompanhamento(p_pacote uuid, p_operador uuid)
+returns text
+language plpgsql stable
+security invoker set search_path = ''
+as $$
+declare
+  fim date := date_trunc('month', now() at time zone 'America/Sao_Paulo')::date;
+  inicio date := (fim - interval '1 month')::date;
+  titulares bigint;
+  movimentados bigint;
+begin
+  if not exists (
+    select 1 from public.cooperativa_pacotes
+    where id = p_pacote and operador_id = p_operador and suspenso_em is null and expira_em > now()
+  ) then return null; end if;
+
+  select count(*), count(*) filter (where exists (
+    select 1
+    from public.animal_piquete_historico h
+    where h.user_id = c.resgatado_por
+      and ((h.data_entrada >= inicio and h.data_entrada < fim)
+        or (h.data_saida >= inicio and h.data_saida < fim))
+  ))
+  into titulares, movimentados
+  from public.cooperativa_convites c
+  where c.pacote_id = p_pacote and c.revogado_em is null
+    and c.resgatado_em < (inicio::timestamp at time zone 'America/Sao_Paulo')
+    and c.acompanhamento_autorizado_em < (inicio::timestamp at time zone 'America/Sao_Paulo');
+
+  return case
+    when titulares < 5 then 'insuficiente'
+    when movimentados::numeric / titulares < 0.25 then 'abaixo_25'
+    when movimentados::numeric / titulares < 0.50 then 'de_25_a_49'
+    when movimentados::numeric / titulares < 0.75 then 'de_50_a_74'
+    else 'de_75_a_100'
+  end;
+end;
+$$;
+
+create function public.cooperativa_receita_checkout(p_inicio date default null, p_fim date default null)
+returns jsonb
+language sql stable
+security invoker set search_path = ''
+as $$
+  select jsonb_build_object(
+    'pacotes_confirmados', count(*),
+    'total_centavos', coalesce(sum(total_centavos), 0)::text
+  )
+  from public.cooperativa_pacotes
+  where meio_pagamento = 'mercadopago'
+    and checkout_iniciado_em is not null and pago_em is not null
+    and pagamento_referencia is not null and suspenso_em is null and total_centavos > 0
+    and (p_inicio is null or pago_em >= (p_inicio::timestamp at time zone 'America/Sao_Paulo'))
+    and (p_fim is null or pago_em < (p_fim::timestamp at time zone 'America/Sao_Paulo'));
+$$;
+
+revoke execute on function public.cooperativa_criar_pacote(text,text,uuid,numeric,integer,integer,text,integer),
+  public.cooperativa_confirmar_pagamento(uuid,text,text,numeric),
+  public.cooperativa_confirmar_recebimento_direto(uuid,uuid,text,text,numeric),
   public.cooperativa_liberar_gratuidade(uuid,uuid),
-  public.cooperativa_reverter_pagamento(uuid,text,bigint),
+  public.cooperativa_reverter_pagamento(uuid,text,numeric),
   public.cooperativa_gerar_convites(uuid,uuid,text[]),
   public.cooperativa_revogar_convite(uuid,uuid),
   public.cooperativa_resgatar_convite(uuid,uuid),
-  public.cooperativa_vigencia(uuid)
+  public.cooperativa_vigencia(uuid),
+  public.cooperativa_autorizar_acompanhamento(uuid,uuid,boolean),
+  public.cooperativa_acompanhamento(uuid,uuid),
+  public.cooperativa_receita_checkout(date,date)
   from public, anon, authenticated;
 
-grant execute on function public.cooperativa_criar_pacote(text,text,uuid,integer,integer,integer,text,integer),
-  public.cooperativa_confirmar_pagamento(uuid,text,text,bigint),
-  public.cooperativa_confirmar_recebimento_direto(uuid,uuid,text,text,bigint),
+grant execute on function public.cooperativa_criar_pacote(text,text,uuid,numeric,integer,integer,text,integer),
+  public.cooperativa_confirmar_pagamento(uuid,text,text,numeric),
+  public.cooperativa_confirmar_recebimento_direto(uuid,uuid,text,text,numeric),
   public.cooperativa_liberar_gratuidade(uuid,uuid),
-  public.cooperativa_reverter_pagamento(uuid,text,bigint),
+  public.cooperativa_reverter_pagamento(uuid,text,numeric),
   public.cooperativa_gerar_convites(uuid,uuid,text[]),
   public.cooperativa_revogar_convite(uuid,uuid),
   public.cooperativa_resgatar_convite(uuid,uuid),
-  public.cooperativa_vigencia(uuid)
+  public.cooperativa_vigencia(uuid),
+  public.cooperativa_autorizar_acompanhamento(uuid,uuid,boolean),
+  public.cooperativa_acompanhamento(uuid,uuid),
+  public.cooperativa_receita_checkout(date,date)
   to service_role;

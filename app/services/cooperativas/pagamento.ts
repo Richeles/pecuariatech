@@ -1,6 +1,6 @@
 import MercadoPagoConfig, { Payment, Preference } from "mercadopago";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { painelCooperativaPath, uuidConvenio, valorEmCentavos } from "@/app/lib/cooperativas/pacotes";
+import { inteiroDecimal, painelCooperativaPath, uuidConvenio, valorEmCentavos } from "@/app/lib/cooperativas/pacotes";
 
 const PREFIXO = "cooperativa:";
 
@@ -34,12 +34,18 @@ function urlsCooperativa(id: string) {
 
 export async function criarCheckoutCooperativa(db: SupabaseClient, id: string) {
   const { data: pacote, error: consulta } = await db.from("cooperativa_pacotes")
-    .select("id,vagas,meses,total_centavos,meio_pagamento,pago_em,suspenso_em,checkout_url")
+    .select("id,vagas::text,meses,total_centavos::text,meio_pagamento,pago_em,suspenso_em,checkout_url")
     .eq("id", id)
     .maybeSingle();
   if (consulta) throw consulta;
   if (!pacote || pacote.meio_pagamento !== "mercadopago" || pacote.pago_em || pacote.suspenso_em) return null;
   if (pacote.checkout_url) return String(pacote.checkout_url);
+
+  const centavos = inteiroDecimal(pacote.total_centavos);
+  const valor = Number(centavos) / 100;
+  if (!centavos || String(valorEmCentavos(valor)) !== centavos) {
+    throw new Error("cooperativa_valor_checkout_invalido");
+  }
 
   if (!process.env.MERCADOPAGO_WEBHOOK_SECRET) {
     throw new Error("cooperativa_checkout_indisponivel");
@@ -63,10 +69,10 @@ export async function criarCheckoutCooperativa(db: SupabaseClient, id: string) {
     body: {
       items: [{
         id,
-        title: `PecuariaTech Dominus 360° · ${pacote.vagas} vagas · ${pacote.meses} meses`,
+        title: `PecuariaTech Dominus 360° · ${pacote.vagas === null ? "Vagas sem limite" : `${pacote.vagas} vagas`} · ${pacote.meses} meses`,
         quantity: 1,
         currency_id: "BRL",
-        unit_price: Number(pacote.total_centavos) / 100,
+        unit_price: valor,
       }],
       external_reference: referencia,
       notification_url: webhook,

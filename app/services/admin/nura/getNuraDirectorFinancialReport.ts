@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHmac } from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 
 export type NuraFinanceScope = "all" | "admin_master" | "other_tenants" | "legacy";
@@ -101,6 +101,12 @@ export type NuraDirectorFinancialReport =
         validatedEvents: number | null;
         unvalidatedEvents: number | null;
         records: GatewayEvent[];
+        note: string;
+      };
+      cooperativeCheckout: {
+        status: "available" | "empty" | "unavailable";
+        confirmedPackages: number | null;
+        totalCentavos: string | null;
         note: string;
       };
       coverage: SourceAudit[];
@@ -228,6 +234,31 @@ async function readGatewayEvents(db: any): Promise<{
   }
 }
 
+async function readCooperativeCheckout(
+  db: SupabaseClient,
+  inicio: string | null,
+  fim: string | null,
+): Promise<Extract<NuraDirectorFinancialReport, { authorized: true }>["cooperativeCheckout"]> {
+  try {
+    const { data, error } = await db.rpc("cooperativa_receita_checkout", { p_inicio: inicio, p_fim: fim });
+    if (!error && Number.isSafeInteger(data?.pacotes_confirmados) && data.pacotes_confirmados >= 0 &&
+        typeof data.total_centavos === "string" && /^\d+$/.test(data.total_centavos)) {
+      return {
+        status: data.pacotes_confirmados === 0 ? "empty" : "available",
+        confirmedPackages: data.pacotes_confirmados,
+        totalCentavos: data.total_centavos,
+        note: "Valor bruto de pacotes confirmados no checkout, com exclusão de estornos. Fonte independente do razão oficial.",
+      };
+    }
+  } catch {
+    // A indisponibilidade desta fonte não impede o relatório das integrações existentes.
+  }
+  return {
+    status: "unavailable", confirmedPackages: null, totalCentavos: null,
+    note: "A receita de convênios pelo checkout não pôde ser consultada.",
+  };
+}
+
 export async function getNuraDirectorFinancialReport(options?: {
   page?: number;
   pageSize?: number;
@@ -280,7 +311,7 @@ export async function getNuraDirectorFinancialReport(options?: {
   }) as any;
 
   try {
-    const [adminSummaryResult, producerSummaryResult, totalCountResult, adminCountResult, legacy, gateway, totalMes] = await Promise.all([
+    const [adminSummaryResult, producerSummaryResult, totalCountResult, adminCountResult, legacy, gateway, cooperativeCheckout, totalMes] = await Promise.all([
       db.from("vw_financeiro_resumo")
         .select("total_receitas,total_despesas,lucro,qtde_receitas,qtde_despesas", { count: "exact" })
         .eq("user_id", authorization.userId)
@@ -293,6 +324,7 @@ export async function getNuraDirectorFinancialReport(options?: {
       filtrarMes(db.from("financeiro_movimentos_unificados_view").select("id", { count: "exact", head: true }).eq("user_id", authorization.userId)),
       readLegacyMovements(db),
       readGatewayEvents(db),
+      readCooperativeCheckout(db, primeiroDia, fimExclusivo ?? null),
       mes ? db.from("financeiro_mensal_view").select("receita_total,custo_total,resultado_operacional")
         .eq("user_id", authorization.userId).eq("periodo", mes).maybeSingle() : null,
     ]);
@@ -480,6 +512,7 @@ export async function getNuraDirectorFinancialReport(options?: {
       gateway: {
         ...gateway,
       },
+      cooperativeCheckout,
       coverage,
       notes: [
         mes ? "A competência filtra os lançamentos próprios. Os demais resumos são históricos." : "Não há filtro de data aplicado ao razão oficial. A data inicial e final refletem o histórico encontrado na fonte.",

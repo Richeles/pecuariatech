@@ -16,7 +16,7 @@ export function convenioJson(body: object, status = 200) {
 }
 
 export const CAMPOS_PACOTE =
-  "id,nome,vagas,meses,desconto,preco_base_centavos,preco_base_negociado,preco_vaga_centavos,total_centavos,meio_pagamento,pago_em,pagamento_direto_forma,expira_em,suspenso_em,checkout_url";
+  "id,nome,vagas::text,meses,desconto,preco_base_centavos,preco_base_negociado,preco_vaga_centavos,total_centavos::text,meio_pagamento,pago_em,pagamento_direto_forma,expira_em,suspenso_em,checkout_url";
 
 export async function listarConvites(
   db: ReturnType<typeof bancoCooperativa>,

@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
-import { uuidConvenio } from "@/app/lib/cooperativas/pacotes";
+import { inteiroDecimal, uuidConvenio } from "@/app/lib/cooperativas/pacotes";
 import { bancoCooperativa, CAMPOS_PACOTE, convenioJson, emailConvenio, listarConvites } from "@/app/services/cooperativas/contexto";
 import { conferirPagamentoCooperativa } from "@/app/services/cooperativas/pagamento";
 
@@ -44,15 +44,17 @@ export async function POST(request: NextRequest) {
       const nome = typeof body.nome === "string" ? body.nome.trim() : "";
       const gratuidade = body.meio === "gratuidade";
       const base = gratuidade ? null : body.baseCentavos ?? null;
-      if (!email || nome.length < 2 || nome.length > 120 || !Number.isInteger(body.vagas) ||
-          body.vagas < 1 || body.vagas > 2147483647 ||
+      const semLimite = body.semLimite === true;
+      const vagas = semLimite ? null : inteiroDecimal(body.vagas);
+      if (!email || nome.length < 2 || nome.length > 120 ||
+          (!semLimite && (!vagas || vagas === "0")) || (semLimite && !gratuidade && base === null) ||
           (base !== null && (!Number.isInteger(base) || base <= 0 || base > 2147483647)) ||
           ![6, 12].includes(body.meses) || !["mercadopago", "banco", "gratuidade"].includes(body.meio) ||
           (!gratuidade && (!Number.isInteger(body.desconto) || body.desconto < 0 || body.desconto > 99))) {
         return convenioJson({ erro: "Confira o nome, o e-mail, o lote, o prazo, o desconto e a forma de pagamento." }, 400);
       }
       const { data, error } = await db.rpc("cooperativa_criar_pacote", {
-        p_nome: nome, p_email: email, p_admin: admin.userId, p_vagas: body.vagas,
+        p_nome: nome, p_email: email, p_admin: admin.userId, p_vagas: vagas,
         p_meses: body.meses, p_desconto: gratuidade ? 100 : body.desconto, p_meio: body.meio, p_preco_base_centavos: base,
       });
       if (error?.message === "operador_sem_conta_confirmada") {
@@ -84,14 +86,15 @@ export async function POST(request: NextRequest) {
     if (body.acao === "confirmar_banco") {
       const forma = body.forma ?? "transferencia";
       const ref = typeof body.referencia === "string" ? body.referencia.trim() : "";
+      const centavos = inteiroDecimal(body.centavos);
       if (!["dinheiro", "pix", "transferencia"].includes(forma) || ref.length > 128 ||
           ((forma !== "dinheiro" || ref) && ref.length < 3) ||
-          !Number.isSafeInteger(body.centavos) || body.centavos <= 0) {
+          !centavos || centavos === "0") {
         return convenioJson({ erro: "Confira a forma de recebimento, a referência e o valor recebido." }, 400);
       }
       const { data, error } = await db.rpc("cooperativa_confirmar_recebimento_direto", {
         p_pacote: body.pacote, p_admin: admin.userId, p_forma: forma,
-        p_referencia: ref || null, p_total_centavos: body.centavos,
+        p_referencia: ref || null, p_total_centavos: centavos,
       });
       if (error) throw error;
       return data === true ? convenioJson({ ok: true }) : convenioJson({ erro: "Valor, referência ou modalidade não correspondem à cobrança." }, 409);

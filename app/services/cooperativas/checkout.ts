@@ -15,7 +15,17 @@ export async function checkoutPacoteCooperativa(pacote: unknown, usuario: string
     return convenioJson({ ok: false, error: "cooperativa_pacote_invalido", erro: "Pacote inválido." }, 400);
   }
 
-  const link = await criarCheckoutCooperativa(bancoCooperativa(), pacote);
+  const link = await criarCheckoutCooperativa(bancoCooperativa(), pacote).catch(error => {
+    if (error instanceof Error && error.message === "cooperativa_valor_checkout_invalido") return false;
+    throw error;
+  });
+  if (link === false) {
+    return convenioJson({
+      ok: false,
+      error: "cooperativa_valor_checkout_invalido",
+      erro: "O total não é representável com precisão no checkout. Use pagamento direto.",
+    }, 422);
+  }
   if (!link) {
     return convenioJson({
       ok: false,

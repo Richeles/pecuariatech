@@ -225,7 +225,7 @@ test("o checkout dos convênios em preview exige a credencial de teste", async (
     return {
       select() { return this; },
       eq() { return this; },
-      async maybeSingle() { return { data: { id: pacote, meio_pagamento: "mercadopago" } }; },
+      async maybeSingle() { return { data: { id: pacote, meio_pagamento: "mercadopago", total_centavos: "800000" } }; },
     };
   } };
   await assert.rejects(servico.criarCheckoutCooperativa(db, pacote), /cooperativa_checkout_indisponivel/);
@@ -342,7 +342,7 @@ test("Admin Master pode registrar dinheiro ou liberar gratuidade com operações
     vagas: 100, meses: 6, desconto: 30, baseCentavos: 50000,
   })).status, 201);
   assert.deepEqual(chamadas.shift(), ["cooperativa_criar_pacote", {
-    p_nome: "Cooperativa", p_email: "coop@example.test", p_admin: usuario, p_vagas: 100,
+    p_nome: "Cooperativa", p_email: "coop@example.test", p_admin: usuario, p_vagas: "100",
     p_meses: 6, p_desconto: 100, p_meio: "gratuidade", p_preco_base_centavos: null,
   }]);
 
@@ -351,11 +351,106 @@ test("Admin Master pode registrar dinheiro ou liberar gratuidade com operações
   assert.deepEqual(chamadas, []);
   assert.equal((await enviar({ acao: "confirmar_banco", pacote, forma: "dinheiro", centavos: 12500 })).status, 200);
   assert.deepEqual(chamadas.shift(), ["cooperativa_confirmar_recebimento_direto", {
-    p_pacote: pacote, p_admin: usuario, p_forma: "dinheiro", p_referencia: null, p_total_centavos: 12500,
+    p_pacote: pacote, p_admin: usuario, p_forma: "dinheiro", p_referencia: null, p_total_centavos: "12500",
   }]);
 
   assert.equal((await enviar({ acao: "liberar_gratuidade", pacote, admin: "outra-conta" })).status, 200);
   assert.deepEqual(chamadas.shift(), ["cooperativa_liberar_gratuidade", {
     p_pacote: pacote, p_admin: usuario,
   }]);
+});
+
+test("o acesso patrocinado tem os mesmos benefícios operacionais do Dominus pago", async () => {
+  const vigencia = "2035-02-10";
+  const userId = "cooperado-sessao";
+  let patrocinado = true;
+  const db = {
+    rpc: async (name, args) => {
+      assert.equal(name, "cooperativa_vigencia");
+      assert.deepEqual(args, { p_usuario: userId });
+      return { data: patrocinado ? vigencia : null };
+    },
+    from(table) {
+      const query = {
+        select() { return this; }, eq() { return this; }, in() { return this; },
+        lte() { return this; }, gte() { return this; }, gt() { return this; },
+        order() { return this; }, limit() { return this; },
+        async maybeSingle() {
+          return { data: table === "assinaturas" && !patrocinado
+            ? { plano: "premium_dominus", data_fim: vigencia, valor_pago: 989.97 } : null };
+        },
+        then(resolve) {
+          assert.equal(table, "planos");
+          return resolve({ data: [{ codigo: "premium_dominus", nivel_ordem: 5 }] });
+        },
+      };
+      return query;
+    },
+  };
+  const rota = loadTypeScript("../app/api/assinaturas/status/route.ts", {
+    "next/server": { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    "@supabase/supabase-js": { createClient: () => db },
+    "@/app/lib/supabase-server": { createSupabaseServer: async () => ({ auth: {
+      getUser: async () => ({ data: { user: { id: userId } } }),
+    } }) },
+    "@/app/lib/rtv-membership": { readRtvMembership: async () => ({ data: null }) },
+    "@/app/services/admin/requireAdminMaster": { requireAdminMaster: async () => ({ authorized: false, status: 403 }) },
+  }, envTeste);
+  const convenio = await (await rota.GET()).json();
+  patrocinado = false;
+  const pago = await (await rota.GET()).json();
+
+  assert.equal(convenio.ativo, true);
+  assert.equal(convenio.plano, "premium_dominus");
+  assert.equal(convenio.nivel, pago.nivel);
+  assert.equal(convenio.origem, "patrocinio_cooperativa");
+  assert.deepEqual(convenio.beneficios, pago.beneficios);
+  assert.equal(pago.assinatura_paga_ativa, true);
+  assert.equal(convenio.assinatura_paga_ativa, false);
+});
+
+test("quantidades e recebimentos elevados preservam os centavos e rejeitam frações de vagas", () => {
+  assert.equal(lib.inteiroDecimal("900719925474099312345"), "900719925474099312345");
+  assert.equal(lib.inteiroDecimal("0.5"), null);
+  assert.equal(lib.inteiroDecimal(9007199254740992), null);
+  assert.equal(lib.lerReaisExatos("900719925474099312345,09"), "90071992547409931234509");
+});
+
+test("preços de convênio altos demais para preservar centavos não chegam ao Mercado Pago", async () => {
+  const db = { from() {
+    return {
+      select() { return this; },
+      eq() { return this; },
+      async maybeSingle() {
+        return { data: { id: pacote, meio_pagamento: "mercadopago", total_centavos: "90071992547409931" } };
+      },
+      update() { assert.fail("O checkout não deve ser reservado com valor impreciso"); },
+    };
+  } };
+  await assert.rejects(pagamento.criarCheckoutCooperativa(db, pacote), /cooperativa_valor_checkout_invalido/);
+});
+
+test("somente o titular identificado pela sessão pode autorizar ou retirar a participação", async () => {
+  const chamadas = [];
+  let acesso = { allowed: true, actor: "produtor", userId: "titular" };
+  const rota = loadTypeScript("../app/api/cooperativas/resgatar/route.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    "@/app/api/_lib/requireNonRtvOperationalAccess": { requireNonRtvOperationalAccess: async () => acesso },
+    "@/app/services/cooperativas/contexto": {
+      bancoCooperativa: () => ({ async rpc(nome, args) { chamadas.push([nome, args]); return { data: true }; } }),
+      convenioJson: (body, status = 200) => Response.json(body, { status }),
+    },
+  });
+  const enviar = autorizar => rota.POST(new Request("https://pecuariatech.example/api/cooperativas/resgatar", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ codigo: pacote, acao: "acompanhamento", autorizar, userId: "terceiro" }),
+  }));
+  assert.equal((await enviar("sim")).status, 400);
+  assert.equal((await enviar(true)).status, 200);
+  assert.equal((await enviar(false)).status, 200);
+  acesso = { allowed: true, actor: "admin_master", userId: "admin" };
+  assert.equal((await enviar(true)).status, 403);
+  assert.deepEqual(chamadas, [true, false].map(p_autorizar => ["cooperativa_autorizar_acompanhamento", {
+    p_codigo: pacote, p_usuario: "titular", p_autorizar,
+  }]));
 });
