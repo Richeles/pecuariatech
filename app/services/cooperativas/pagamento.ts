@@ -1,6 +1,6 @@
-import MercadoPagoConfig, { Preference } from "mercadopago";
+import MercadoPagoConfig, { Payment, Preference } from "mercadopago";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { uuidConvenio, valorEmCentavos } from "@/app/lib/cooperativas/pacotes";
+import { painelCooperativaPath, uuidConvenio, valorEmCentavos } from "@/app/lib/cooperativas/pacotes";
 
 const PREFIXO = "cooperativa:";
 
@@ -9,7 +9,16 @@ export function identificarPagamentoCooperativa(referencia?: string | null) {
   return uuidConvenio(id) ? id : null;
 }
 
-function urlsCooperativa() {
+function configuracaoMercadoPago() {
+  const producao = process.env.VERCEL_ENV === "production";
+  const token = producao
+    ? process.env.MERCADOPAGO_ACCESS_TOKEN
+    : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
+  if (!token) throw new Error("cooperativa_checkout_indisponivel");
+  return { producao, config: new MercadoPagoConfig({ accessToken: token, options: { timeout: 10000 } }) };
+}
+
+function urlsCooperativa(id: string) {
   const ambiente = process.env.VERCEL_ENV;
   const origin = ambiente === "preview" && process.env.VERCEL_URL
     ? `https://${process.env.VERCEL_URL}`
@@ -18,29 +27,26 @@ function urlsCooperativa() {
   const base = new URL(origin);
   if (base.protocol !== "https:" && ambiente === "production") throw new Error("cooperativa_site_invalido");
   return {
-    retorno: new URL("/pt/cooperativa", base).toString(),
+    retorno: new URL(painelCooperativaPath("pt", id), base).toString(),
     webhook: new URL("/api/webhook/mercadopago?source_news=webhooks", base).toString(),
   };
 }
 
 export async function criarCheckoutCooperativa(db: SupabaseClient, id: string) {
   const { data: pacote, error: consulta } = await db.from("cooperativa_pacotes")
-    .select("id,nome,vagas,meses,total_centavos,meio_pagamento,pago_em,checkout_url")
+    .select("id,vagas,meses,total_centavos,meio_pagamento,pago_em,suspenso_em,checkout_url")
     .eq("id", id)
     .maybeSingle();
   if (consulta) throw consulta;
-  if (!pacote || pacote.meio_pagamento !== "mercadopago" || pacote.pago_em) return null;
+  if (!pacote || pacote.meio_pagamento !== "mercadopago" || pacote.pago_em || pacote.suspenso_em) return null;
   if (pacote.checkout_url) return String(pacote.checkout_url);
 
-  const producao = process.env.VERCEL_ENV === "production";
-  const token = producao
-    ? process.env.MERCADOPAGO_ACCESS_TOKEN
-    : process.env.MERCADOPAGO_ACCESS_TOKEN_TESTE;
-  if (!token || !process.env.MERCADOPAGO_WEBHOOK_SECRET) {
+  if (!process.env.MERCADOPAGO_WEBHOOK_SECRET) {
     throw new Error("cooperativa_checkout_indisponivel");
   }
-  const { retorno, webhook } = urlsCooperativa();
-  const cliente = new Preference(new MercadoPagoConfig({ accessToken: token }));
+  const { producao, config } = configuracaoMercadoPago();
+  const { retorno, webhook } = urlsCooperativa(id);
+  const cliente = new Preference(config);
   const referencia = PREFIXO + id;
   const iniciadoEm = new Date().toISOString();
   const { data: reservado, error: erroReserva } = await db.from("cooperativa_pacotes")
@@ -48,6 +54,7 @@ export async function criarCheckoutCooperativa(db: SupabaseClient, id: string) {
     .eq("id", id)
     .is("checkout_iniciado_em", null)
     .is("pago_em", null)
+    .is("suspenso_em", null)
     .select("id")
     .maybeSingle();
   if (erroReserva) throw erroReserva;
@@ -93,6 +100,7 @@ export async function criarCheckoutCooperativa(db: SupabaseClient, id: string) {
 
 type ConfirmacaoProvedor = {
   id?: number | string;
+  external_reference?: string | null;
   status?: string;
   currency_id?: string;
   transaction_amount?: number;
@@ -105,22 +113,19 @@ export async function processarPagamentoCooperativa(
 ) {
   const referencia = String(pagamento.id ?? "");
   const centavos = valorEmCentavos(pagamento.transaction_amount);
-  if (!/^\d+$/.test(referencia) || !centavos || pagamento.currency_id !== "BRL" ||
+  if (!/^\d{1,40}$/.test(referencia) || pagamento.external_reference !== PREFIXO + pacote ||
+      !centavos || pagamento.currency_id !== "BRL" ||
       pagamento.live_mode !== producao) {
     return false;
   }
 
   if (["refunded", "charged_back", "cancelled"].includes(pagamento.status ?? "") ||
       Number(pagamento.transaction_amount_refunded ?? 0) > 0) {
-    const { error } = await db.from("cooperativa_pacotes")
-      .update({ suspenso_em: new Date().toISOString() })
-      .eq("id", pacote)
-      .eq("meio_pagamento", "mercadopago")
-      .or(`pagamento_referencia.is.null,pagamento_referencia.eq.${referencia}`)
-      .eq("total_centavos", centavos)
-      .is("suspenso_em", null);
+    const { data, error } = await db.rpc("cooperativa_reverter_pagamento", {
+      p_pacote: pacote, p_referencia: referencia, p_total_centavos: centavos,
+    });
     if (error) throw error;
-    return true;
+    return data === true;
   }
   if (pagamento.status !== "approved") return true;
 
@@ -129,4 +134,36 @@ export async function processarPagamentoCooperativa(
   });
   if (error) throw error;
   return data === true;
+}
+
+export async function conferirPagamentoCooperativa(db: SupabaseClient, id: string) {
+  const { data: pacote, error } = await db.from("cooperativa_pacotes")
+    .select("meio_pagamento,pago_em,suspenso_em,checkout_iniciado_em")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  if (!pacote || pacote.meio_pagamento !== "mercadopago" || pacote.suspenso_em ||
+      !pacote.checkout_iniciado_em) return "indisponivel";
+  if (pacote.pago_em) return "confirmado";
+
+  const { producao, config } = configuracaoMercadoPago();
+  const cliente = new Payment(config);
+  const referencia = PREFIXO + id;
+  const { paging, results } = await cliente.search({ options: { external_reference: referencia, limit: 50 } });
+  if (!paging || paging.total > (results?.length ?? 0)) return "revisao";
+
+  const pagamentos = new Set((results ?? [])
+    .filter(item => item.external_reference === referencia && item.status === "approved" && item.id != null)
+    .map(item => String(item.id)));
+  if (pagamentos.size === 0) return "pendente";
+  if (pagamentos.size > 1) return "revisao";
+
+  const [paymentId] = pagamentos;
+  if (!/^\d{1,40}$/.test(paymentId)) return "revisao";
+  const pagamento = await cliente.get({ id: paymentId });
+  if (String(pagamento.id) !== paymentId || pagamento.status !== "approved" ||
+      Number(pagamento.transaction_amount_refunded ?? 0) > 0) return "revisao";
+
+  const ok = await processarPagamentoCooperativa(db, id, pagamento, producao);
+  return ok ? "confirmado" : "revisao";
 }

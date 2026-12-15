@@ -20,6 +20,10 @@ export function conviteCooperativaPath(lang: "pt" | "es", codigo: unknown) {
   return uuidConvenio(codigo) ? `/${lang}/cooperativa/resgatar?convite=${codigo}` : null;
 }
 
+export function painelCooperativaPath(lang: "pt" | "es", pacote: unknown) {
+  return `/${lang}/cooperativa${uuidConvenio(pacote) ? `?pacote=${pacote}` : ""}`;
+}
+
 export function valorEmCentavos(value: unknown) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
   const centavos = Math.round(value * 100);

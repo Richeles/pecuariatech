@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import Link from "next/link";
-import { conviteCooperativaPath, descontoSugerido, lerReais, TAMANHOS } from "@/app/lib/cooperativas/pacotes";
+import { conviteCooperativaPath, descontoSugerido, lerReais, painelCooperativaPath, TAMANHOS } from "@/app/lib/cooperativas/pacotes";
 
 type Pacote = {
   id: string;
@@ -21,7 +20,7 @@ type Pacote = {
   checkout_url: string | null;
 };
 type Convite = { id: string; email: string; resgatado_em: string | null };
-type Resposta = { erro?: string; pacotes?: Pacote[]; convites?: Convite[]; total?: number; ativadas?: number };
+type Resposta = { erro?: string; mensagem?: string; id?: string; pacotes?: Pacote[]; convites?: Convite[]; total?: number; ativadas?: number };
 
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const campo = "w-full rounded-lg border border-emerald-800 bg-[#102d21] px-3 py-2 text-white";
@@ -34,10 +33,12 @@ async function chamada(url: string, init?: RequestInit) {
   return data;
 }
 
-export default function PainelConvenio({ admin = false, lang = "pt" }: { admin?: boolean; lang?: "pt" | "es" }) {
+export default function PainelConvenio({ admin = false, lang = "pt", pacoteInicial = "" }: {
+  admin?: boolean; lang?: "pt" | "es"; pacoteInicial?: string;
+}) {
   const api = admin ? "/api/admin/cooperativas" : "/api/cooperativas";
   const [pacotes, setPacotes] = useState<Pacote[]>([]);
-  const [id, setId] = useState("");
+  const [id, setId] = useState(pacoteInicial);
   const [detalhes, setDetalhes] = useState<{ id: string; pagina: number; convites: Convite[]; total: number; ativadas: number } | null>(null);
   const [pagina, setPagina] = useState(0);
   const [atualizacao, setAtualizacao] = useState(0);
@@ -48,7 +49,7 @@ export default function PainelConvenio({ admin = false, lang = "pt" }: { admin?:
   const [mensagem, setMensagem] = useState("");
   const [erro, setErro] = useState("");
 
-  const pacote = pacotes.find(item => item.id === id) ?? pacotes[0];
+  const pacote = id ? pacotes.find(item => item.id === id) : pacotes[0];
   const pacoteId = pacote?.id;
   const carteira = detalhes?.id === pacoteId && detalhes?.pagina === pagina ? detalhes : null;
   const convites = carteira?.convites;
@@ -85,10 +86,10 @@ export default function PainelConvenio({ admin = false, lang = "pt" }: { admin?:
     setMensagem("");
     setErro("");
     try {
-      await chamada(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(acao) });
-      setId(acao.acao === "criar" ? "" : pacoteId ?? "");
+      const resposta = await chamada(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(acao) });
+      setId(acao.acao === "criar" ? resposta.id ?? "" : pacoteId ?? "");
       setPagina(0);
-      setMensagem(sucesso);
+      setMensagem(resposta.mensagem ?? sucesso);
       setAtualizacao(versao => versao + 1);
     } catch (error) {
       setErro(error instanceof Error ? error.message : "Falha ao salvar.");
@@ -179,6 +180,13 @@ export default function PainelConvenio({ admin = false, lang = "pt" }: { admin?:
         </form>
       )}
 
+      {id && pacotes.length > 0 && !pacote && (
+        <div className="space-y-2 rounded-lg border border-emerald-800 p-4">
+          <p>Este pacote não está disponível na sua carteira.</p>
+          <button type="button" className={botao} onClick={() => setId("")}>Ver meus pacotes</button>
+        </div>
+      )}
+
       {pacote && (
         <section className="space-y-4 rounded-xl border border-emerald-800 p-4">
           <label className="block">Pacote
@@ -193,7 +201,10 @@ export default function PainelConvenio({ admin = false, lang = "pt" }: { admin?:
           <p>Base {pacote.preco_base_negociado ? "negociada" : "de tabela"} por vaga de {moeda.format(pacote.preco_base_centavos / 100)}. Com desconto, {moeda.format(pacote.preco_vaga_centavos / 100)} por vaga · <strong>{moeda.format(pacote.total_centavos / 100)} no pacote</strong></p>
           <p>{pacote.suspenso_em ? "Pacote suspenso" : ativo ? "Pagamento confirmado" : pacote.pago_em ? "Vigência encerrada" : "Aguardando pagamento"}</p>
           {pacote.expira_em && <p>Vigência até {new Date(pacote.expira_em).toLocaleDateString("pt-BR")}</p>}
-          {admin && <Link href={`/${lang}/cooperativa`} className="underline">Endereço do painel da cooperativa</Link>}
+          {admin && <button type="button" className="underline" onClick={() => {
+            const caminho = painelCooperativaPath(lang, pacote.id);
+            void copiar(new URL(caminho, window.location.origin).href);
+          }}>Copiar acesso da cooperativa a este pacote</button>}
 
           {!pacote.pago_em && !pacote.suspenso_em && (
             pacote.meio_pagamento === "mercadopago" ? (
@@ -203,6 +214,10 @@ export default function PainelConvenio({ admin = false, lang = "pt" }: { admin?:
                   <button type="button" className="underline" onClick={() => void copiar(pacote.checkout_url ?? "")}>
                     Copiar link de pagamento
                   </button>
+                  {admin && <button type="button" className="underline" disabled={ocupado}
+                    onClick={() => void enviar({ acao: "conferir_pagamento", pacote: pacote.id }, "Conferência concluída.")}>
+                    Conferir no Mercado Pago
+                  </button>}
                 </div>
               ) : admin ? (
                 <button type="button" className={botao} disabled={ocupado}
@@ -231,9 +246,12 @@ export default function PainelConvenio({ admin = false, lang = "pt" }: { admin?:
             ) : <p>Combine a transferência com a PecuariaTech. Os convites aparecem após a confirmação do recebimento.</p>
           )}
 
-          {carteira && (
-            <p>{carteira.ativadas} ativadas · {carteira.total - carteira.ativadas} reservadas · {pacote.vagas - carteira.total} disponíveis</p>
-          )}
+          {carteira && <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-lg bg-emerald-950 p-3"><dt>Vagas ativadas</dt><dd className="text-2xl font-black">{carteira.ativadas}</dd></div>
+            <div className="rounded-lg bg-emerald-950 p-3"><dt>Convites pendentes</dt><dd className="text-2xl font-black">{carteira.total - carteira.ativadas}</dd></div>
+            <div className="rounded-lg bg-emerald-950 p-3"><dt>{ativo ? "Vagas disponíveis" : "Vagas contratadas"}</dt>
+              <dd className="text-2xl font-black">{ativo ? pacote.vagas - carteira.total : pacote.vagas}</dd></div>
+          </dl>}
 
           {ativo && !admin && (
             <form className="flex flex-wrap items-end gap-3" onSubmit={event => {

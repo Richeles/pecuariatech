@@ -1,18 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import ts from "typescript";
 
-function loadTypeScript(path, dependencies = {}) {
+function loadTypeScript(path, dependencies = {}, env = {}) {
   const code = readFileSync(new URL(path, import.meta.url), "utf8");
   const js = ts.transpileModule(code, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
-  new Function("exports", "require", js)(exports, dependency => {
+  new Function("exports", "require", "process", js)(exports, dependency => {
     if (dependency in dependencies) return dependencies[dependency];
     throw new Error("Dependência inesperada: " + dependency);
-  });
+  }, { env });
   return exports;
 }
 
@@ -24,6 +25,7 @@ const pagamento = loadTypeScript("../app/services/cooperativas/pagamento.ts", {
 const pacote = "c4c92b15-aa85-4604-9cec-cf3f39271b87";
 const aprovado = {
   id: 517,
+  external_reference: "cooperativa:" + pacote,
   status: "approved",
   currency_id: "BRL",
   transaction_amount: 692979,
@@ -48,6 +50,7 @@ test("a referência do pacote não captura Pix, promoções ou upgrades normais"
   assert.equal(pagamento.identificarPagamentoCooperativa("upgrade:" + pacote), null);
   assert.equal(pagamento.identificarPagamentoCooperativa("cooperativa:acesso"), null);
   assert.equal(lib.conviteCooperativaPath("pt", "//fora.example"), null);
+  assert.equal(lib.painelCooperativaPath("pt", pacote), `/pt/cooperativa?pacote=${pacote}`);
 });
 
 test("somente aprovação BRL no ambiente correspondente segue para a conciliação", async () => {
@@ -68,14 +71,161 @@ test("somente aprovação BRL no ambiente correspondente segue para a conciliaç
 });
 
 test("estorno suspende somente o pacote e a referência da cobrança afetada", async () => {
-  const filtros = [];
-  const query = {
-    update(values) { assert.ok(typeof values.suspenso_em === "string"); return this; },
-    eq(campo, valor) { filtros.push([campo, valor]); return this; },
-    or(valor) { assert.match(valor, /pagamento_referencia\.eq\.517$/); return this; },
-    is() { return Promise.resolve({ error: null }); },
-  };
-  const db = { from(tabela) { assert.equal(tabela, "cooperativa_pacotes"); return query; } };
+  const chamadas = [];
+  const db = { async rpc(fn, args) { chamadas.push([fn, args]); return { data: true }; } };
   assert.equal(await pagamento.processarPagamentoCooperativa(db, pacote, { ...aprovado, status: "refunded" }, true), true);
-  assert.deepEqual(filtros, [["id", pacote], ["meio_pagamento", "mercadopago"], ["total_centavos", 69297900]]);
+  assert.equal(await pagamento.processarPagamentoCooperativa(db, pacote, { ...aprovado, external_reference: "outro" }, true), false);
+  assert.deepEqual(chamadas, [["cooperativa_reverter_pagamento", {
+    p_pacote: pacote, p_referencia: "517", p_total_centavos: 69297900,
+  }]]);
+});
+
+const envTeste = {
+  VERCEL_ENV: "production",
+  NEXT_PUBLIC_SITE_URL: "https://pecuariatech.example",
+  NEXT_PUBLIC_SUPABASE_URL: "https://supabase.example",
+  SUPABASE_SERVICE_ROLE_KEY: "chave-ficticia",
+  MERCADOPAGO_ACCESS_TOKEN: "token-ficticio",
+  MERCADOPAGO_WEBHOOK_SECRET: "segredo-ficticio",
+};
+
+test("checkout emite um link por pacote pelo valor persistido e recupera o mesmo link", async () => {
+  const link = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=ficticio";
+  const linha = { id: pacote, vagas: 100, meses: 12, total_centavos: 69297900, meio_pagamento: "mercadopago" };
+  const emitidos = [];
+  let salvo = false;
+  let criado = false;
+  let buscas = 0;
+  const servico = loadTypeScript("../app/services/cooperativas/pagamento.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    mercadopago: {
+      __esModule: true, default: class {},
+      Preference: class {
+        async create({ body }) { emitidos.push(body); return { init_point: link }; }
+        async search({ options }) {
+          buscas++;
+          assert.equal(options.external_reference, aprovado.external_reference);
+          return { elements: [{ id: "pref-1", external_reference: aprovado.external_reference }] };
+        }
+        async get({ preferenceId }) {
+          assert.equal(preferenceId, "pref-1");
+          return { init_point: link };
+        }
+      },
+    },
+  }, envTeste);
+  const db = { from() {
+    let operacao = "consulta";
+    const query = {
+      select() { return this; }, eq() { return this; }, is() { return this; },
+      update(fields) {
+        if (fields.checkout_url) {
+          if (!salvo) { salvo = true; return this; } // Falha na gravação inicial, após criar a preferência.
+          linha.checkout_url = fields.checkout_url;
+        } else {
+          operacao = "reserva";
+        }
+        return this;
+      },
+      async maybeSingle() {
+        if (operacao === "consulta") return { data: linha };
+        if (criado) return { data: null };
+        criado = true;
+        return { data: { id: pacote } };
+      },
+      then(resolve) {
+        return resolve({ error: linha.checkout_url ? null : new Error("gravação indisponível") });
+      },
+    };
+    return query;
+  } };
+
+  await assert.rejects(servico.criarCheckoutCooperativa(db, pacote), /gravação indisponível/);
+  assert.equal(await servico.criarCheckoutCooperativa(db, pacote), link);
+  assert.equal(await servico.criarCheckoutCooperativa(db, pacote), link);
+  assert.equal(emitidos.length, 1);
+  assert.equal(buscas, 1);
+  assert.equal(emitidos[0].external_reference, aprovado.external_reference);
+  assert.equal(emitidos[0].items[0].unit_price, 692979);
+  assert.equal(new URL(emitidos[0].back_urls.success).searchParams.get("pacote"), pacote);
+  assert.equal(new URL(emitidos[0].notification_url).pathname, "/api/webhook/mercadopago");
+});
+
+test("conferência no provedor relê o pagamento e sinaliza duas aprovações", async () => {
+  let resultados = [];
+  let pagamentoAtual = aprovado;
+  let consultas = 0;
+  const pagamentosAceitos = [];
+  const servico = loadTypeScript("../app/services/cooperativas/pagamento.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    mercadopago: {
+      __esModule: true, default: class {},
+      Payment: class {
+        async search({ options }) {
+          assert.equal(options.external_reference, aprovado.external_reference);
+          return { results: resultados, paging: { total: resultados.length } };
+        }
+        async get({ id }) {
+          assert.equal(id, "517");
+          consultas++;
+          return pagamentoAtual;
+        }
+      },
+    },
+  }, envTeste);
+  const pacoteEmAberto = { meio_pagamento: "mercadopago", checkout_iniciado_em: "2026-12-15" };
+  const db = {
+    from() { return { select() { return this; }, eq() { return this; }, async maybeSingle() { return { data: pacoteEmAberto }; } }; },
+    async rpc(fn, args) { pagamentosAceitos.push([fn, args]); return { data: true }; },
+  };
+  assert.equal(await servico.conferirPagamentoCooperativa(db, pacote), "pendente");
+  resultados = [aprovado, { ...aprovado, id: 518 }];
+  assert.equal(await servico.conferirPagamentoCooperativa(db, pacote), "revisao");
+  assert.equal(consultas, 0);
+  resultados = [aprovado];
+  pagamentoAtual = { ...aprovado, external_reference: "cooperativa:outro-pacote" };
+  assert.equal(await servico.conferirPagamentoCooperativa(db, pacote), "revisao");
+  pagamentoAtual = aprovado;
+  assert.equal(await servico.conferirPagamentoCooperativa(db, pacote), "confirmado");
+  assert.equal(consultas, 2);
+  assert.equal(pagamentosAceitos.length, 1);
+});
+
+test("webhook habitual só entrega o pacote ao convênio após validar assinatura e consultar o provedor", async () => {
+  const operacoes = [];
+  const db = { async rpc(fn, args) { operacoes.push([fn, args]); return { data: true }; } };
+  const webhook = loadTypeScript("../app/api/webhook/mercadopago/route.ts", {
+    "node:crypto": { createHmac, timingSafeEqual },
+    "next/server": { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    "@supabase/supabase-js": { createClient: () => db },
+    "@/app/lib/planos/referencia-migracao": {},
+    "@/app/lib/promocoes/ofertaCheckout": {},
+    "@/app/services/cooperativas/pagamento": pagamento,
+    mercadopago: {
+      __esModule: true, default: class {},
+      Payment: class {
+        async get({ id }) {
+          assert.equal(id, "517");
+          return aprovado;
+        }
+      },
+    },
+  }, envTeste);
+  const ts = "42";
+  const requestId = "notificacao-ficticia";
+  const digest = createHmac("sha256", envTeste.MERCADOPAGO_WEBHOOK_SECRET)
+    .update(`id:517;request-id:${requestId};ts:${ts};`).digest("hex");
+  function notificar(assinatura) {
+    const url = new URL("https://pecuariatech.example/api/webhook/mercadopago?data.id=517");
+    return webhook.POST(Object.assign(new Request(url, {
+      method: "POST",
+      headers: { "x-request-id": requestId, "x-signature": `ts=${ts},v1=${assinatura}` },
+      body: JSON.stringify({ type: "payment", data: { id: "517" }, status: "pending" }),
+    }), { nextUrl: url }));
+  }
+  assert.equal((await notificar("0".repeat(64))).status, 401);
+  assert.deepEqual(operacoes, []);
+  assert.equal((await notificar(digest)).status, 200);
+  assert.equal(operacoes.length, 1);
+  assert.equal(operacoes[0][0], "cooperativa_confirmar_pagamento");
 });

@@ -26,6 +26,13 @@ create table public.cooperativa_pacotes (
 
 create index cooperativa_pacotes_operador_idx on public.cooperativa_pacotes (operador_id, criado_em desc);
 
+create table public.cooperativa_pagamentos_revertidos (
+  pacote_id uuid not null references public.cooperativa_pacotes(id),
+  referencia text not null,
+  revertido_em timestamptz not null default now(),
+  primary key (pacote_id, referencia)
+);
+
 create table public.cooperativa_convites (
   id uuid primary key default gen_random_uuid(),
   pacote_id uuid not null references public.cooperativa_pacotes(id),
@@ -47,9 +54,11 @@ create index cooperativa_convite_pacote_idx on public.cooperativa_convites (paco
 
 alter table public.cooperativa_pacotes enable row level security;
 alter table public.cooperativa_convites enable row level security;
-revoke all on public.cooperativa_pacotes, public.cooperativa_convites from public, anon, authenticated;
+alter table public.cooperativa_pagamentos_revertidos enable row level security;
+revoke all on public.cooperativa_pacotes, public.cooperativa_convites, public.cooperativa_pagamentos_revertidos from public, anon, authenticated;
 grant select, insert, update on public.cooperativa_pacotes to service_role;
 grant select on public.cooperativa_convites to service_role;
+grant select, insert on public.cooperativa_pagamentos_revertidos to service_role;
 
 create function public.cooperativa_criar_pacote(
   p_nome text, p_email text, p_admin uuid, p_vagas integer,
@@ -111,6 +120,10 @@ begin
     return false;
   end if;
   if pacote.suspenso_em is not null then return false; end if;
+  if p_meio = 'mercadopago' and exists (
+    select 1 from public.cooperativa_pagamentos_revertidos r
+    where r.pacote_id = p_pacote and r.referencia = btrim(p_referencia)
+  ) then return false; end if;
   if pacote.pago_em is not null then
     return pacote.pagamento_referencia = btrim(p_referencia);
   end if;
@@ -123,6 +136,32 @@ begin
   return true;
 exception when unique_violation then
   return false;
+end;
+$$;
+
+create function public.cooperativa_reverter_pagamento(
+  p_pacote uuid, p_referencia text, p_total_centavos bigint
+) returns boolean
+language plpgsql
+security invoker set search_path = ''
+as $$
+declare
+  pacote public.cooperativa_pacotes;
+begin
+  select * into pacote from public.cooperativa_pacotes where id = p_pacote for update;
+  if pacote.id is null or pacote.meio_pagamento <> 'mercadopago' or
+     p_total_centavos is distinct from pacote.total_centavos or
+     p_referencia is null or p_referencia !~ '^[0-9]{1,40}$' then
+    return false;
+  end if;
+
+  insert into public.cooperativa_pagamentos_revertidos (pacote_id, referencia)
+    values (pacote.id, p_referencia) on conflict do nothing;
+
+  if pacote.pagamento_referencia = p_referencia and pacote.suspenso_em is null then
+    update public.cooperativa_pacotes set suspenso_em = now() where id = pacote.id;
+  end if;
+  return true;
 end;
 $$;
 
@@ -223,6 +262,7 @@ $$;
 
 revoke execute on function public.cooperativa_criar_pacote(text,text,uuid,integer,integer,integer,text,integer),
   public.cooperativa_confirmar_pagamento(uuid,text,text,bigint),
+  public.cooperativa_reverter_pagamento(uuid,text,bigint),
   public.cooperativa_gerar_convites(uuid,uuid,text[]),
   public.cooperativa_revogar_convite(uuid,uuid),
   public.cooperativa_resgatar_convite(uuid,uuid),
@@ -231,6 +271,7 @@ revoke execute on function public.cooperativa_criar_pacote(text,text,uuid,intege
 
 grant execute on function public.cooperativa_criar_pacote(text,text,uuid,integer,integer,integer,text,integer),
   public.cooperativa_confirmar_pagamento(uuid,text,text,bigint),
+  public.cooperativa_reverter_pagamento(uuid,text,bigint),
   public.cooperativa_gerar_convites(uuid,uuid,text[]),
   public.cooperativa_revogar_convite(uuid,uuid),
   public.cooperativa_resgatar_convite(uuid,uuid),

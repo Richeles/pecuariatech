@@ -1,0 +1,55 @@
+name: Homologação de convênios
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cooperativas-convenio.yml'
+      - 'app/**/cooperativa*/**'
+      - 'app/api/webhook/mercadopago/route.ts'
+      - 'app/api/assinaturas/status/route.ts'
+      - 'supabase/migrations/20261215180319_convenios_cooperativas.sql'
+      - 'tests/cooperativas-convenio.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: teste-local
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: chave-ficticia
+      SUPABASE_SERVICE_ROLE_KEY: chave-ficticia
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testar migração e conciliação no PostgreSQL isolado
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" mkdir -p /tmp/convenio/tests /tmp/convenio/supabase/migrations
+          docker cp tests/cooperativas-convenio.sql "$POSTGRES_CONTAINER:/tmp/convenio/tests/"
+          docker cp supabase/migrations/20261215180319_convenios_cooperativas.sql "$POSTGRES_CONTAINER:/tmp/convenio/supabase/migrations/"
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres -d postgres -f /tmp/convenio/tests/cooperativas-convenio.sql
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node --test tests/cooperativas-convenio.test.mjs
+      - run: npm exec -- next typegen
+      - run: npm exec -- tsc --noEmit
+      - run: npm run build

@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 import { uuidConvenio } from "@/app/lib/cooperativas/pacotes";
 import { bancoCooperativa, CAMPOS_PACOTE, convenioJson, emailConvenio, listarConvites } from "@/app/services/cooperativas/contexto";
-import { criarCheckoutCooperativa } from "@/app/services/cooperativas/pagamento";
+import { conferirPagamentoCooperativa, criarCheckoutCooperativa } from "@/app/services/cooperativas/pagamento";
 
 export const runtime = "nodejs";
 
@@ -69,6 +69,20 @@ export async function POST(request: NextRequest) {
     if (body.acao === "checkout") {
       const url = await criarCheckoutCooperativa(db, body.pacote);
       return url ? convenioJson({ url }) : convenioJson({ erro: "Checkout já solicitado ou indisponível para este lote." }, 409);
+    }
+
+    if (body.acao === "conferir_pagamento") {
+      const status = await conferirPagamentoCooperativa(db, body.pacote);
+      switch (status) {
+        case "confirmado":
+          return convenioJson({ mensagem: "Pagamento confirmado pelo Mercado Pago. Vagas liberadas." });
+        case "pendente":
+          return convenioJson({ mensagem: "O Mercado Pago ainda não mostra pagamento aprovado para este lote." });
+        case "revisao":
+          return convenioJson({ erro: "Há uma divergência. Confira a cobrança no painel do Mercado Pago." }, 409);
+        default:
+          return convenioJson({ erro: "A conferência está indisponível para este pacote." }, 409);
+      }
     }
 
     if (body.acao === "confirmar_banco") {
