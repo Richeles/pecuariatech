@@ -1,0 +1,456 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import ts from "typescript";
+
+function loadTypeScript(path, dependencies = {}, env = {}) {
+  const code = readFileSync(new URL(path, import.meta.url), "utf8");
+  const js = ts.transpileModule(code, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  new Function("exports", "require", "process", js)(exports, dependency => {
+    if (dependency in dependencies) return dependencies[dependency];
+    throw new Error("Dependência inesperada: " + dependency);
+  }, { env });
+  return exports;
+}
+
+const lib = loadTypeScript("../app/lib/cooperativas/pacotes.ts");
+const pagamento = loadTypeScript("../app/services/cooperativas/pagamento.ts", {
+  "@/app/lib/cooperativas/pacotes": lib,
+  mercadopago: {},
+});
+const pacote = "c4c92b15-aa85-4604-9cec-cf3f39271b87";
+const aprovado = {
+  id: 517,
+  external_reference: "cooperativa:" + pacote,
+  status: "approved",
+  currency_id: "BRL",
+  transaction_amount: 692979,
+  live_mode: true,
+};
+
+test("as sugestões aceitam qualquer quantidade e o valor negociado é lido em centavos", () => {
+  assert.equal(lib.descontoSugerido(50, 12), 15);
+  assert.equal(lib.descontoSugerido(150, 6), 20);
+  assert.equal(lib.descontoSugerido(225, 12), 28);
+  assert.equal(lib.descontoSugerido(400, 12), 32);
+  assert.equal(lib.descontoSugerido(500, 12), 33);
+  assert.equal(lib.descontoSugerido(1200, 12), 35);
+  assert.equal(lib.lerReais("9000,00"), 900000);
+  assert.equal(lib.lerReais("9000.00"), 900000);
+  assert.equal(lib.lerReais("1.234"), null);
+});
+
+test("a referência do pacote não captura Pix, promoções ou upgrades normais", () => {
+  assert.equal(pagamento.identificarPagamentoCooperativa("cooperativa:" + pacote), pacote);
+  assert.equal(pagamento.identificarPagamentoCooperativa(pacote + "|premium_dominus|anual"), null);
+  assert.equal(pagamento.identificarPagamentoCooperativa("upgrade:" + pacote), null);
+  assert.equal(pagamento.identificarPagamentoCooperativa("cooperativa:acesso"), null);
+  assert.equal(lib.conviteCooperativaPath("pt", "//fora.example"), null);
+  assert.equal(lib.painelCooperativaPath("pt", pacote), `/pt/cooperativa?pacote=${pacote}`);
+});
+
+test("somente aprovação BRL no ambiente correspondente segue para a conciliação", async () => {
+  const chamadas = [];
+  const db = { async rpc(fn, args) { chamadas.push([fn, args]); return { data: true }; } };
+  assert.equal(await pagamento.processarPagamentoCooperativa(db, pacote, { ...aprovado, status: "pending" }, true), true);
+  assert.equal(await pagamento.processarPagamentoCooperativa(db, pacote, { ...aprovado, currency_id: "USD" }, true), false);
+  assert.equal(await pagamento.processarPagamentoCooperativa(db, pacote, { ...aprovado, live_mode: false }, true), false);
+  assert.deepEqual(chamadas, []);
+
+  assert.equal(await pagamento.processarPagamentoCooperativa(db, pacote, aprovado, true), true);
+  assert.deepEqual(chamadas, [["cooperativa_confirmar_pagamento", {
+    p_pacote: pacote, p_meio: "mercadopago", p_referencia: "517", p_total_centavos: 69297900,
+  }]]);
+  assert.equal(await pagamento.processarPagamentoCooperativa({
+    rpc: async () => ({ data: false }),
+  }, pacote, { ...aprovado, transaction_amount: 10 }, true), false);
+});
+
+test("estorno suspende somente o pacote e a referência da cobrança afetada", async () => {
+  const chamadas = [];
+  const db = { async rpc(fn, args) { chamadas.push([fn, args]); return { data: true }; } };
+  assert.equal(await pagamento.processarPagamentoCooperativa(db, pacote, { ...aprovado, status: "refunded" }, true), true);
+  assert.equal(await pagamento.processarPagamentoCooperativa(db, pacote, { ...aprovado, external_reference: "outro" }, true), false);
+  assert.deepEqual(chamadas, [["cooperativa_reverter_pagamento", {
+    p_pacote: pacote, p_referencia: "517", p_total_centavos: 69297900,
+  }]]);
+});
+
+const envTeste = {
+  VERCEL_ENV: "production",
+  NEXT_PUBLIC_SITE_URL: "https://pecuariatech.example",
+  NEXT_PUBLIC_SUPABASE_URL: "https://supabase.example",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "chave-publica-ficticia",
+  SUPABASE_SERVICE_ROLE_KEY: "chave-ficticia",
+  MERCADOPAGO_ACCESS_TOKEN: "token-ficticio",
+  MERCADOPAGO_WEBHOOK_SECRET: "segredo-ficticio",
+};
+
+test("o checkout oficial emite a cobrança do pacote apenas para o Admin Master da sessão", async () => {
+  const usuario = "admin-sessao";
+  const banco = {};
+  const emitidos = [];
+  const link = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=ficticio";
+  let sessao = { id: usuario };
+  let admin = { authorized: false, status: 403 };
+  let rtv = false;
+  let bancoConsultado = 0;
+  const fluxo = loadTypeScript("../app/services/cooperativas/checkout.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    "@/app/services/admin/requireAdminMaster": { requireAdminMaster: async () => admin },
+    "./contexto": {
+      bancoCooperativa() { bancoConsultado++; return banco; },
+      convenioJson: (body, status = 200) => Response.json(body, { status }),
+    },
+    "./pagamento": {
+      async criarCheckoutCooperativa(...args) {
+        emitidos.push(args);
+        return args[1] === pacote ? link : null;
+      },
+    },
+  });
+  const rota = loadTypeScript("../app/api/checkout/preference/route.ts", {
+    "next/server": { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    "next/headers": { cookies: async () => ({ getAll: () => [] }) },
+    "@supabase/ssr": { createServerClient: () => ({ auth: { getUser: async () => ({ data: { user: sessao } }) } }) },
+    "@/app/lib/rtv-membership": { isRtvRestricted: async () => rtv },
+    "@/app/lib/planos/ofertas-comerciais": {},
+    "@/app/services/planos/consultarOfertasComerciais": {},
+    "@/app/services/assinaturas/migracao": {},
+    "@/app/lib/planos/referencia-migracao": {},
+    "@/app/lib/promocoes/ofertaCheckout": {},
+    "@/app/services/cooperativas/checkout": fluxo,
+    mercadopago: {},
+  }, envTeste);
+  const emitir = (args = {}) => rota.POST(new Request("https://pecuariatech.example/api/checkout/preference", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tipo: "cooperativa", pacote, ...args }),
+  }));
+
+  assert.equal((await emitir()).status, 403);
+  admin = { authorized: true, userId: "outra-conta" };
+  assert.equal((await emitir()).status, 403);
+  admin = { authorized: true, userId: usuario };
+  rtv = true;
+  assert.equal((await emitir()).status, 403);
+  rtv = false;
+  sessao = null;
+  assert.equal((await emitir()).status, 401);
+  sessao = { id: usuario };
+  assert.equal((await emitir({ pacote: "invalido" })).status, 400);
+  assert.equal(bancoConsultado, 0);
+
+  const resposta = await emitir({ preco: 0.01, plano: "basico", periodo: "mensal" });
+  assert.equal(resposta.status, 200);
+  assert.deepEqual(await resposta.json(), { ok: true, provider: "mercadopago", init_point: link });
+  assert.deepEqual(emitidos, [[banco, pacote]]);
+  assert.equal((await emitir({ pacote: "d4c92b15-aa85-4604-9cec-cf3f39271b87" })).status, 409);
+});
+
+test("checkout emite um link por pacote pelo valor persistido e recupera o mesmo link", async () => {
+  const link = "https://www.mercadopago.com.br/checkout/v1/redirect?pref_id=ficticio";
+  const linha = { id: pacote, vagas: 100, meses: 12, total_centavos: 69297900, meio_pagamento: "mercadopago" };
+  const emitidos = [];
+  let salvo = false;
+  let criado = false;
+  let buscas = 0;
+  const servico = loadTypeScript("../app/services/cooperativas/pagamento.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    mercadopago: {
+      __esModule: true, default: class {},
+      Preference: class {
+        async create({ body }) { emitidos.push(body); return { init_point: link }; }
+        async search({ options }) {
+          buscas++;
+          assert.equal(options.external_reference, aprovado.external_reference);
+          return { elements: [{ id: "pref-1", external_reference: aprovado.external_reference }] };
+        }
+        async get({ preferenceId }) {
+          assert.equal(preferenceId, "pref-1");
+          return { init_point: link };
+        }
+      },
+    },
+  }, envTeste);
+  const db = { from() {
+    let operacao = "consulta";
+    const query = {
+      select() { return this; }, eq() { return this; }, is() { return this; },
+      update(fields) {
+        if (fields.checkout_url) {
+          if (!salvo) { salvo = true; return this; } // Falha na gravação inicial, após criar a preferência.
+          linha.checkout_url = fields.checkout_url;
+        } else {
+          operacao = "reserva";
+        }
+        return this;
+      },
+      async maybeSingle() {
+        if (operacao === "consulta") return { data: linha };
+        if (criado) return { data: null };
+        criado = true;
+        return { data: { id: pacote } };
+      },
+      then(resolve) {
+        return resolve({ error: linha.checkout_url ? null : new Error("gravação indisponível") });
+      },
+    };
+    return query;
+  } };
+
+  await assert.rejects(servico.criarCheckoutCooperativa(db, pacote), /gravação indisponível/);
+  assert.equal(await servico.criarCheckoutCooperativa(db, pacote), link);
+  assert.equal(await servico.criarCheckoutCooperativa(db, pacote), link);
+  assert.equal(emitidos.length, 1);
+  assert.equal(buscas, 1);
+  assert.equal(emitidos[0].external_reference, aprovado.external_reference);
+  assert.equal(emitidos[0].items[0].unit_price, 692979);
+  assert.equal(new URL(emitidos[0].back_urls.success).searchParams.get("pacote"), pacote);
+  assert.equal(new URL(emitidos[0].notification_url).pathname, "/api/webhook/mercadopago");
+});
+
+test("o checkout dos convênios em preview exige a credencial de teste", async () => {
+  const servico = loadTypeScript("../app/services/cooperativas/pagamento.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    mercadopago: {
+      __esModule: true,
+      default: class { constructor() { assert.fail("Preview não pode criar o cliente com a credencial real"); } },
+    },
+  }, { ...envTeste, VERCEL_ENV: "preview" });
+  const db = { from() {
+    return {
+      select() { return this; },
+      eq() { return this; },
+      async maybeSingle() { return { data: { id: pacote, meio_pagamento: "mercadopago", total_centavos: "800000" } }; },
+    };
+  } };
+  await assert.rejects(servico.criarCheckoutCooperativa(db, pacote), /cooperativa_checkout_indisponivel/);
+});
+
+test("conferência no provedor relê o pagamento e sinaliza duas aprovações", async () => {
+  let resultados = [];
+  let pagamentoAtual = aprovado;
+  let consultas = 0;
+  const pagamentosAceitos = [];
+  const servico = loadTypeScript("../app/services/cooperativas/pagamento.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    mercadopago: {
+      __esModule: true, default: class {},
+      Payment: class {
+        async search({ options }) {
+          assert.equal(options.external_reference, aprovado.external_reference);
+          return { results: resultados, paging: { total: resultados.length } };
+        }
+        async get({ id }) {
+          assert.equal(id, "517");
+          consultas++;
+          return pagamentoAtual;
+        }
+      },
+    },
+  }, envTeste);
+  const pacoteEmAberto = { meio_pagamento: "mercadopago", checkout_iniciado_em: "2026-12-15" };
+  const db = {
+    from() { return { select() { return this; }, eq() { return this; }, async maybeSingle() { return { data: pacoteEmAberto }; } }; },
+    async rpc(fn, args) { pagamentosAceitos.push([fn, args]); return { data: true }; },
+  };
+  assert.equal(await servico.conferirPagamentoCooperativa(db, pacote), "pendente");
+  resultados = [aprovado, { ...aprovado, id: 518 }];
+  assert.equal(await servico.conferirPagamentoCooperativa(db, pacote), "revisao");
+  assert.equal(consultas, 0);
+  resultados = [aprovado];
+  pagamentoAtual = { ...aprovado, external_reference: "cooperativa:outro-pacote" };
+  assert.equal(await servico.conferirPagamentoCooperativa(db, pacote), "revisao");
+  pagamentoAtual = aprovado;
+  assert.equal(await servico.conferirPagamentoCooperativa(db, pacote), "confirmado");
+  assert.equal(consultas, 2);
+  assert.equal(pagamentosAceitos.length, 1);
+});
+
+test("webhook habitual só entrega o pacote ao convênio após validar assinatura e consultar o provedor", async () => {
+  const operacoes = [];
+  const db = { async rpc(fn, args) { operacoes.push([fn, args]); return { data: true }; } };
+  const webhook = loadTypeScript("../app/api/webhook/mercadopago/route.ts", {
+    "node:crypto": { createHmac, timingSafeEqual },
+    "next/server": { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    "@supabase/supabase-js": { createClient: () => db },
+    "@/app/lib/planos/referencia-migracao": {},
+    "@/app/lib/promocoes/ofertaCheckout": {},
+    "@/app/services/cooperativas/pagamento": pagamento,
+    mercadopago: {
+      __esModule: true, default: class {},
+      Payment: class {
+        async get({ id }) {
+          assert.equal(id, "517");
+          return aprovado;
+        }
+      },
+    },
+  }, envTeste);
+  const ts = "42";
+  const requestId = "notificacao-ficticia";
+  const digest = createHmac("sha256", envTeste.MERCADOPAGO_WEBHOOK_SECRET)
+    .update(`id:517;request-id:${requestId};ts:${ts};`).digest("hex");
+  function notificar(assinatura) {
+    const url = new URL("https://pecuariatech.example/api/webhook/mercadopago?data.id=517");
+    return webhook.POST(Object.assign(new Request(url, {
+      method: "POST",
+      headers: { "x-request-id": requestId, "x-signature": `ts=${ts},v1=${assinatura}` },
+      body: JSON.stringify({ type: "payment", data: { id: "517" }, status: "pending" }),
+    }), { nextUrl: url }));
+  }
+  assert.equal((await notificar("0".repeat(64))).status, 401);
+  assert.deepEqual(operacoes, []);
+  assert.equal((await notificar(digest)).status, 200);
+  assert.equal(operacoes.length, 1);
+  assert.equal(operacoes[0][0], "cooperativa_confirmar_pagamento");
+});
+
+test("Admin Master pode registrar dinheiro ou liberar gratuidade com operações distintas", async () => {
+  const chamadas = [];
+  const usuario = "admin-sessao";
+  let autorizado = false;
+  const rota = loadTypeScript("../app/api/admin/cooperativas/route.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    "@/app/services/admin/requireAdminMaster": {
+      requireAdminMaster: async () => autorizado ? { authorized: true, userId: usuario } : { authorized: false, status: 403 },
+    },
+    "@/app/services/cooperativas/contexto": {
+      bancoCooperativa: () => ({ async rpc(nome, args) {
+        chamadas.push([nome, args]);
+        return { data: nome === "cooperativa_criar_pacote" ? pacote : true };
+      } }),
+      convenioJson: (body, status = 200) => Response.json(body, { status }),
+      emailConvenio: email => email,
+    },
+    "@/app/services/cooperativas/pagamento": {},
+  });
+  const enviar = body => rota.POST(new Request("https://pecuariatech.example/api/admin/cooperativas", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  assert.equal((await enviar({ acao: "liberar_gratuidade", pacote })).status, 403);
+  assert.deepEqual(chamadas, []);
+  autorizado = true;
+
+  assert.equal((await enviar({
+    acao: "criar", nome: "Cooperativa", email: "coop@example.test", meio: "gratuidade",
+    vagas: 100, meses: 6, desconto: 30, baseCentavos: 50000,
+  })).status, 201);
+  assert.deepEqual(chamadas.shift(), ["cooperativa_criar_pacote", {
+    p_nome: "Cooperativa", p_email: "coop@example.test", p_admin: usuario, p_vagas: "100",
+    p_meses: 6, p_desconto: 100, p_meio: "gratuidade", p_preco_base_centavos: null,
+  }]);
+
+  assert.equal((await enviar({ acao: "confirmar_banco", pacote, forma: "pix", centavos: 12500 })).status, 400);
+  assert.equal((await enviar({ acao: "confirmar_banco", pacote, forma: "dinheiro", centavos: 0 })).status, 400);
+  assert.deepEqual(chamadas, []);
+  assert.equal((await enviar({ acao: "confirmar_banco", pacote, forma: "dinheiro", centavos: 12500 })).status, 200);
+  assert.deepEqual(chamadas.shift(), ["cooperativa_confirmar_recebimento_direto", {
+    p_pacote: pacote, p_admin: usuario, p_forma: "dinheiro", p_referencia: null, p_total_centavos: "12500",
+  }]);
+
+  assert.equal((await enviar({ acao: "liberar_gratuidade", pacote, admin: "outra-conta" })).status, 200);
+  assert.deepEqual(chamadas.shift(), ["cooperativa_liberar_gratuidade", {
+    p_pacote: pacote, p_admin: usuario,
+  }]);
+});
+
+test("o acesso patrocinado tem os mesmos benefícios operacionais do Dominus pago", async () => {
+  const vigencia = "2035-02-10";
+  const userId = "cooperado-sessao";
+  let patrocinado = true;
+  const db = {
+    rpc: async (name, args) => {
+      assert.equal(name, "cooperativa_vigencia");
+      assert.deepEqual(args, { p_usuario: userId });
+      return { data: patrocinado ? vigencia : null };
+    },
+    from(table) {
+      const query = {
+        select() { return this; }, eq() { return this; }, in() { return this; },
+        lte() { return this; }, gte() { return this; }, gt() { return this; },
+        order() { return this; }, limit() { return this; },
+        async maybeSingle() {
+          return { data: table === "assinaturas" && !patrocinado
+            ? { plano: "premium_dominus", data_fim: vigencia, valor_pago: 989.97 } : null };
+        },
+        then(resolve) {
+          assert.equal(table, "planos");
+          return resolve({ data: [{ codigo: "premium_dominus", nivel_ordem: 5 }] });
+        },
+      };
+      return query;
+    },
+  };
+  const rota = loadTypeScript("../app/api/assinaturas/status/route.ts", {
+    "next/server": { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    "@supabase/supabase-js": { createClient: () => db },
+    "@/app/lib/supabase-server": { createSupabaseServer: async () => ({ auth: {
+      getUser: async () => ({ data: { user: { id: userId } } }),
+    } }) },
+    "@/app/lib/rtv-membership": { readRtvMembership: async () => ({ data: null }) },
+    "@/app/services/admin/requireAdminMaster": { requireAdminMaster: async () => ({ authorized: false, status: 403 }) },
+  }, envTeste);
+  const convenio = await (await rota.GET()).json();
+  patrocinado = false;
+  const pago = await (await rota.GET()).json();
+
+  assert.equal(convenio.ativo, true);
+  assert.equal(convenio.plano, "premium_dominus");
+  assert.equal(convenio.nivel, pago.nivel);
+  assert.equal(convenio.origem, "patrocinio_cooperativa");
+  assert.deepEqual(convenio.beneficios, pago.beneficios);
+  assert.equal(pago.assinatura_paga_ativa, true);
+  assert.equal(convenio.assinatura_paga_ativa, false);
+});
+
+test("quantidades e recebimentos elevados preservam os centavos e rejeitam frações de vagas", () => {
+  assert.equal(lib.inteiroDecimal("900719925474099312345"), "900719925474099312345");
+  assert.equal(lib.inteiroDecimal("0.5"), null);
+  assert.equal(lib.inteiroDecimal(9007199254740992), null);
+  assert.equal(lib.lerReaisExatos("900719925474099312345,09"), "90071992547409931234509");
+});
+
+test("preços de convênio altos demais para preservar centavos não chegam ao Mercado Pago", async () => {
+  const db = { from() {
+    return {
+      select() { return this; },
+      eq() { return this; },
+      async maybeSingle() {
+        return { data: { id: pacote, meio_pagamento: "mercadopago", total_centavos: "90071992547409931" } };
+      },
+      update() { assert.fail("O checkout não deve ser reservado com valor impreciso"); },
+    };
+  } };
+  await assert.rejects(pagamento.criarCheckoutCooperativa(db, pacote), /cooperativa_valor_checkout_invalido/);
+});
+
+test("somente o titular identificado pela sessão pode autorizar ou retirar a participação", async () => {
+  const chamadas = [];
+  let acesso = { allowed: true, actor: "produtor", userId: "titular" };
+  const rota = loadTypeScript("../app/api/cooperativas/resgatar/route.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    "@/app/api/_lib/requireNonRtvOperationalAccess": { requireNonRtvOperationalAccess: async () => acesso },
+    "@/app/services/cooperativas/contexto": {
+      bancoCooperativa: () => ({ async rpc(nome, args) { chamadas.push([nome, args]); return { data: true }; } }),
+      convenioJson: (body, status = 200) => Response.json(body, { status }),
+    },
+  });
+  const enviar = autorizar => rota.POST(new Request("https://pecuariatech.example/api/cooperativas/resgatar", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ codigo: pacote, acao: "acompanhamento", autorizar, userId: "terceiro" }),
+  }));
+  assert.equal((await enviar("sim")).status, 400);
+  assert.equal((await enviar(true)).status, 200);
+  assert.equal((await enviar(false)).status, 200);
+  acesso = { allowed: true, actor: "admin_master", userId: "admin" };
+  assert.equal((await enviar(true)).status, 403);
+  assert.deepEqual(chamadas, [true, false].map(p_autorizar => ["cooperativa_autorizar_acompanhamento", {
+    p_codigo: pacote, p_usuario: "titular", p_autorizar,
+  }]));
+});

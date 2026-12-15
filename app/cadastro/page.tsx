@@ -4,18 +4,20 @@ import { redirect } from "next/navigation";
 import RegisterClient from "@/app/(public)/register/RegisterClient";
 import { createSupabaseServer } from "@/app/lib/supabase-server";
 import { checkoutPath, type CheckoutSearchParams } from "@/app/lib/planos/fluxo-compra";
+import { conviteCooperativaPath } from "@/app/lib/cooperativas/pacotes";
 
 // app/cadastro/page.tsx
 
 export default async function CadastroPage({ searchParams }: {
   searchParams: Promise<CheckoutSearchParams>;
 }) {
-  const { locale, plano, periodo, preco_exibido_centavos } = await searchParams;
+  const { locale, plano, periodo, preco_exibido_centavos, convite_cooperativa } = await searchParams;
   const lang = locale === "es" ? "es" : "pt";
   const supabase = await createSupabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
   if (user) {
-    redirect(checkoutPath(lang, plano, periodo, preco_exibido_centavos) ?? `/${lang}/planos`);
+    redirect(conviteCooperativaPath(lang, convite_cooperativa) ??
+      checkoutPath(lang, plano, periodo, preco_exibido_centavos) ?? `/${lang}/planos`);
   }
 
   return (

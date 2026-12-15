@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 
 import { createClient } from "@/app/lib/supabase-browser";
 import { checkoutPath, loginPath } from "@/app/lib/planos/fluxo-compra";
+import { conviteCooperativaPath } from "@/app/lib/cooperativas/pacotes";
 
 const supabase = createClient();
 const ATTRIBUTION_STORAGE_KEY = "pecuariatech_attribution_v1";
@@ -35,7 +36,7 @@ function readStoredAttribution(): StoredAttribution {
 export default function RegisterClient() {
   const searchParams = useSearchParams();
   const locale = searchParams.get("locale") === "es" ? "es" : "pt";
-  const destino = checkoutPath(
+  const destino = conviteCooperativaPath(locale, searchParams.get("convite_cooperativa")) ?? checkoutPath(
     locale,
     searchParams.get("plano"),
     searchParams.get("periodo"),

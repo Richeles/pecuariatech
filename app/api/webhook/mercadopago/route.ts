@@ -287,6 +287,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (payment.external_reference?.startsWith("cooperativa:")) {
+      const { identificarPagamentoCooperativa, processarPagamentoCooperativa } =
+        await import("@/app/services/cooperativas/pagamento");
+      const pacote = identificarPagamentoCooperativa(payment.external_reference);
+      if (!pacote) {
+        return NextResponse.json({ ok: false, error: "invalid_cooperative_reference" }, { status: 400 });
+      }
+      const ok = await processarPagamentoCooperativa(supabase, pacote, payment, ambiente === "production");
+      return NextResponse.json({ ok }, { status: ok ? 200 : 409 });
+    }
+
     // Pendentes, recusados e cancelados não geram log de aprovação.
     // Uma futura notificação approved continuará podendo ser processada.
     if (payment.status !== "approved") {

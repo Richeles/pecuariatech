@@ -23,6 +23,12 @@ export default async function AdminPage() {
 
   const shortcuts = [
     {
+      href: "/pt/dashboard/admin/cooperativas",
+      icon: "🤝",
+      title: "Cooperativas",
+      description: "Pacotes Dominus, cobranças e vagas patrocinadas.",
+    },
+    {
       href: "/dashboard/admin/nura#governance",
       icon: "⚙️",
       title: "Governança SaaS",

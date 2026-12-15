@@ -225,6 +225,11 @@ export async function POST(
     ========================================== */
 
     const body = await req.json();
+    if (body?.tipo === "cooperativa") {
+      const { checkoutPacoteCooperativa } = await import("@/app/services/cooperativas/checkout");
+      return await checkoutPacoteCooperativa(body.pacote, user_id);
+    }
+
     const solicitarMigracao = body?.migracao === true;
     const sandboxMigracao = solicitarMigracao && process.env.VERCEL_ENV !== "production";
 

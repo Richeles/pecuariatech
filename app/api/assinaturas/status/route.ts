@@ -17,7 +17,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-type FonteEntitlement = "assinatura" | "concessao_gratuita" | "trial";
+type FonteEntitlement = "assinatura" | "concessao_gratuita" | "patrocinio_cooperativa" | "trial";
 
 type Entitlement = {
   plano: string;
@@ -254,7 +254,7 @@ export async function GET() {
     // Y: essas tabelas não possuem políticas SELECT para authenticated.
     // A Service Role fica exclusivamente no servidor e cada leitura é
     // limitada ao user.id que acabou de ser validado pelo Supabase Auth.
-    const [concessaoResult, assinaturaResult, trialResult] = await Promise.all([
+    const [concessaoResult, assinaturaResult, trialResult, patrocinioResult] = await Promise.all([
       service
         .from("promocoes_concessoes")
         .select("plano,desconto,data_inicio,data_fim,ativo")
@@ -287,6 +287,8 @@ export async function GET() {
         .order("expires_at", { ascending: false })
         .limit(1)
         .maybeSingle(),
+
+      service.rpc("cooperativa_vigencia", { p_usuario: user.id }),
     ]);
 
     const sourceError =
@@ -303,6 +305,18 @@ export async function GET() {
     }
 
     const entitlements: Entitlement[] = [];
+
+    if (patrocinioResult.error && patrocinioResult.error.code !== "PGRST202") {
+      console.error("[PLAN_STATUS][COOPERATIVAS]", patrocinioResult.error.code);
+    }
+    if (!patrocinioResult.error && typeof patrocinioResult.data === "string") {
+      entitlements.push({
+        plano: "premium_dominus",
+        origem: "patrocinio_cooperativa",
+        expires_at: patrocinioResult.data,
+        desconto_percentual: 100,
+      });
+    }
 
     if (concessaoResult.data) {
       entitlements.push({
@@ -388,7 +402,8 @@ export async function GET() {
       const priority = {
         assinatura: 0,
         concessao_gratuita: 1,
-        trial: 2,
+        patrocinio_cooperativa: 2,
+        trial: 3,
       } satisfies Record<FonteEntitlement, number>;
 
       return priority[a.origem] - priority[b.origem];
