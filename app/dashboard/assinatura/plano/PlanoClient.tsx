@@ -1,11 +1,9 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
-import { createClient } from "@/app/lib/supabase-browser";
+import { useCallback, useEffect, useState } from "react";
 import { useOfertasComerciais } from "@/app/lib/planos/useOfertasComerciais";
 
-const supabase = createClient();
 
 type Periodo = "mensal" | "trimestral" | "anual";
 
@@ -134,7 +132,7 @@ function formatarMoeda(valor: number): string {
 export default function PlanoClient() {
   const [loading, setLoading] = useState<string | null>(null);
 
-  const [user, setUser] = useState<{ id: string } | null>(null);
+  const [sessaoValida, setSessaoValida] = useState(false);
 
   const [planoAtual, setPlanoAtual] = useState<
     PlanoId | "master" | null
@@ -149,10 +147,8 @@ export default function PlanoClient() {
 
   const [statusErro, setStatusErro] = useState("");
 
-  const [assinaturaPagaAtiva, setAssinaturaPagaAtiva] =
-    useState(false);
-
   const [planoPago, setPlanoPago] = useState<PlanoId | "master" | null>(null);
+  const assinaturaPagaAtiva = planoPago !== null;
   const [cotacao, setCotacao] = useState<Cotacao | null>(null);
 
   const [origemAcesso, setOrigemAcesso] = useState<string | null>(null);
@@ -161,105 +157,49 @@ export default function PlanoClient() {
 
   const [mensagem, setMensagem] = useState("");
 
-  // =====================================================
-  // AUTENTICAÇÃO
-  // X -> Z
-  // =====================================================
+  const carregarPlanoAtual = useCallback(async (signal?: AbortSignal) => {
+    setStatusPronto(false);
+    setStatusErro("");
 
-  useEffect(() => {
-    let ativo = true;
-
-    async function carregarUsuario() {
-      try {
-        const { data, error } = await supabase.auth.getUser();
-
-        if (error) throw error;
-
-        if (ativo) {
-          setUser(data.user ? { id: data.user.id } : null);
-        }
-      } catch (error) {
-        console.error("[PLANOS][AUTH]", error);
-
-        if (ativo) {
-          setUser(null);
-        }
+    try {
+      const res = await fetch("/api/assinaturas/status", {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+      });
+      if (res.status === 401) {
+        setSessaoValida(false);
+        setPlanoAtual(null);
+        setPlanoPago(null);
+        setOrigemAcesso(null);
+        setAdminMaster(false);
+        setStatusPronto(true);
+        return;
       }
+      if (!res.ok) throw new Error("Falha ao consultar a assinatura.");
+
+      const data: StatusAssinatura = await res.json();
+      if (signal?.aborted) return;
+
+      const plano = normalizarPlano(data.plano);
+      const pago = data.assinatura_paga_ativa === true ? normalizarPlano(data.plano_pago) : null;
+      setSessaoValida(true);
+      setPlanoAtual(plano);
+      setPlanoPago(pago);
+      setOrigemAcesso(data.origem ?? null);
+      setAdminMaster(data.is_admin === true || plano === "master");
+      setStatusPronto(true);
+    } catch {
+      if (signal?.aborted) return;
+      setStatusErro("Não foi possível confirmar seu plano atual. Tente novamente.");
     }
-
-    void carregarUsuario();
-
-    return () => {
-      ativo = false;
-    };
   }, []);
 
-  // =====================================================
-  // STATUS DA ASSINATURA
-  // Z -> Y
-  // =====================================================
-
   useEffect(() => {
-    if (!user?.id) return;
-
-    let ativo = true;
-
-    async function carregarPlanoAtual() {
-      try {
-        setStatusPronto(false);
-        setStatusErro("");
-
-        const res = await fetch(
-          `/api/assinaturas/status?ts=${Date.now()}`,
-          {
-            method: "GET",
-            credentials: "same-origin",
-            cache: "no-store",
-          }
-        );
-
-        if (!res.ok) {
-          throw new Error("Falha ao consultar a assinatura.");
-        }
-
-        const data: StatusAssinatura = await res.json();
-
-        if (!ativo) return;
-
-        const plano = normalizarPlano(data.plano);
-
-        setPlanoAtual(plano);
-
-        setAssinaturaPagaAtiva(
-          data.assinatura_paga_ativa === true
-        );
-
-        setPlanoPago(normalizarPlano(data.plano_pago));
-        setOrigemAcesso(data.origem ?? null);
-
-        setAdminMaster(
-          data.is_admin === true || plano === "master"
-        );
-
-        setStatusPronto(true);
-      } catch (error) {
-        console.error("[PLANOS][STATUS]", error);
-
-        if (ativo) {
-          setStatusErro(
-            "Não foi possível confirmar seu plano atual. Nenhuma cobrança será iniciada."
-          );
-          setStatusPronto(false);
-        }
-      }
-    }
-
-    void carregarPlanoAtual();
-
-    return () => {
-      ativo = false;
-    };
-  }, [user]);
+    const controller = new AbortController();
+    void carregarPlanoAtual(controller.signal);
+    return () => controller.abort();
+  }, [carregarPlanoAtual]);
 
   // =====================================================
   // CONSULTA DO PREÇO SELECIONADO
@@ -294,16 +234,13 @@ export default function PlanoClient() {
   // =====================================================
 
   async function handleAssinar(plano: Plano) {
-    if (!user) {
-      window.alert("Faça login para contratar um plano.");
-      window.location.href = "/pt/login";
+    if (!statusPronto || statusErro) {
+      setMensagem("Não foi possível confirmar sua assinatura atual. Tente novamente.");
       return;
     }
 
-    if (!statusPronto || statusErro) {
-      setMensagem(
-        "Não foi possível confirmar sua assinatura atual. Tente novamente."
-      );
+    if (!sessaoValida) {
+      window.location.href = "/pt/login";
       return;
     }
 
@@ -326,10 +263,19 @@ export default function PlanoClient() {
       setLoading(plano.id);
       try {
         const params = new URLSearchParams({ plano: plano.codigoCheckout, periodo });
-        const res = await fetch(`/api/assinaturas/upgrade?${params}`, { cache: "no-store" });
+        const res = await fetch(`/api/assinaturas/upgrade?${params}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
         const data = await res.json();
         if (!res.ok || data?.ok !== true) {
-          throw new Error(data?.message ?? "Não foi possível consultar o crédito.");
+          if (res.status === 401 || data?.error === "assinatura_paga_necessaria") {
+            await carregarPlanoAtual();
+          }
+          throw new Error(
+            res.status === 401 ? "Sua sessão expirou. Entre novamente para consultar o crédito." :
+              data?.message ?? "Não foi possível consultar o crédito."
+          );
         }
         setCotacao({
           plano, periodo, preco_centavos: data.preco_centavos,
@@ -426,7 +372,12 @@ export default function PlanoClient() {
       });
       const data = await res.json();
       if (!res.ok || data?.ok !== true || typeof data.init_point !== "string") {
-        if (data?.error === "cotacao_alterada") setCotacao(null);
+        if (data?.error === "cotacao_alterada" || data?.error === "assinatura_paga_necessaria" || res.status === 401) {
+          setCotacao(null);
+        }
+        if (data?.error === "assinatura_paga_necessaria" || res.status === 401) {
+          await carregarPlanoAtual();
+        }
         throw new Error(data?.message ?? "Não foi possível abrir o pagamento da diferença.");
       }
       window.location.assign(data.init_point);
@@ -480,9 +431,24 @@ export default function PlanoClient() {
             </div>
           )}
 
+          {origemAcesso === "trial" && !assinaturaPagaAtiva && (
+            <p className="mt-4 text-sm text-emerald-200">
+              Seu plano atual é de avaliação. O crédito de migração fica disponível após a contratação paga.
+            </p>
+          )}
+
           {assinaturaPagaAtiva && indicePago >= 0 && indicePago < PLANOS.length - 1 && (
             <p className="mt-4 text-sm text-emerald-200">
               Selecione um plano superior para consultar o crédito pelo período restante.
+            </p>
+          )}
+
+          {statusErro && (
+            <p role="alert" className="mt-4 text-sm text-red-200">
+              {statusErro}{" "}
+              <button type="button" onClick={() => void carregarPlanoAtual()} className="underline">
+                Atualizar assinatura
+              </button>
             </p>
           )}
 
@@ -594,7 +560,7 @@ export default function PlanoClient() {
 
               const bloqueado =
                 loading !== null ||
-                !user ||
+                !sessaoValida ||
                 !statusPronto ||
                 !!statusErro ||
                 adminMaster ||

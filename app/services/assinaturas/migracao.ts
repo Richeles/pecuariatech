@@ -15,7 +15,8 @@ export type CotacaoMigracao = {
 };
 
 const MENSAGENS: Record<string, string> = {
-  assinatura_paga_necessaria: "A migração exige uma assinatura paga vigente.",
+  assinatura_paga_necessaria: "A conta da sessão atual precisa ter uma assinatura paga vigente para usar crédito.",
+  assinatura_cotacao_divergente: "Sua assinatura paga foi localizada. A cotação está temporariamente indisponível.",
   plano_superior_necessario: "Escolha um plano superior ao seu plano pago atual.",
   migracao_em_andamento: "Já existe uma migração em processamento. Consulte a mesma opção ou aguarde a confirmação.",
   ciclo_sem_credito_confirmado: "O ciclo atual precisa de conferência antes de calcular o crédito.",

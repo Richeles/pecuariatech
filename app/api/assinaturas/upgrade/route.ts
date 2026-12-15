@@ -4,6 +4,7 @@ import { isRtvRestricted } from "@/app/lib/rtv-membership";
 import { periodoComercial } from "@/app/lib/planos/ofertas-comerciais";
 import { consultarOfertasComerciais } from "@/app/services/planos/consultarOfertasComerciais";
 import {
+  assinaturaPagaAtual,
   cotarMigracao,
   criarClienteComercial,
   migracaoNoAmbiente,
@@ -35,8 +36,20 @@ export async function GET(req: NextRequest) {
     const oferta = ofertas[plano]?.[periodo];
     if (!oferta) return respostaMigracao("migracao_indisponivel", 503);
 
-    const cotacao = await cotarMigracao(criarClienteComercial(), user.id, plano, periodo, oferta);
-    if ("erro" in cotacao) return respostaMigracao(cotacao.erro);
+    const service = criarClienteComercial();
+    const cotacao = await cotarMigracao(service, user.id, plano, periodo, oferta);
+    if ("erro" in cotacao) {
+      if (cotacao.erro === "assinatura_paga_necessaria") {
+        const assinaturaPaga = await assinaturaPagaAtual(service, user.id);
+        console.warn("[MIGRACAO_COTACAO][ASSINATURA]", {
+          planoDestino: plano,
+          periodo,
+          pagaVigente: Boolean(assinaturaPaga),
+        });
+        if (assinaturaPaga) return respostaMigracao("assinatura_cotacao_divergente", 503);
+      }
+      return respostaMigracao(cotacao.erro);
+    }
 
     const { preco_centavos, credito_centavos, total_centavos, expira_em, plano_origem } = cotacao;
     return NextResponse.json({

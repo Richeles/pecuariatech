@@ -197,6 +197,7 @@ type IndividualSanitaryRow = {
 };
 
 type Props = {
+  acessoAcoesPreventivas: boolean;
   diagnostico?: {
     score_biologico?: number | null;
     risco?: string | null;
@@ -571,6 +572,7 @@ export default function CentroCognitivoRebanho({
   gmdRecordsWithoutValidatedUnit,
   engordaRows = [],
   engordaStatus = "loading",
+  acessoAcoesPreventivas,
   onRefresh,
 }: Props) {
   const [activeTopic, setActiveTopic] = useState<TopicId | null>(null);
@@ -601,7 +603,7 @@ export default function CentroCognitivoRebanho({
   const [preventiveActions, setPreventiveActions] = useState<PreventiveAction[]>([]);
   const [preventiveActionsStatus, setPreventiveActionsStatus] = useState<
     "idle" | "loading" | "available" | "locked" | "error"
-  >("idle");
+  >(acessoAcoesPreventivas ? "idle" : "locked");
   const [creatingActionAlert, setCreatingActionAlert] = useState<PreventiveAlert | null>(null);
   const [preventiveActionForm, setPreventiveActionForm] = useState({
     animal_id: "",
@@ -739,6 +741,7 @@ export default function CentroCognitivoRebanho({
   const selectedTopic = TOPICS.find((topic) => topic.id === activeTopic) ?? null;
 
   const loadPreventiveActions = useCallback(async () => {
+    if (!acessoAcoesPreventivas) return;
     setPreventiveActionsStatus("loading");
     try {
       const response = await fetch("/api/rebanho?resource=acoes_preventivas", {
@@ -760,12 +763,12 @@ export default function CentroCognitivoRebanho({
     } catch {
       setPreventiveActionsStatus("error");
     }
-  }, []);
+  }, [acessoAcoesPreventivas]);
 
   useEffect(() => {
-    if (activeTopic !== "actions") return;
+    if (activeTopic !== "actions" || !acessoAcoesPreventivas) return;
     void loadPreventiveActions();
-  }, [activeTopic, loadPreventiveActions]);
+  }, [activeTopic, acessoAcoesPreventivas, loadPreventiveActions]);
 
   const selectedAlerts = useMemo(
     () =>
@@ -2121,7 +2124,7 @@ export default function CentroCognitivoRebanho({
                   </p>
                 </section>
 
-                {preventiveActionsStatus === "locked" ? (
+                {!acessoAcoesPreventivas || preventiveActionsStatus === "locked" ? (
                   <section className="rounded-xl border border-[#806B39] bg-[#3C3520] p-4">
                     <div className="text-sm font-extrabold text-[#FFF4D8]">Gerenciamento avançado disponível a partir do Ultra</div>
                     <p className="mt-2 text-xs leading-relaxed text-[#E4D7B5]">

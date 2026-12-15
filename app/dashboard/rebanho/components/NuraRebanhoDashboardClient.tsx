@@ -43,12 +43,18 @@ type EngordaApiRow = {
 
 type LoadState = "loading" | "available" | "unavailable";
 
-export default function NuraRebanhoDashboardClient() {
+export default function NuraRebanhoDashboardClient({
+  acessoEngorda,
+  acessoAcoesPreventivas,
+}: {
+  acessoEngorda: boolean;
+  acessoAcoesPreventivas: boolean;
+}) {
   const [runtimeAI, setRuntimeAI] = useState<RuntimeAI | null>(null);
   const [engordaRows, setEngordaRows] = useState<EngordaApiRow[]>([]);
   const [engordaStatus, setEngordaStatus] = useState<
     "loading" | "available" | "not_included" | "error"
-  >("loading");
+  >(acessoEngorda ? "loading" : "not_included");
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -64,7 +70,7 @@ export default function NuraRebanhoDashboardClient() {
     async function load() {
       setLoadState("loading");
       setError(null);
-      setEngordaStatus("loading");
+      setEngordaStatus(acessoEngorda ? "loading" : "not_included");
 
       const [nuraResult, engordaResult] = await Promise.allSettled([
         fetch("/api/ai/rebanho", {
@@ -74,13 +80,13 @@ export default function NuraRebanhoDashboardClient() {
           signal: controller.signal,
           headers: { Accept: "application/json" },
         }),
-        fetch("/api/engorda", {
+        acessoEngorda ? fetch("/api/engorda", {
           method: "GET",
           cache: "no-store",
           credentials: "include",
           signal: controller.signal,
           headers: { Accept: "application/json" },
-        }),
+        }) : null,
       ]);
 
       if (!active || controller.signal.aborted) return;
@@ -107,7 +113,7 @@ export default function NuraRebanhoDashboardClient() {
 
       if (engordaResult.status === "fulfilled") {
         const response = engordaResult.value;
-        if (response.status === 401 || response.status === 403) {
+        if (!response || response.status === 401 || response.status === 403) {
           setEngordaRows([]);
           setEngordaStatus("not_included");
         } else if (!response.ok) {
@@ -136,7 +142,7 @@ export default function NuraRebanhoDashboardClient() {
       active = false;
       controller.abort();
     };
-  }, [refreshKey]);
+  }, [acessoEngorda, refreshKey]);
 
   return (
     <div className="space-y-4">
@@ -216,6 +222,7 @@ export default function NuraRebanhoDashboardClient() {
         }
         engordaRows={engordaRows}
         engordaStatus={engordaStatus}
+        acessoAcoesPreventivas={acessoAcoesPreventivas}
         onRefresh={refresh}
       />
 

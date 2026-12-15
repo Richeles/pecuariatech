@@ -130,7 +130,10 @@ export default async function NuraRebanhoPage({
         <div className="min-w-0 space-y-5">
           <NuraRebanhoNavigation variant="mobile" />
 
-          <NuraRebanhoDashboardClient />
+          <NuraRebanhoDashboardClient
+            acessoEngorda={gate.status.beneficios.engorda_base === true}
+            acessoAcoesPreventivas={gate.status.beneficios.motor_pi === true}
+          />
         </div>
       </div>
     </main>

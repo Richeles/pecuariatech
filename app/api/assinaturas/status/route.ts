@@ -268,7 +268,7 @@ export async function GET() {
 
       service
         .from("assinaturas")
-        .select("plano,status,data_inicio,data_fim,atualizado_em")
+        .select("plano,status,data_inicio,data_fim,atualizado_em,valor_pago")
         .eq("user_id", user.id)
         .in("status", ["ativo", "ativa"])
         .lte("data_inicio", hoje)
@@ -400,7 +400,9 @@ export async function GET() {
       selected.plano,
       selected.nivel,
       selected,
-      entitlements.find((item) => item.origem === "assinatura")?.plano ?? null
+      assinaturaResult.data && Number(assinaturaResult.data.valor_pago) > 0
+        ? normalizarPlano(assinaturaResult.data.plano)
+        : null
     );
   } catch (error) {
     console.error(
