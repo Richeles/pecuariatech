@@ -35,6 +35,9 @@ export default function EngordaLotesTable({ lotes = [], onRefresh }: Props) {
         >
           ➕ Cadastrar Primeiro Lote
         </Link>
+        <Link href="/dashboard/engorda/novo#adicionar-arquivo" className="ml-3 text-sm font-semibold text-emerald-200 underline">
+          Adicionar arquivo
+        </Link>
       </div>
     );
   }
@@ -43,12 +46,17 @@ export default function EngordaLotesTable({ lotes = [], onRefresh }: Props) {
     <div className="rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm overflow-hidden">
       <div className="p-4 border-b border-[#34D399]/10 flex justify-between items-center">
         <h3 className="text-lg font-bold text-white">📋 Lotes em Engorda</h3>
-        <Link
-          href="/dashboard/engorda/novo"
-          className="px-3 py-1.5 text-sm rounded-xl bg-[#34D399]/20 text-[#34D399] font-bold hover:bg-[#34D399]/30 transition"
-        >
-          ➕ Novo Lote
-        </Link>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Link href="/dashboard/engorda/novo#adicionar-arquivo" className="rounded-xl border border-emerald-400/30 px-3 py-1.5 text-sm font-bold text-emerald-200">
+            Adicionar arquivo
+          </Link>
+          <Link
+            href="/dashboard/engorda/novo"
+            className="px-3 py-1.5 text-sm rounded-xl bg-[#34D399]/20 text-[#34D399] font-bold hover:bg-[#34D399]/30 transition"
+          >
+            ➕ Novo Lote
+          </Link>
+        </div>
       </div>
 
       <div className="overflow-x-auto">

@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Header
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Header, Request
 from fastapi.responses import Response, JSONResponse
 from dotenv import load_dotenv
 import json
@@ -19,6 +19,8 @@ import unicodedata
 from decimal import Decimal, InvalidOperation
 from core.omega.motors.analytics import analisar_financeiro, analisar_rebanho, numero_json
 from core.omega.motors.internal_auth import require_motor_pi_internal_token
+from core.omega.motors.upload_nura import MAX_UPLOAD_BYTES, UploadNuraMiddleware, internal_tokens
+from core.omega.motors.mapa_pastagem import normalizar_mapa
 from supabase_client import supabase
 
 # =========================================================
@@ -147,6 +149,8 @@ app = FastAPI(
     version="4.2 Ultra Cognitive Enterprise"
 )
 
+app.add_middleware(UploadNuraMiddleware)
+
 # ESR - router observacional financeiro
 from api.esr import router as esr_router
 app.include_router(esr_router)
@@ -159,7 +163,7 @@ class LimitePreviaNura(ValueError):
 
 
 class UniversalImporter:
-    MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
+    MAX_FILE_SIZE = MAX_UPLOAD_BYTES
 
     @staticmethod
     def normalizar_extensao(nome_arquivo: str) -> str:
@@ -1787,7 +1791,7 @@ def preparar_previa_nura(nome: str, conteudo: bytes) -> dict:
         try:
             with ZipFile(io.BytesIO(conteudo)) as documento:
                 arquivos = documento.infolist()
-                if len(arquivos) > 1000 or sum(item.file_size for item in arquivos) > 24 * 1024 * 1024:
+                if len(arquivos) > 1000 or sum(item.file_size for item in arquivos) > 128 * 1024 * 1024:
                     raise LimitePreviaNura("O documento Word excede o limite de leitura.")
                 if "word/document.xml" not in documento.namelist():
                     raise ValueError("O arquivo não é um documento DOCX válido.")
@@ -1815,22 +1819,20 @@ def preparar_previa_nura(nome: str, conteudo: bytes) -> dict:
 
 @app.post("/api/importar/arquivo")
 async def importar_arquivo(
+    request: Request,
     file: UploadFile = File(...),
-    user_id: str = Form(...),
+    user_id: str = Form(""),
     tipo: str = Form("auto"),
     plano: str = Form("starter"),
-    beneficios: str = Form(...),
+    beneficios: str = Form(""),
     nivel: int = Form(1),
     x_pi_internal_token: str | None = Header(default=None),
 ):
     # Preview e Produção podem usar segredos distintos. Aceitar cada token
     # configurado independentemente evita que um ambiente substitua o outro.
     # Os valores permanecem somente no runtime; nunca são retornados ao cliente.
-    accepted_tokens = [
-        value.strip()
-        for key in ("MOTOR_PI_INTERNAL_TOKEN", "MOTOR_PI_INTERNAL_TOKEN_PREVIOUS", "ESR_INTERNAL_TOKEN")
-        if (value := os.getenv(key)) and value.strip()
-    ]
+    accepted_tokens = internal_tokens()
+    upload_nura = getattr(request.state, "upload_nura", None)
 
     if not accepted_tokens:
         return JSONResponse(
@@ -1842,11 +1844,20 @@ async def importar_arquivo(
         secrets.compare_digest(x_pi_internal_token, expected)
         for expected in accepted_tokens
     )
-    if not token_valid:
+    if not token_valid and upload_nura is None:
         return JSONResponse(
             {"error": "Autenticação interna inválida."},
             status_code=401,
         )
+
+    if upload_nura is not None:
+        if file.size != upload_nura["tamanho"]:
+            return JSONResponse({"error": "O tamanho do arquivo não corresponde ao envio autorizado."}, status_code=400)
+        user_id = upload_nura["user_id"]
+        tipo = upload_nura["tipo"]
+        plano = upload_nura["plano"]
+        beneficios = json.dumps(upload_nura["beneficios"])
+        nivel = upload_nura["nivel"]
 
     try:
         user_id = str(uuid.UUID(user_id))
@@ -1886,12 +1897,12 @@ async def importar_arquivo(
             return JSONResponse({"error": "O plano não inclui este módulo."}, status_code=403)
         if UniversalImporter.normalizar_extensao(file.filename or "") == "pdf" and nivel < 2:
             return JSONResponse({"error": "Importação de PDF disponível a partir do plano Profissional."}, status_code=403)
-        limite = 2 * 1024 * 1024
+        limite = UniversalImporter.MAX_FILE_SIZE
         conteudo_previa = await file.read(limite + 1)
         if not conteudo_previa:
             return JSONResponse({"error": "Arquivo vazio."}, status_code=400)
         if len(conteudo_previa) > limite:
-            return JSONResponse({"error": "Use um documento de até 2 MB."}, status_code=413)
+            return JSONResponse({"error": "Use um documento de até 50 MB."}, status_code=413)
         try:
             return preparar_previa_nura(file.filename or "", conteudo_previa)
         except LimitePreviaNura as error:
@@ -1926,7 +1937,7 @@ async def importar_arquivo(
     )
 
     try:
-        conteudo = await file.read()
+        conteudo = await file.read(UniversalImporter.MAX_FILE_SIZE + 1)
         tamanho = len(conteudo)
         if tamanho == 0:
             return JSONResponse({"error": "Arquivo vazio", "request_id": request_id}, status_code=400)
@@ -1971,6 +1982,41 @@ async def importar_arquivo(
             dados_brutos = UniversalImporter.ler(conteudo, info["formato"], engine=engine)
         if not dados_brutos:
             return JSONResponse({"error": "Nenhum dado encontrado.", "request_id": request_id}, status_code=400)
+
+        if tipo == "pastagem":
+            possibilidades = (
+                [aba["linhas"] for aba in planilhas_excel]
+                if info["formato"] == "excel"
+                else [UniversalImporter._linhas_operacionais(dados_brutos, info["formato"])]
+            )
+            try:
+                mapas = [mapa for registros in possibilidades if (
+                    mapa := normalizar_mapa(registros, UniversalImporter._chave_financeira, UniversalImporter._numero_operacional)
+                ) is not None]
+                if mapas:
+                    if beneficios_data.get("pastagem") is not True:
+                        return JSONResponse({"error": "O plano atual não inclui Pastagem."}, status_code=403)
+                    if len(mapas) != len(possibilidades):
+                        return JSONResponse({"error": "Envie o mapa da propriedade separado de abas com outros modelos."}, status_code=422)
+                    mapa = [registro for aba in mapas for registro in aba]
+                    resultado = supabase.rpc("importar_mapa_pastagem", {"p_user_id": user_id, "p_registros": mapa}).execute().data
+                    if not isinstance(resultado, dict):
+                        raise RuntimeError("A gravação do mapa não pôde ser confirmada.")
+                    return JSONResponse({
+                        "ok": True, "persistence_status": "done", "modulo_importado": "pastagem", "modulos_importados": ["pastagem"],
+                        "mensagem": (f"Mapa confirmado: {resultado['propriedades']} propriedades, {resultado['pastagens']} pastagens, "
+                                     f"{resultado['piquetes']} piquetes e {resultado['lotes']} lotes."),
+                        "mapa_propriedade": resultado, "idempotencia_verificada": True,
+                        "modulos": {"pastagem": True, "dashboard": True, "motor_pi": True},
+                        "proximas_acoes": ["Conferir propriedades, pastagens, piquetes e lotes no painel de Pastagem."],
+                        "trace_id": trace_id,
+                    })
+            except ValueError as error:
+                return JSONResponse({"error": str(error)}, status_code=422)
+            except Exception as error:
+                if getattr(error, "code", None) == "22023":
+                    return JSONResponse({"error": error.message}, status_code=422)
+                raise
 
         # RESONÂNCIA: EXTRAÇÃO – conta registros reais
         quantidade_extraida = 0

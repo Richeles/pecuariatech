@@ -516,7 +516,7 @@ export default function NutricaoDashboard() {
 
       <NutricaoFichaEvidencias />
 
-      <div className="space-y-4">
+      <div id="importar-dietas" className="scroll-mt-24 space-y-4">
         <ImportacaoOperacional
           titulo="Importar dietas diárias"
           orientacao="Use os nomes exatos do catálogo e o brinco ou nome do piquete. A dose se repete da data inicial à final. Com a data final em branco, vale apenas no dia inicial."

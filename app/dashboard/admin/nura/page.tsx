@@ -151,6 +151,7 @@ export default async function NuraDirectorPage() {
               <div className="mt-3 grid gap-2">
                 <Link href="/dashboard/rebanho/novo" className="rounded-xl bg-emerald-300 px-3 py-2.5 text-center text-xs font-black text-[#102c20] transition hover:bg-emerald-200">+ Registrar animal</Link>
                 <Link href="/dashboard/engorda/novo" className="rounded-xl border border-white/15 px-3 py-2.5 text-center text-xs font-bold text-emerald-50 transition hover:bg-white/8">+ Registrar lote</Link>
+                <Link href="/dashboard/engorda/novo#adicionar-arquivo" className="rounded-xl border border-white/15 px-3 py-2.5 text-center text-xs font-bold text-emerald-50 transition hover:bg-white/8">Adicionar arquivo de lotes</Link>
                 <Link href="/dashboard/pastagem/novo" className="rounded-xl border border-white/15 px-3 py-2.5 text-center text-xs font-bold text-emerald-50 transition hover:bg-white/8">+ Registrar pastagem</Link>
                 <Link href="/dashboard/pastagem/piquetes/novo" className="rounded-xl border border-white/15 px-3 py-2.5 text-center text-xs font-bold text-emerald-50 transition hover:bg-white/8">+ Registrar piquete</Link>
               </div>
@@ -215,12 +216,15 @@ export default async function NuraDirectorPage() {
             <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Identificação, raça, peso e rastreabilidade.</span>
             <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
           </Link>
-          <Link href="/dashboard/engorda/novo" className="group rounded-2xl border border-[#dce7da] bg-[#eef4ee] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
+          <div className="rounded-2xl border border-[#dce7da] bg-[#eef4ee] p-4 transition hover:border-[#8bb99a] hover:shadow-md">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dce9de] text-lg">⚖️</span>
             <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar lote de engorda</span>
             <span className="mt-1 block text-xs leading-relaxed text-[#6a806f]">Pesos, ciclo, alimentação e desempenho.</span>
-            <span className="mt-3 inline-flex text-xs font-black text-[#2e6947]">Abrir cadastro →</span>
-          </Link>
+            <div className="mt-3 flex flex-wrap gap-3 text-xs font-black text-[#2e6947]">
+              <Link href="/dashboard/engorda/novo" className="hover:underline">Abrir cadastro →</Link>
+              <Link href="/dashboard/engorda/novo#adicionar-arquivo" className="hover:underline">Adicionar arquivo de lotes →</Link>
+            </div>
+          </div>
           <Link href="/dashboard/pastagem/novo" className="group rounded-2xl border border-[#dce7da] bg-[#eef4ee] p-4 transition hover:-translate-y-0.5 hover:border-[#8bb99a] hover:shadow-md">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#dce9de] text-lg">🌱</span>
             <span className="mt-3 block text-sm font-black text-[#183c2b]">Registrar pastagem</span>

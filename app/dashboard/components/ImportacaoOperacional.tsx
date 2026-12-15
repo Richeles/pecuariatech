@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { enviarArquivoNura } from "@/app/lib/enviar-arquivo-nura";
+import { LIMITE_ARQUIVO_NURA } from "@/app/lib/limite-upload-nura";
 import { LIMITE_LINHAS_IMPORTACAO } from "@/app/lib/importacao-operacional";
 import { previaImportacaoNura, tabelasMarkdown } from "@/app/lib/previa-importacao-nura";
 
@@ -51,14 +53,12 @@ export default function ImportacaoOperacional(props: Props) {
     setOcupado(true);
     try {
       const extensao = file.name.toLowerCase().split(".").pop() ?? "";
-      if (!FORMATOS.split(",").includes(`.${extensao}`) || file.size > 2 * 1024 * 1024) {
-        throw new Error("Use CSV, XLS, XLSX, ODS, TSV, TXT, MD, PDF ou DOCX com até 2 MB.");
+      if (!FORMATOS.split(",").includes(`.${extensao}`) || file.size > LIMITE_ARQUIVO_NURA) {
+        throw new Error("Use CSV, XLS, XLSX, ODS, TSV, TXT, MD, PDF ou DOCX com até 50 MB.");
       }
       if (extensao === "pdf" || extensao === "docx") {
-        const form = new FormData();
-        form.append("file", file);
-        form.append("tipo", props.endpoint === "/api/rebanho" ? "previa_nura_rebanho" : "previa_nura_nutricao");
-        const response = await fetch("/api/upload-arquivo", { method: "POST", credentials: "same-origin", body: form });
+        const tipo = props.endpoint === "/api/rebanho" ? "previa_nura_rebanho" : "previa_nura_nutricao";
+        const response = await enviarArquivoNura(file, tipo);
         const body = await response.json().catch(() => null);
         if (!response.ok || !body) throw new Error(body?.error || "Não foi possível ler o documento.");
         setLinhas(previaImportacaoNura([...body.tabelas, ...tabelasMarkdown(body.linhas)], body.linhas, props));
@@ -130,7 +130,7 @@ export default function ImportacaoOperacional(props: Props) {
           }} />
         </label>
       </div>
-      <p className="text-xs">CSV, Excel, ODS, TSV, TXT, MD, PDF pesquisável ou DOCX · até 2 MB</p>
+      <p className="text-xs">CSV, Excel, ODS, TSV, TXT, MD, PDF pesquisável ou DOCX · até 50 MB</p>
       {linhas.length > 0 && (
         <div className="space-y-2">
           <p>{linhas.length} registros identificados. Confira os dados e complete os campos obrigatórios antes de confirmar.</p>

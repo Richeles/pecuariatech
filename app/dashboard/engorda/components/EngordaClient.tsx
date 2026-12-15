@@ -166,10 +166,22 @@ export default function EngordaClient() {
                 ➕ Novo Lote
               </Link>
               <Link
+                href="/dashboard/engorda/novo#adicionar-arquivo"
+                className="rounded-xl border border-emerald-400/30 px-4 py-2 font-bold text-emerald-100 hover:bg-emerald-500/15"
+              >
+                Adicionar arquivo de lotes
+              </Link>
+              <Link
                 href="/dashboard/engorda/nutricao"
                 className="flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 font-bold text-emerald-100 transition hover:bg-emerald-500/20"
               >
                 🌾 Nutrição + NURA
+              </Link>
+              <Link
+                href="/dashboard/engorda/nutricao#importar-dietas"
+                className="rounded-xl border border-emerald-400/30 px-4 py-2 font-bold text-emerald-100 hover:bg-emerald-500/15"
+              >
+                Importar dietas · Excel, PDF ou CSV
               </Link>
             </div>
           </div>

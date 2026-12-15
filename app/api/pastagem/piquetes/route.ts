@@ -104,7 +104,24 @@ export async function GET(req: NextRequest) {
       return failure("Não foi possível carregar as pastagens.", 500);
     }
 
+    const [propriedades, vinculos, lotacoes] = await Promise.all([
+      readAll(() => context.db.from("propriedades_pastagem")
+        .select("id,nome,area_ha").eq("user_id", context.userId).order("id")),
+      readAll(() => context.db.from("pastagem")
+        .select("id,propriedade_id").eq("user_id", context.userId)
+        .not("propriedade_id", "is", null).order("id")),
+      readAll(() => context.db.from("lotacoes_pastagem")
+        .select("id,pastagem_id,piquete_id,lote:engorda(lote)")
+        .eq("user_id", context.userId).is("saida_em", null).order("id")),
+    ]);
+    const mapa = propriedades.error || vinculos.error || lotacoes.error ? null : {
+      propriedades: propriedades.data ?? [],
+      vinculos: vinculos.data ?? [],
+      lotacoes: lotacoes.data ?? [],
+    };
+
     return response({
+      mapa,
       piquetes: piquetesResult.data ?? [],
       pastagens: pastagensResult.data ?? [],
       total: piquetesResult.data?.length ?? 0,

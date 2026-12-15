@@ -1,5 +1,7 @@
 "use client";
 
+import { enviarArquivoNura } from "@/app/lib/enviar-arquivo-nura";
+
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useDashboard } from "../DashboardContext";
@@ -91,12 +93,13 @@ type Props = {
   onSuccess?: () => void;
   onError?: (msg: string) => void;
   formatosNura?: boolean;
+  uploadAmpliado?: boolean;
 };
 
 // ============================================================
 // COMPONENTE PRINCIPAL – IMPLANTAR FAZENDA (EQUAÇÃO X)
 // ============================================================
-export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura = false }: Props) {
+export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura = false, uploadAmpliado = formatosNura }: Props) {
   const [loading, setLoading] = useState(false);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [mensagem, setMensagem] = useState<string>("");
@@ -249,33 +252,20 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
     try {
       // A identidade e os benefícios são validados pelo gateway server-side.
       const finalTipo = tipoEfetivo;
-      const formData = new FormData();
-      let arquivoMotor = arquivo;
       const extensao = arquivo.name.split(".").pop()?.toLowerCase();
+      let arquivoMotor = arquivo;
       if (formatosNura && extensao === "ods") {
-        if (arquivo.size > 2 * 1024 * 1024) throw new Error("Use uma planilha ODS de até 2 MB.");
         const xlsx = await import("xlsx");
         const livro = xlsx.read(await arquivo.arrayBuffer(), { type: "array" });
-        const planilha = xlsx.write(livro, { bookType: "xlsx", type: "array" });
+        const planilha = xlsx.write(livro, { bookType: "xlsx", type: "array", compression: true });
         arquivoMotor = new File([planilha], arquivo.name.replace(/\.ods$/i, ".xlsx"), {
           type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         });
-        if (arquivoMotor.size > 4 * 1024 * 1024) throw new Error("Divida a planilha em arquivos menores antes de importar.");
       } else if (formatosNura && extensao === "tsv") {
         arquivoMotor = new File([arquivo], arquivo.name.replace(/\.tsv$/i, ".csv"), { type: "text/csv" });
       }
-      formData.append("file", arquivoMotor);
-      formData.append("tipo", finalTipo);
 
-      console.log("📤 Enviando arquivo ao gateway autenticado:", {
-        file: arquivo.name,
-        tipo: finalTipo,
-      });
-
-      const res = await fetch("/api/upload-arquivo", {
-        method: "POST",
-        body: formData,
-      });
+      const res = await enviarArquivoNura(arquivoMotor, finalTipo, uploadAmpliado);
 
       // ✅ 2. VALIDAR RESPOSTA DA API
       let result: any = {};
@@ -949,6 +939,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
                   }
                 }}
               />
+              {uploadAmpliado && <p className="mt-2 text-xs text-[#A7F3D0]/70">Arquivos de até 50 MB.</p>}
               <label htmlFor="upload-arquivo" className="cursor-pointer block">
                 <div className="text-3xl mb-2">📂</div>
                 <p className="text-[#A7F3D0]/60 text-sm">

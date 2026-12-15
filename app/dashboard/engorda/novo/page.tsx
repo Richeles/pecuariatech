@@ -1,6 +1,8 @@
 ﻿"use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import UploadPlanilha from "../../components/UploadPlanilha";
 import { useRouter } from "next/navigation";
 import { Loader2, CheckCircle, AlertCircle, TrendingUp, Beef, Wheat, Droplets, Ruler, Calendar, ArrowLeft } from "lucide-react";
 
@@ -74,6 +76,13 @@ export default function NovoLote() {
           </h1>
           <p className="text-[#A7F3D0]/70 text-lg">Cadastro de lotes e desempenho premium</p>
         </div>
+        <section id="adicionar-arquivo" className="mb-6 scroll-mt-24">
+          <h2 className="mb-3 text-lg font-bold text-white">Adicionar arquivo de lotes</h2>
+          <UploadPlanilha tipo="engorda" uploadAmpliado />
+          <Link href="/dashboard/engorda/nutricao#importar-dietas" className="mt-3 inline-block text-sm font-semibold text-emerald-200 underline">
+            Importar dietas para a NURA Nutrição
+          </Link>
+        </section>
         <div className="rounded-3xl border border-[#34D399]/20 bg-[#1A3F2A]/80 backdrop-blur-sm p-6 md:p-10 shadow-2xl">
           <form onSubmit={handleSubmit} className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

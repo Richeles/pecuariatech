@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import UploadPlanilha from "../../components/UploadPlanilha";
 import { useDashboard } from "../../DashboardContext";
 import PastagemPiquetesTable from "./PastagemPiquetesTable";
 import PastagemTriangulo360 from "./PastagemTriangulo360";
@@ -31,6 +32,22 @@ type Pastagem = {
   capacidade_suporte?: number | string | null;
 };
 
+type MapaPastagem = {
+  propriedades: { id: string; nome: string; area_ha: string | number }[];
+  vinculos: { id: string; propriedade_id: string }[];
+  lotacoes: { id: string; pastagem_id: string; piquete_id: string | null; lote: { lote: string } | null }[];
+};
+
+function baixarModeloPropriedade() {
+  const cabecalho = "propriedade;area_propriedade_ha;pastagem;area_pastagem_ha;tipo_pastagem;piquete;numero_piquete;area_piquete_ha;lote";
+  const url = URL.createObjectURL(new Blob(["\uFEFF", cabecalho + "\n"], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "modelo-mapa-propriedade.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function num(value: unknown): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
@@ -48,6 +65,7 @@ export default function PastagemClient() {
 
   const [piquetes, setPiquetes] = useState<Piquete[]>([]);
   const [pastagens, setPastagens] = useState<Pastagem[]>([]);
+  const [mapa, setMapa] = useState<MapaPastagem | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,6 +94,7 @@ export default function PastagemClient() {
           Array.isArray(json.data?.piquetes) ? json.data.piquetes : []
         );
 
+        setMapa(json.data?.mapa ?? null);
         setPastagens(
           Array.isArray(json.data?.pastagens) ? json.data.pastagens : []
         );
@@ -88,6 +107,7 @@ export default function PastagemClient() {
           );
           setPiquetes([]);
           setPastagens([]);
+          setMapa(null);
         }
       } finally {
         if (active) setLoading(false);
@@ -225,6 +245,37 @@ export default function PastagemClient() {
               + Novo Piquete
             </Link>
           </div>
+        </section>
+
+        <section id="importar-propriedade" className="scroll-mt-24 rounded-2xl border border-[#34D399]/20 bg-[#1A3F2A]/60 p-5 text-emerald-100">
+          <h2 className="text-lg font-bold text-white">Importar mapa da propriedade</h2>
+          <p className="mt-2 text-sm">Use uma linha por lote ou piquete. Repita a propriedade e a pastagem nas linhas que pertencem à mesma área. O lote é opcional e deve existir na Engorda.</p>
+          <button onClick={baixarModeloPropriedade} type="button" className="my-3 text-sm font-semibold underline">
+            Baixar modelo CSV
+          </button>
+          <UploadPlanilha tipo="pastagem" uploadAmpliado onSuccess={refresh} />
+          {mapa?.propriedades.map(propriedade => {
+            const ids = new Set(mapa.vinculos.filter(v => v.propriedade_id === propriedade.id).map(v => v.id));
+            return (
+              <details key={propriedade.id} className="mt-4 rounded-xl border border-[#34D399]/20 p-3">
+                <summary className="cursor-pointer font-semibold">{propriedade.nome} · {fmt(num(propriedade.area_ha))} ha</summary>
+                <ul className="mt-3 space-y-3 text-sm">
+                  {pastagens.filter(p => ids.has(p.id)).map(p => (
+                    <li key={p.id}>
+                      <strong>{p.nome}</strong> · {p.tipo_forragem} · {fmt(num(p.area))} ha
+                      {mapa.lotacoes.filter(l => l.pastagem_id === p.id && !l.piquete_id).map(l => (
+                        <p key={l.id} className="ml-4">Lote {l.lote?.lote}</p>
+                      ))}
+                      {piquetes.filter(q => q.pastagem_id === p.id).map(q => {
+                        const lotes = mapa.lotacoes.filter(l => l.piquete_id === q.id && l.lote?.lote).map(l => l.lote?.lote);
+                        return <p key={q.id} className="ml-4">{q.nome} · {fmt(num(q.area_ha))} ha{lotes.length ? ` · Lotes: ${lotes.join(", ")}` : ""}</p>;
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            );
+          })}
         </section>
 
         {/* LEITURA OPERACIONAL REAL */}

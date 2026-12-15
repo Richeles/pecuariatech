@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomUUID } from "crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { LIMITE_ARQUIVO_NURA } from "@/app/lib/limite-upload-nura";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { getStatusPlanoSSR } from "@/app/lib/getStatusPlanoSSR";
 
@@ -7,8 +8,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const TIMEOUT_MS = 60000;
-const MAX_FILE_SIZE = 50 * 1024 * 1024;
-const MAX_PREVIA_BYTES = 2 * 1024 * 1024;
+const ORIGENS_UPLOAD = new Set(["https://www.pecuariatech.com", "https://pecuariatech.com"]);
+const TEMPO_AUTORIZACAO_SEGUNDOS = 120;
 
 const PYTHON_API_URL =
   process.env.PYTHON_API_URL ||
@@ -94,19 +95,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const formData = await req.formData();
-    const fileValue = formData.get("file");
+    const uploadDireto = req.headers.get("content-type")?.startsWith("application/json") === true;
+    const autorizacao = uploadDireto ? await req.json() : null;
+    const formData = uploadDireto ? null : await req.formData();
+    const fileValue = formData?.get("file");
     const file =
       fileValue && typeof fileValue !== "string"
         ? (fileValue as File)
         : null;
-    const tipo = String(formData.get("tipo") ?? "auto")
+    const tipo = String(autorizacao?.tipo ?? formData?.get("tipo") ?? "auto")
       .trim()
       .toLowerCase();
 
     previaNura = tipo === "previa_nura_nutricao" || tipo === "previa_nura_rebanho";
 
-    if (!file) {
+    if (!uploadDireto && !file) {
       return NextResponse.json(
         { error: "Arquivo não enviado." },
         { status: 400 }
@@ -142,18 +145,37 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (file.size <= 0) {
+    const endpoint = `${pythonBase.toString().replace(/\/+$/, "")}/api/importar/arquivo`;
+    if (uploadDireto) {
+      const origin = req.headers.get("origin");
+      const tamanho = autorizacao?.tamanho;
+      if (!origin || !ORIGENS_UPLOAD.has(origin) || tipo === "auto") {
+        return NextResponse.json({ error: "Envio direto indisponível para esta importação." }, { status: 403 });
+      }
+      if (!Number.isSafeInteger(tamanho) || tamanho <= 0 || tamanho > LIMITE_ARQUIVO_NURA) {
+        return NextResponse.json({ error: "Selecione um arquivo de até 50 MB." }, { status: 413 });
+      }
+
+      // Only the authorized module, owner, origin and byte count are in scope.
+      const payload = Buffer.from(JSON.stringify({
+        origin, tamanho, tipo, user_id: operationalAccess.userId,
+        plano: status.plano, beneficios: status.beneficios, nivel: status.nivel,
+        exp: Math.floor(Date.now() / 1000) + TEMPO_AUTORIZACAO_SEGUNDOS,
+      })).toString("base64url");
+      const signature = createHmac("sha256", internalToken).update(`nura-upload-v1.${payload}`).digest("base64url");
+      return NextResponse.json({ url: endpoint, autorizacao: `${payload}.${signature}` }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
+    if (!file || file.size <= 0) {
       return NextResponse.json(
         { error: "Arquivo vazio." },
         { status: 400 }
       );
     }
 
-    if (previaNura && file.size > MAX_PREVIA_BYTES) {
-      return NextResponse.json({ error: "Use um documento de até 2 MB." }, { status: 413 });
-    }
-
-    if (file.size > MAX_FILE_SIZE) {
+    if (file.size > LIMITE_ARQUIVO_NURA) {
       return NextResponse.json(
         { error: "Arquivo excede o limite de 50 MB." },
         { status: 413 }
@@ -170,7 +192,6 @@ export async function POST(req: NextRequest) {
     pythonForm.append("beneficios", JSON.stringify(status.beneficios));
     pythonForm.append("nivel", String(status.nivel));
 
-    const endpoint = `${pythonBase.toString().replace(/\/+$/, "")}/api/importar/arquivo`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
