@@ -28,14 +28,26 @@ declare
   pendente constant uuid := '10000000-0000-4000-8000-000000000005';
   pacote uuid;
   lote_banco uuid;
+  lote_pix uuid;
+  lote_gratuito uuid;
   codigo uuid;
   restantes uuid;
   vigencia timestamptz;
 begin
   pacote := public.cooperativa_criar_pacote('Cooperativa Teste','cooperativa@example.test',admin,2,12,50,'mercadopago',800000);
   lote_banco := public.cooperativa_criar_pacote('Pacote bancário','cooperativa@example.test',admin,1000,6,0,'banco');
+  lote_pix := public.cooperativa_criar_pacote('Pacote Pix direto','cooperativa@example.test',admin,50,6,0,'banco',100);
+  lote_gratuito := public.cooperativa_criar_pacote('Pacote gratuito','cooperativa@example.test',admin,100,12,100,'gratuidade');
   assert (select total_centavos from public.cooperativa_pacotes where id = pacote) = 800000;
   assert (select total_centavos from public.cooperativa_pacotes where id = lote_banco) = 494985000;
+  assert (select total_centavos from public.cooperativa_pacotes where id = lote_gratuito) = 0;
+
+  begin
+    perform public.cooperativa_gerar_convites(lote_gratuito,operador,array['cooperado@example.test']);
+    raise exception 'Emitiu convite antes da autorização da gratuidade';
+  exception when sqlstate 'P0001' then
+    assert sqlerrm = 'pacote_inativo';
+  end;
 
   begin
     perform public.cooperativa_gerar_convites(pacote,operador,array['cooperado@example.test']);
@@ -88,9 +100,31 @@ begin
   assert public.cooperativa_vigencia(cooperado) is null;
   assert not public.cooperativa_confirmar_pagamento(pacote,'mercadopago','512',800000);
 
-  assert public.cooperativa_confirmar_pagamento(lote_banco,'banco','BANCO-1000',494985000);
+  assert not public.cooperativa_liberar_gratuidade(lote_banco,admin);
+  assert not public.cooperativa_confirmar_recebimento_direto(lote_banco,admin,'dinheiro',null,494984999);
+  assert public.cooperativa_confirmar_recebimento_direto(lote_banco,admin,'dinheiro',null,494985000);
+  assert public.cooperativa_confirmar_recebimento_direto(lote_banco,outra,'dinheiro',null,494985000);
+  assert not public.cooperativa_confirmar_recebimento_direto(lote_banco,admin,'transferencia','BANCO-1000',494985000);
+  assert (select pagamento_direto_forma = 'dinheiro' and pagamento_direto_confirmado_por = admin
+          and pagamento_referencia = 'DINHEIRO-' || lote_banco::text and pago_em is not null
+          from public.cooperativa_pacotes where id = lote_banco);
   assert public.cooperativa_gerar_convites(lote_banco,operador,
     array(select 'cooperado-' || n || '@example.test' from generate_series(1,1000) n)) = 1000;
+
+  assert not public.cooperativa_confirmar_recebimento_direto(lote_pix,admin,'pix',null,5000);
+  assert public.cooperativa_confirmar_recebimento_direto(lote_pix,admin,'pix','PIX-50',5000);
+
+  assert not public.cooperativa_confirmar_pagamento(lote_gratuito,'gratuidade','SEM-COBRANCA',0);
+  assert not public.cooperativa_confirmar_recebimento_direto(lote_gratuito,admin,'dinheiro',null,0);
+  assert public.cooperativa_liberar_gratuidade(lote_gratuito,admin);
+  assert public.cooperativa_liberar_gratuidade(lote_gratuito,outra);
+  assert (select gratuidade_liberada_por = admin and pago_em is null and pagamento_referencia is null
+          from public.cooperativa_pacotes where id = lote_gratuito);
+  assert public.cooperativa_gerar_convites(lote_gratuito,operador,
+    array['cooperado@example.test'] || array(select 'gratuito-' || n || '@example.test' from generate_series(1,99) n)) = 100;
+  select id into codigo from public.cooperativa_convites where pacote_id=lote_gratuito and email='cooperado@example.test';
+  assert public.cooperativa_resgatar_convite(codigo,cooperado);
+  assert public.cooperativa_vigencia(cooperado) = (select expira_em from public.cooperativa_pacotes where id = lote_gratuito);
 end
 $$;
 
@@ -104,6 +138,8 @@ begin
   assert not has_table_privilege(current_user,'public.cooperativa_pagamentos_revertidos','SELECT');
   assert not has_function_privilege(current_user,'public.cooperativa_resgatar_convite(uuid, uuid)','EXECUTE');
   assert not has_function_privilege(current_user,'public.cooperativa_confirmar_pagamento(uuid, text, text, bigint)','EXECUTE');
+  assert not has_function_privilege(current_user,'public.cooperativa_confirmar_recebimento_direto(uuid, uuid, text, text, bigint)','EXECUTE');
+  assert not has_function_privilege(current_user,'public.cooperativa_liberar_gratuidade(uuid, uuid)','EXECUTE');
 end
 $$;
 

@@ -309,3 +309,53 @@ test("webhook habitual só entrega o pacote ao convênio após validar assinatur
   assert.equal(operacoes.length, 1);
   assert.equal(operacoes[0][0], "cooperativa_confirmar_pagamento");
 });
+
+test("Admin Master pode registrar dinheiro ou liberar gratuidade com operações distintas", async () => {
+  const chamadas = [];
+  const usuario = "admin-sessao";
+  let autorizado = false;
+  const rota = loadTypeScript("../app/api/admin/cooperativas/route.ts", {
+    "@/app/lib/cooperativas/pacotes": lib,
+    "@/app/services/admin/requireAdminMaster": {
+      requireAdminMaster: async () => autorizado ? { authorized: true, userId: usuario } : { authorized: false, status: 403 },
+    },
+    "@/app/services/cooperativas/contexto": {
+      bancoCooperativa: () => ({ async rpc(nome, args) {
+        chamadas.push([nome, args]);
+        return { data: nome === "cooperativa_criar_pacote" ? pacote : true };
+      } }),
+      convenioJson: (body, status = 200) => Response.json(body, { status }),
+      emailConvenio: email => email,
+    },
+    "@/app/services/cooperativas/pagamento": {},
+  });
+  const enviar = body => rota.POST(new Request("https://pecuariatech.example/api/admin/cooperativas", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+  assert.equal((await enviar({ acao: "liberar_gratuidade", pacote })).status, 403);
+  assert.deepEqual(chamadas, []);
+  autorizado = true;
+
+  assert.equal((await enviar({
+    acao: "criar", nome: "Cooperativa", email: "coop@example.test", meio: "gratuidade",
+    vagas: 100, meses: 6, desconto: 30, baseCentavos: 50000,
+  })).status, 201);
+  assert.deepEqual(chamadas.shift(), ["cooperativa_criar_pacote", {
+    p_nome: "Cooperativa", p_email: "coop@example.test", p_admin: usuario, p_vagas: 100,
+    p_meses: 6, p_desconto: 100, p_meio: "gratuidade", p_preco_base_centavos: null,
+  }]);
+
+  assert.equal((await enviar({ acao: "confirmar_banco", pacote, forma: "pix", centavos: 12500 })).status, 400);
+  assert.equal((await enviar({ acao: "confirmar_banco", pacote, forma: "dinheiro", centavos: 0 })).status, 400);
+  assert.deepEqual(chamadas, []);
+  assert.equal((await enviar({ acao: "confirmar_banco", pacote, forma: "dinheiro", centavos: 12500 })).status, 200);
+  assert.deepEqual(chamadas.shift(), ["cooperativa_confirmar_recebimento_direto", {
+    p_pacote: pacote, p_admin: usuario, p_forma: "dinheiro", p_referencia: null, p_total_centavos: 12500,
+  }]);
+
+  assert.equal((await enviar({ acao: "liberar_gratuidade", pacote, admin: "outra-conta" })).status, 200);
+  assert.deepEqual(chamadas.shift(), ["cooperativa_liberar_gratuidade", {
+    p_pacote: pacote, p_admin: usuario,
+  }]);
+});

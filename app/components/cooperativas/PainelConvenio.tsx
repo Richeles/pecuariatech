@@ -13,8 +13,8 @@ type Pacote = {
   preco_base_negociado: boolean;
   preco_vaga_centavos: number;
   total_centavos: number;
-  meio_pagamento: "mercadopago" | "banco";
-  pago_em: string | null;
+  meio_pagamento: "mercadopago" | "banco" | "gratuidade";
+  pagamento_direto_forma: "dinheiro" | "pix" | "transferencia" | null;
   expira_em: string | null;
   suspenso_em: string | null;
   checkout_url: string | null;
@@ -25,6 +25,7 @@ type Resposta = { erro?: string; mensagem?: string; id?: string; pacotes?: Pacot
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const campo = "w-full rounded-lg border border-emerald-800 bg-[#102d21] px-3 py-2 text-white";
 const botao = "inline-flex rounded-lg bg-emerald-400 px-4 py-2 font-bold text-[#102d21] hover:bg-emerald-300 disabled:opacity-50";
+const formasDiretas = { dinheiro: "Dinheiro", pix: "Pix direto", transferencia: "Transferência bancária" };
 
 async function chamada(url: string, init?: RequestInit) {
   const response = await fetch(url, { cache: "no-store", ...init });
@@ -45,6 +46,7 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
   const [vagas, setVagas] = useState(50);
   const [meses, setMeses] = useState<6 | 12>(12);
   const [desconto, setDesconto] = useState(descontoSugerido(50, 12));
+  const [meio, setMeio] = useState("banco");
   const [ocupado, setOcupado] = useState(false);
   const [mensagem, setMensagem] = useState("");
   const [erro, setErro] = useState("");
@@ -53,8 +55,9 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
   const pacoteId = pacote?.id;
   const carteira = detalhes?.id === pacoteId && detalhes?.pagina === pagina ? detalhes : null;
   const convites = carteira?.convites;
-  const ativo = Boolean(pacote?.pago_em && pacote.expira_em && !pacote.suspenso_em &&
+  const ativo = Boolean(pacote?.expira_em && !pacote.suspenso_em &&
     Date.parse(pacote.expira_em) > Date.now());
+  const pacoteGratuito = pacote?.meio_pagamento === "gratuidade";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -109,8 +112,8 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
     }
     void enviar({
       acao: "criar", nome: dados.get("nome"), email: dados.get("email"), vagas, desconto,
-      meses, meio: dados.get("meio"), baseCentavos,
-    }, "Pacote criado. As vagas aguardam pagamento.");
+      meses, meio, baseCentavos,
+    }, meio === "gratuidade" ? "Pacote gratuito criado. As vagas aguardam sua autorização." : "Pacote criado. As vagas aguardam pagamento.");
   }
 
   async function copiar(texto: string) {
@@ -154,14 +157,14 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
               {TAMANHOS.map(tamanho => <option key={tamanho} value={tamanho} />)}
             </datalist>
           </label>
-          <label>Desconto aprovado (%)
+          {meio !== "gratuidade" && <><label>Desconto aprovado (%)
             <input className={campo} type="number" min={0} max={99} required value={desconto}
               onChange={event => setDesconto(Number(event.target.value))} />
           </label>
           <label>Preço-base negociado por vaga (opcional)
             <input className={campo} name="base" inputMode="decimal" placeholder="Em branco para usar o preço vigente" />
-          </label>
-          <label>Vigência a partir do pagamento
+          </label></>}
+          <label>{meio === "gratuidade" ? "Vigência a partir da liberação" : "Vigência a partir do pagamento"}
             <select className={campo} value={meses} onChange={event => {
               const prazo = event.target.value === "6" ? 6 : 12;
               setMeses(prazo);
@@ -170,10 +173,11 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
               <option value="6">6 meses</option><option value="12">12 meses</option>
             </select>
           </label>
-          <label>Pagamento
-            <select className={campo} name="meio">
-              <option value="banco">Transferência bancária</option>
+          <label>Modalidade
+            <select className={campo} value={meio} onChange={event => setMeio(event.target.value)}>
+              <option value="banco">Pagamento direto</option>
               <option value="mercadopago">Checkout Mercado Pago</option>
+              <option value="gratuidade">Gratuidade integral</option>
             </select>
           </label>
           <button type="submit" className={botao + " justify-self-start"} disabled={ocupado}>Criar pacote</button>
@@ -198,15 +202,18 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
           <p className="font-bold">
             Dominus 360° · {pacote.vagas} vagas · {pacote.meses} meses · {pacote.desconto}% de desconto
           </p>
-          <p>Base {pacote.preco_base_negociado ? "negociada" : "de tabela"} por vaga de {moeda.format(pacote.preco_base_centavos / 100)}. Com desconto, {moeda.format(pacote.preco_vaga_centavos / 100)} por vaga · <strong>{moeda.format(pacote.total_centavos / 100)} no pacote</strong></p>
-          <p>{pacote.suspenso_em ? "Pacote suspenso" : ativo ? "Pagamento confirmado" : pacote.pago_em ? "Vigência encerrada" : "Aguardando pagamento"}</p>
+          {pacoteGratuito ? <p>Gratuidade integral · <strong>{moeda.format(pacote.total_centavos / 100)} no pacote</strong></p> : (
+            <p>Base {pacote.preco_base_negociado ? "negociada" : "de tabela"} por vaga de {moeda.format(pacote.preco_base_centavos / 100)}. Com desconto, {moeda.format(pacote.preco_vaga_centavos / 100)} por vaga · <strong>{moeda.format(pacote.total_centavos / 100)} no pacote</strong></p>
+          )}
+          <p>{pacote.suspenso_em ? "Pacote suspenso" : ativo ? (pacoteGratuito ? "Gratuidade liberada" : "Pagamento confirmado") : pacote.expira_em ? "Vigência encerrada" : pacoteGratuito ? "Aguardando autorização" : "Aguardando pagamento"}</p>
+          {pacote.pagamento_direto_forma && <p>Recebimento registrado em {formasDiretas[pacote.pagamento_direto_forma].toLowerCase()}.</p>}
           {pacote.expira_em && <p>Vigência até {new Date(pacote.expira_em).toLocaleDateString("pt-BR")}</p>}
           {admin && <button type="button" className="underline" onClick={() => {
             const caminho = painelCooperativaPath(lang, pacote.id);
             void copiar(new URL(caminho, window.location.origin).href);
           }}>Copiar acesso da cooperativa a este pacote</button>}
 
-          {!pacote.pago_em && !pacote.suspenso_em && (
+          {!pacote.expira_em && !pacote.suspenso_em && (
             pacote.meio_pagamento === "mercadopago" ? (
               pacote.checkout_url ? (
                 <div className="flex flex-wrap gap-3">
@@ -229,6 +236,11 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
                   Gerar link de pagamento
                 </button>
               ) : <p>Aguarde a emissão do link de pagamento.</p>
+            ) : pacoteGratuito ? (
+              admin && <button type="button" className={botao} disabled={ocupado}
+                onClick={() => void enviar({ acao: "liberar_gratuidade", pacote: pacote.id }, "Gratuidade autorizada. Vagas liberadas.")}>
+                Liberar {pacote.vagas} vagas gratuitas
+              </button>
             ) : admin ? (
               <form className="grid gap-3 sm:grid-cols-2" onSubmit={event => {
                 event.preventDefault();
@@ -239,15 +251,22 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
                   return;
                 }
                 void enviar({
-                  acao: "confirmar_banco", pacote: pacote.id, referencia: dados.get("referencia"),
+                  acao: "confirmar_banco", pacote: pacote.id, referencia: dados.get("referencia"), forma: dados.get("forma"),
                   centavos: valor,
                 }, "Recebimento registrado. Vagas liberadas.");
               }}>
-                <label>Referência bancária <input className={campo} name="referencia" required minLength={3} maxLength={128} /></label>
+                <label>Forma de recebimento
+                  <select className={campo} name="forma" defaultValue="dinheiro">
+                    {Object.entries(formasDiretas).map(([codigo, rotulo]) => <option key={codigo} value={codigo}>{rotulo}</option>)}
+                  </select>
+                </label>
+                <label>Referência ou recibo (opcional em dinheiro)
+                  <input className={campo} name="referencia" minLength={3} maxLength={128} />
+                </label>
                 <label>Valor recebido em reais <input className={campo} name="valor" inputMode="decimal" required /></label>
                 <button className={botao + " justify-self-start"} disabled={ocupado}>Confirmar recebimento</button>
               </form>
-            ) : <p>Combine a transferência com a PecuariaTech. Os convites aparecem após a confirmação do recebimento.</p>
+            ) : <p>Combine o pagamento direto com a PecuariaTech. Os convites aparecem após a confirmação do recebimento.</p>
           )}
 
           {carteira && <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">

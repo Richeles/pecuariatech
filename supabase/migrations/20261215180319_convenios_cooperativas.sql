@@ -5,14 +5,18 @@ create table public.cooperativa_pacotes (
   criado_por uuid not null references auth.users(id),
   vagas integer not null check (vagas > 0),
   meses integer not null check (meses in (6, 12)),
-  desconto integer not null check (desconto between 0 and 99),
+  desconto integer not null check (desconto between 0 and 100),
   preco_base_centavos integer not null check (preco_base_centavos > 0),
   preco_base_negociado boolean not null default false,
-  preco_vaga_centavos integer not null check (preco_vaga_centavos > 0),
+  preco_vaga_centavos integer not null check (preco_vaga_centavos >= 0),
   total_centavos bigint generated always as (preco_vaga_centavos::bigint * vagas) stored,
-  meio_pagamento text not null check (meio_pagamento in ('mercadopago', 'banco')),
+  meio_pagamento text not null check (meio_pagamento in ('mercadopago', 'banco', 'gratuidade')),
   pagamento_referencia text,
   pago_em timestamptz,
+  pagamento_direto_forma text check (pagamento_direto_forma in ('dinheiro', 'pix', 'transferencia')),
+  pagamento_direto_confirmado_por uuid references auth.users(id),
+  gratuidade_liberada_em timestamptz,
+  gratuidade_liberada_por uuid references auth.users(id),
   expira_em timestamptz,
   suspenso_em timestamptz,
   checkout_iniciado_em timestamptz,
@@ -20,8 +24,21 @@ create table public.cooperativa_pacotes (
   criado_em timestamptz not null default now(),
   unique (meio_pagamento, pagamento_referencia),
   check (total_centavos <= 9007199254740991),
-  check ((pago_em is null and expira_em is null and pagamento_referencia is null) or
-         (pago_em is not null and expira_em is not null and expira_em > pago_em and pagamento_referencia is not null))
+  check ((meio_pagamento = 'gratuidade' and desconto = 100 and preco_vaga_centavos = 0) or
+         (meio_pagamento <> 'gratuidade' and desconto < 100 and preco_vaga_centavos > 0)),
+  check ((pagamento_direto_forma is null and pagamento_direto_confirmado_por is null) or
+         (meio_pagamento = 'banco' and pago_em is not null and
+          pagamento_direto_forma is not null and pagamento_direto_confirmado_por is not null)),
+  check (
+    (expira_em is null and pago_em is null and pagamento_referencia is null and
+     gratuidade_liberada_em is null and gratuidade_liberada_por is null) or
+    (meio_pagamento <> 'gratuidade' and pago_em is not null and pagamento_referencia is not null and
+     expira_em is not null and expira_em > pago_em and
+     gratuidade_liberada_em is null and gratuidade_liberada_por is null) or
+    (meio_pagamento = 'gratuidade' and pago_em is null and pagamento_referencia is null and
+     gratuidade_liberada_em is not null and gratuidade_liberada_por is not null and
+     expira_em is not null and expira_em > gratuidade_liberada_em)
+  )
 );
 
 create index cooperativa_pacotes_operador_idx on public.cooperativa_pacotes (operador_id, criado_em desc);
@@ -79,7 +96,10 @@ begin
     raise exception using message = 'operador_sem_conta_confirmada', errcode = 'P0001';
   end if;
 
-  if p_meses is null or p_meses not in (6, 12) or p_desconto is null or p_desconto not between 0 and 99 then
+  if p_meses is null or p_meses not in (6, 12) or p_desconto is null or
+     p_meio is null or p_meio not in ('mercadopago', 'banco', 'gratuidade') or
+     (p_meio = 'gratuidade' and p_desconto <> 100) or
+     (p_meio <> 'gratuidade' and p_desconto not between 0 and 99) then
     raise exception using message = 'pacote_invalido', errcode = 'P0001';
   end if;
 
@@ -90,7 +110,7 @@ begin
       from public.planos_precos where plano_codigo = 'premium_dominus' and ativo and preco_anual > 0;
   end if;
   preco := round(base::numeric * (100 - p_desconto) / 100)::integer;
-  if p_vagas <= 0 or preco <= 0 or p_vagas::bigint * preco > 9007199254740991 then
+  if p_vagas <= 0 or (p_meio <> 'gratuidade' and preco <= 0) or p_vagas::bigint * preco > 9007199254740991 then
     raise exception using message = 'total_pacote_invalido', errcode = 'P0001';
   end if;
 
@@ -114,7 +134,7 @@ declare
   instante timestamptz := now();
 begin
   select * into pacote from public.cooperativa_pacotes where id = p_pacote for update;
-  if pacote.id is null or p_meio is distinct from pacote.meio_pagamento
+  if pacote.id is null or p_meio is distinct from pacote.meio_pagamento or p_meio not in ('mercadopago', 'banco')
      or p_total_centavos is distinct from pacote.total_centavos
      or p_referencia is null or length(btrim(p_referencia)) not between 3 and 128 then
     return false;
@@ -136,6 +156,69 @@ begin
   return true;
 exception when unique_violation then
   return false;
+end;
+$$;
+
+create function public.cooperativa_confirmar_recebimento_direto(
+  p_pacote uuid, p_admin uuid, p_forma text, p_referencia text, p_total_centavos bigint
+) returns boolean
+language plpgsql
+security invoker set search_path = ''
+as $$
+declare
+  pacote public.cooperativa_pacotes;
+  referencia text := nullif(btrim(p_referencia), '');
+begin
+  if p_admin is null or p_forma is null or p_forma not in ('dinheiro', 'pix', 'transferencia') then
+    return false;
+  end if;
+  if p_forma = 'dinheiro' and referencia is null then
+    referencia := 'DINHEIRO-' || p_pacote::text;
+  end if;
+
+  select * into pacote from public.cooperativa_pacotes where id = p_pacote for update;
+  if pacote.id is null or pacote.meio_pagamento <> 'banco' or pacote.suspenso_em is not null or
+     p_total_centavos is distinct from pacote.total_centavos or
+     referencia is null or length(referencia) not between 3 and 128 then
+    return false;
+  end if;
+  if pacote.pago_em is not null then
+    return pacote.pagamento_direto_forma is not distinct from p_forma and
+           pacote.pagamento_referencia = referencia;
+  end if;
+
+  if not public.cooperativa_confirmar_pagamento(p_pacote, 'banco', referencia, p_total_centavos) then
+    return false;
+  end if;
+  update public.cooperativa_pacotes
+    set pagamento_direto_forma = p_forma, pagamento_direto_confirmado_por = p_admin
+    where id = p_pacote;
+  return true;
+end;
+$$;
+
+create function public.cooperativa_liberar_gratuidade(p_pacote uuid, p_admin uuid)
+returns boolean
+language plpgsql
+security invoker set search_path = ''
+as $$
+declare
+  pacote public.cooperativa_pacotes;
+  instante timestamptz := now();
+begin
+  select * into pacote from public.cooperativa_pacotes where id = p_pacote for update;
+  if p_admin is null or pacote.id is null or pacote.meio_pagamento <> 'gratuidade' or
+     pacote.suspenso_em is not null then
+    return false;
+  end if;
+  if pacote.gratuidade_liberada_em is not null then return true; end if;
+
+  update public.cooperativa_pacotes
+    set gratuidade_liberada_em = instante,
+        gratuidade_liberada_por = p_admin,
+        expira_em = instante + make_interval(months => pacote.meses)
+    where id = p_pacote;
+  return true;
 end;
 $$;
 
@@ -179,7 +262,7 @@ begin
   if pacote.id is null then
     raise exception using message = 'pacote_indisponivel', errcode = 'P0001';
   end if;
-  if pacote.pago_em is null or pacote.expira_em <= now() or pacote.suspenso_em is not null then
+  if pacote.expira_em is null or pacote.expira_em <= now() or pacote.suspenso_em is not null then
     raise exception using message = 'pacote_inativo', errcode = 'P0001';
   end if;
 
@@ -232,7 +315,7 @@ begin
   select p.* into pacote from public.cooperativa_pacotes p
     join public.cooperativa_convites c on c.pacote_id = p.id
     where c.id = p_codigo for update of p;
-  if pacote.id is null or pacote.pago_em is null or pacote.expira_em <= now() or pacote.suspenso_em is not null then
+  if pacote.id is null or pacote.expira_em is null or pacote.expira_em <= now() or pacote.suspenso_em is not null then
     return false;
   end if;
 
@@ -256,12 +339,13 @@ as $$
   select max(p.expira_em)
   from public.cooperativa_convites c
   join public.cooperativa_pacotes p on p.id = c.pacote_id
-  where c.resgatado_por = p_usuario and p.pago_em is not null
-    and p.expira_em > now() and p.suspenso_em is null;
+  where c.resgatado_por = p_usuario and p.expira_em > now() and p.suspenso_em is null;
 $$;
 
 revoke execute on function public.cooperativa_criar_pacote(text,text,uuid,integer,integer,integer,text,integer),
   public.cooperativa_confirmar_pagamento(uuid,text,text,bigint),
+  public.cooperativa_confirmar_recebimento_direto(uuid,uuid,text,text,bigint),
+  public.cooperativa_liberar_gratuidade(uuid,uuid),
   public.cooperativa_reverter_pagamento(uuid,text,bigint),
   public.cooperativa_gerar_convites(uuid,uuid,text[]),
   public.cooperativa_revogar_convite(uuid,uuid),
@@ -271,6 +355,8 @@ revoke execute on function public.cooperativa_criar_pacote(text,text,uuid,intege
 
 grant execute on function public.cooperativa_criar_pacote(text,text,uuid,integer,integer,integer,text,integer),
   public.cooperativa_confirmar_pagamento(uuid,text,text,bigint),
+  public.cooperativa_confirmar_recebimento_direto(uuid,uuid,text,text,bigint),
+  public.cooperativa_liberar_gratuidade(uuid,uuid),
   public.cooperativa_reverter_pagamento(uuid,text,bigint),
   public.cooperativa_gerar_convites(uuid,uuid,text[]),
   public.cooperativa_revogar_convite(uuid,uuid),

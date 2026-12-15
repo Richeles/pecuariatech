@@ -42,17 +42,18 @@ export async function POST(request: NextRequest) {
     if (body?.acao === "criar") {
       const email = emailConvenio(body.email);
       const nome = typeof body.nome === "string" ? body.nome.trim() : "";
-      const base = body.baseCentavos ?? null;
+      const gratuidade = body.meio === "gratuidade";
+      const base = gratuidade ? null : body.baseCentavos ?? null;
       if (!email || nome.length < 2 || nome.length > 120 || !Number.isInteger(body.vagas) ||
           body.vagas < 1 || body.vagas > 2147483647 ||
           (base !== null && (!Number.isInteger(base) || base <= 0 || base > 2147483647)) ||
-          ![6, 12].includes(body.meses) || !Number.isInteger(body.desconto) ||
-          body.desconto < 0 || body.desconto > 99 || !["mercadopago", "banco"].includes(body.meio)) {
+          ![6, 12].includes(body.meses) || !["mercadopago", "banco", "gratuidade"].includes(body.meio) ||
+          (!gratuidade && (!Number.isInteger(body.desconto) || body.desconto < 0 || body.desconto > 99))) {
         return convenioJson({ erro: "Confira o nome, o e-mail, o lote, o prazo, o desconto e a forma de pagamento." }, 400);
       }
       const { data, error } = await db.rpc("cooperativa_criar_pacote", {
         p_nome: nome, p_email: email, p_admin: admin.userId, p_vagas: body.vagas,
-        p_meses: body.meses, p_desconto: body.desconto, p_meio: body.meio, p_preco_base_centavos: base,
+        p_meses: body.meses, p_desconto: gratuidade ? 100 : body.desconto, p_meio: body.meio, p_preco_base_centavos: base,
       });
       if (error?.message === "operador_sem_conta_confirmada") {
         return convenioJson({ erro: "O responsável precisa ter uma conta PecuariaTech com e-mail confirmado." }, 409);
@@ -81,15 +82,29 @@ export async function POST(request: NextRequest) {
     }
 
     if (body.acao === "confirmar_banco") {
+      const forma = body.forma ?? "transferencia";
       const ref = typeof body.referencia === "string" ? body.referencia.trim() : "";
-      if (ref.length < 3 || ref.length > 128 || !Number.isSafeInteger(body.centavos) || body.centavos <= 0) {
-        return convenioJson({ erro: "Informe a referência bancária e o valor recebido." }, 400);
+      if (!["dinheiro", "pix", "transferencia"].includes(forma) || ref.length > 128 ||
+          ((forma !== "dinheiro" || ref) && ref.length < 3) ||
+          !Number.isSafeInteger(body.centavos) || body.centavos <= 0) {
+        return convenioJson({ erro: "Confira a forma de recebimento, a referência e o valor recebido." }, 400);
       }
-      const { data, error } = await db.rpc("cooperativa_confirmar_pagamento", {
-        p_pacote: body.pacote, p_meio: "banco", p_referencia: ref, p_total_centavos: body.centavos,
+      const { data, error } = await db.rpc("cooperativa_confirmar_recebimento_direto", {
+        p_pacote: body.pacote, p_admin: admin.userId, p_forma: forma,
+        p_referencia: ref || null, p_total_centavos: body.centavos,
       });
       if (error) throw error;
       return data === true ? convenioJson({ ok: true }) : convenioJson({ erro: "Valor, referência ou modalidade não correspondem à cobrança." }, 409);
+    }
+
+    if (body.acao === "liberar_gratuidade") {
+      const { data, error } = await db.rpc("cooperativa_liberar_gratuidade", {
+        p_pacote: body.pacote, p_admin: admin.userId,
+      });
+      if (error) throw error;
+      return data === true
+        ? convenioJson({ mensagem: "Gratuidade autorizada. Vagas liberadas." })
+        : convenioJson({ erro: "O pacote selecionado não está disponível para gratuidade." }, 409);
     }
 
     return convenioJson({ erro: "Ação inválida." }, 400);
