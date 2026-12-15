@@ -16,7 +16,8 @@
   "git": {
     "deploymentEnabled": {
       "feat/nura-importacao-operacional": false,
-      "fix/nura-formatos-importacao": false
+      "fix/nura-formatos-importacao": false,
+      "fix/prazo-pix-migracao-20261215": false
     }
   }
 }
