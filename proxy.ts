@@ -69,6 +69,7 @@ export async function proxy(request: NextRequest) {
     "/checkout",
     "/cadastro",
     "/reset-password",
+    "/cooperativa",
   ];
 
   const isPublic = publicRoutes.some(

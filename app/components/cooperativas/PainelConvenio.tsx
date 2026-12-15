@@ -1,0 +1,294 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { conviteCooperativaPath, descontoSugerido, lerReais, TAMANHOS } from "@/app/lib/cooperativas/pacotes";
+
+type Pacote = {
+  id: string;
+  nome: string;
+  vagas: number;
+  meses: number;
+  desconto: number;
+  preco_base_centavos: number;
+  preco_base_negociado: boolean;
+  preco_vaga_centavos: number;
+  total_centavos: number;
+  meio_pagamento: "mercadopago" | "banco";
+  pago_em: string | null;
+  expira_em: string | null;
+  suspenso_em: string | null;
+  checkout_url: string | null;
+};
+type Convite = { id: string; email: string; resgatado_em: string | null };
+type Resposta = { erro?: string; pacotes?: Pacote[]; convites?: Convite[]; total?: number; ativadas?: number };
+
+const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const campo = "w-full rounded-lg border border-emerald-800 bg-[#102d21] px-3 py-2 text-white";
+const botao = "inline-flex rounded-lg bg-emerald-400 px-4 py-2 font-bold text-[#102d21] hover:bg-emerald-300 disabled:opacity-50";
+
+async function chamada(url: string, init?: RequestInit) {
+  const response = await fetch(url, { cache: "no-store", ...init });
+  const data: Resposta = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.erro ?? "Serviço indisponível. Tente novamente.");
+  return data;
+}
+
+export default function PainelConvenio({ admin = false, lang = "pt" }: { admin?: boolean; lang?: "pt" | "es" }) {
+  const api = admin ? "/api/admin/cooperativas" : "/api/cooperativas";
+  const [pacotes, setPacotes] = useState<Pacote[]>([]);
+  const [id, setId] = useState("");
+  const [detalhes, setDetalhes] = useState<{ id: string; pagina: number; convites: Convite[]; total: number; ativadas: number } | null>(null);
+  const [pagina, setPagina] = useState(0);
+  const [atualizacao, setAtualizacao] = useState(0);
+  const [vagas, setVagas] = useState(50);
+  const [meses, setMeses] = useState<6 | 12>(12);
+  const [desconto, setDesconto] = useState(descontoSugerido(50, 12));
+  const [ocupado, setOcupado] = useState(false);
+  const [mensagem, setMensagem] = useState("");
+  const [erro, setErro] = useState("");
+
+  const pacote = pacotes.find(item => item.id === id) ?? pacotes[0];
+  const pacoteId = pacote?.id;
+  const carteira = detalhes?.id === pacoteId && detalhes?.pagina === pagina ? detalhes : null;
+  const convites = carteira?.convites;
+  const ativo = Boolean(pacote?.pago_em && pacote.expira_em && !pacote.suspenso_em &&
+    Date.parse(pacote.expira_em) > Date.now());
+
+  useEffect(() => {
+    const controller = new AbortController();
+    chamada(api, { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) {
+        setPacotes(data.pacotes ?? []);
+      }
+    }).catch(error => {
+      if (!controller.signal.aborted) setErro(error.message);
+    });
+    return () => controller.abort();
+  }, [api, atualizacao]);
+
+  useEffect(() => {
+    if (!pacoteId) return;
+    const controller = new AbortController();
+    chamada(`${api}?pacote=${pacoteId}&pagina=${pagina}`, { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) {
+        setDetalhes({ id: pacoteId, pagina, convites: data.convites ?? [], total: data.total ?? 0, ativadas: data.ativadas ?? 0 });
+      }
+    }).catch(error => {
+      if (!controller.signal.aborted) setErro(error.message);
+    });
+    return () => controller.abort();
+  }, [api, pacoteId, pagina, atualizacao]);
+
+  async function enviar(acao: Record<string, unknown>, sucesso: string) {
+    setOcupado(true);
+    setMensagem("");
+    setErro("");
+    try {
+      await chamada(api, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(acao) });
+      setId(acao.acao === "criar" ? "" : pacoteId ?? "");
+      setPagina(0);
+      setMensagem(sucesso);
+      setAtualizacao(versao => versao + 1);
+    } catch (error) {
+      setErro(error instanceof Error ? error.message : "Falha ao salvar.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  function criarPacote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const dados = new FormData(event.currentTarget);
+    const base = String(dados.get("base") ?? "").trim();
+    const baseCentavos = lerReais(base);
+    if (base && !baseCentavos) {
+      setErro("Informe o preço-base por vaga em reais, com até duas casas decimais.");
+      return;
+    }
+    void enviar({
+      acao: "criar", nome: dados.get("nome"), email: dados.get("email"), vagas, desconto,
+      meses, meio: dados.get("meio"), baseCentavos,
+    }, "Pacote criado. As vagas aguardam pagamento.");
+  }
+
+  async function copiar(texto: string) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setMensagem("Copiado.");
+    } catch {
+      setMensagem(texto);
+    }
+  }
+
+  function linkConvite(codigo: string) {
+    const caminho = conviteCooperativaPath(lang, codigo);
+    return caminho ? new URL(caminho, window.location.origin).href : "";
+  }
+
+  return (
+    <main className="mx-auto max-w-5xl space-y-5 p-5 text-emerald-50">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl font-black">{admin ? "Convênios com cooperativas" : "Painel da cooperativa"}</h1>
+        <button type="button" className={botao} onClick={() => { setErro(""); setAtualizacao(v => v + 1); }}>
+          Atualizar
+        </button>
+      </header>
+
+      {erro && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-950 p-3">{erro}</p>}
+      {mensagem && <p role="status" className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-emerald-950 p-3">{mensagem}</p>}
+
+      {admin && (
+        <form onSubmit={criarPacote} className="grid gap-3 rounded-xl border border-emerald-800 p-4 sm:grid-cols-2">
+          <label>Cooperativa <input className={campo} name="nome" required minLength={2} maxLength={120} /></label>
+          <label>E-mail do responsável <input className={campo} name="email" type="email" required maxLength={254} /></label>
+          <label>Quantidade de vagas
+            <input className={campo} type="number" min={1} max={2147483647} required list="tamanhos-convenio"
+              value={vagas || ""} onChange={event => {
+              const quantidade = Number(event.target.value);
+              setVagas(quantidade);
+              setDesconto(descontoSugerido(quantidade, meses));
+            }} />
+            <datalist id="tamanhos-convenio">
+              {TAMANHOS.map(tamanho => <option key={tamanho} value={tamanho} />)}
+            </datalist>
+          </label>
+          <label>Desconto aprovado (%)
+            <input className={campo} type="number" min={0} max={99} required value={desconto}
+              onChange={event => setDesconto(Number(event.target.value))} />
+          </label>
+          <label>Preço-base negociado por vaga (opcional)
+            <input className={campo} name="base" inputMode="decimal" placeholder="Em branco para usar o preço vigente" />
+          </label>
+          <label>Vigência a partir do pagamento
+            <select className={campo} value={meses} onChange={event => {
+              const prazo = event.target.value === "6" ? 6 : 12;
+              setMeses(prazo);
+              setDesconto(descontoSugerido(vagas, prazo));
+            }}>
+              <option value="6">6 meses</option><option value="12">12 meses</option>
+            </select>
+          </label>
+          <label>Pagamento
+            <select className={campo} name="meio">
+              <option value="banco">Transferência bancária</option>
+              <option value="mercadopago">Checkout Mercado Pago</option>
+            </select>
+          </label>
+          <button type="submit" className={botao + " justify-self-start"} disabled={ocupado}>Criar pacote</button>
+        </form>
+      )}
+
+      {pacote && (
+        <section className="space-y-4 rounded-xl border border-emerald-800 p-4">
+          <label className="block">Pacote
+            <select className={campo} value={pacote.id}
+              onChange={event => { setId(event.target.value); setPagina(0); setErro(""); setMensagem(""); }}>
+              {pacotes.map(item => <option key={item.id} value={item.id}>{item.nome} · {item.vagas} vagas · {item.id.slice(0, 8)}</option>)}
+            </select>
+          </label>
+          <p className="font-bold">
+            Dominus 360° · {pacote.vagas} vagas · {pacote.meses} meses · {pacote.desconto}% de desconto
+          </p>
+          <p>Base {pacote.preco_base_negociado ? "negociada" : "de tabela"} por vaga de {moeda.format(pacote.preco_base_centavos / 100)}. Com desconto, {moeda.format(pacote.preco_vaga_centavos / 100)} por vaga · <strong>{moeda.format(pacote.total_centavos / 100)} no pacote</strong></p>
+          <p>{pacote.suspenso_em ? "Pacote suspenso" : ativo ? "Pagamento confirmado" : pacote.pago_em ? "Vigência encerrada" : "Aguardando pagamento"}</p>
+          {pacote.expira_em && <p>Vigência até {new Date(pacote.expira_em).toLocaleDateString("pt-BR")}</p>}
+          {admin && <Link href={`/${lang}/cooperativa`} className="underline">Endereço do painel da cooperativa</Link>}
+
+          {!pacote.pago_em && !pacote.suspenso_em && (
+            pacote.meio_pagamento === "mercadopago" ? (
+              pacote.checkout_url ? (
+                <div className="flex flex-wrap gap-3">
+                  <a href={pacote.checkout_url} className={botao}>Abrir link de pagamento</a>
+                  <button type="button" className="underline" onClick={() => void copiar(pacote.checkout_url ?? "")}>
+                    Copiar link de pagamento
+                  </button>
+                </div>
+              ) : admin ? (
+                <button type="button" className={botao} disabled={ocupado}
+                  onClick={() => void enviar({ acao: "checkout", pacote: pacote.id }, "Link de pagamento disponível.")}>
+                  Gerar link de pagamento
+                </button>
+              ) : <p>Aguarde a emissão do link de pagamento.</p>
+            ) : admin ? (
+              <form className="grid gap-3 sm:grid-cols-2" onSubmit={event => {
+                event.preventDefault();
+                const dados = new FormData(event.currentTarget);
+                const valor = lerReais(String(dados.get("valor") ?? ""));
+                if (!valor) {
+                  setErro("Informe o valor recebido em reais, com até duas casas decimais.");
+                  return;
+                }
+                void enviar({
+                  acao: "confirmar_banco", pacote: pacote.id, referencia: dados.get("referencia"),
+                  centavos: valor,
+                }, "Recebimento registrado. Vagas liberadas.");
+              }}>
+                <label>Referência bancária <input className={campo} name="referencia" required minLength={3} maxLength={128} /></label>
+                <label>Valor recebido em reais <input className={campo} name="valor" inputMode="decimal" required /></label>
+                <button className={botao + " justify-self-start"} disabled={ocupado}>Confirmar recebimento</button>
+              </form>
+            ) : <p>Combine a transferência com a PecuariaTech. Os convites aparecem após a confirmação do recebimento.</p>
+          )}
+
+          {carteira && (
+            <p>{carteira.ativadas} ativadas · {carteira.total - carteira.ativadas} reservadas · {pacote.vagas - carteira.total} disponíveis</p>
+          )}
+
+          {ativo && !admin && (
+            <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
+              event.preventDefault();
+              const dados = new FormData(event.currentTarget);
+              const emails = String(dados.get("emails") ?? "").trim().split(/[\s,;]+/);
+              void enviar({ acao: "convidar", pacote: pacote.id, emails },
+                "Convites disponíveis na lista para envio aos cooperados.");
+            }}>
+              <label className="flex-1">E-mails dos cooperados
+                <textarea className={campo} name="emails" required rows={3} maxLength={256000}
+                  placeholder="Cole um e-mail por linha" />
+              </label>
+              <button className={botao} disabled={ocupado}>Gerar convites</button>
+            </form>
+          )}
+
+          {ativo && !admin && convites?.some(convite => !convite.resgatado_em) && (
+            <button type="button" className="underline" onClick={() => {
+              const pendentes = convites.filter(convite => !convite.resgatado_em);
+              void copiar(pendentes.map(convite => `${convite.email} · ${linkConvite(convite.id)}`).join("\n"));
+            }}>Copiar convites pendentes desta página</button>
+          )}
+          {carteira && carteira.total > 1000 && (
+            <div className="flex items-center gap-4">
+              <button type="button" className={botao} disabled={pagina === 0} onClick={() => setPagina(p => p - 1)}>
+                Anterior
+              </button>
+              <span>Página {pagina + 1}</span>
+              <button type="button" className={botao} disabled={(pagina + 1) * 1000 >= carteira.total}
+                onClick={() => setPagina(p => p + 1)}>Próxima</button>
+            </div>
+          )}
+
+          {!!convites?.length && (
+            <ul className="max-h-96 space-y-2 overflow-auto">
+              {convites.map(convite => (
+                <li key={convite.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-emerald-950 p-3">
+                  <span className="break-all">{convite.email}</span>
+                  <span>{convite.resgatado_em ? "Ativado" : "Pendente"}</span>
+                  {ativo && !admin && !convite.resgatado_em && <>
+                    <button type="button" className="underline" onClick={() => void copiar(linkConvite(convite.id))}>
+                      Copiar link
+                    </button>
+                    <button type="button" className="underline" disabled={ocupado}
+                      onClick={() => void enviar({ acao: "cancelar", codigo: convite.id }, "Convite cancelado. Vaga disponível.")}>
+                      Cancelar convite
+                    </button>
+                  </>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </main>
+  );
+}
