@@ -7,16 +7,17 @@ import {
 } from "react";
 
 import { useSearchParams } from "next/navigation";
+import { checkoutPath, loginPath } from "@/app/lib/planos/fluxo-compra";
 
 import {
   getLangFromClient,
   t,
 } from "@/app/lib/i18n";
 
-export default function CheckoutClient() {
+export default function CheckoutClient({ locale }: { locale?: "pt" | "es" } = {}) {
   const params = useSearchParams();
 
-  const lang = getLangFromClient();
+  const lang = locale ?? getLangFromClient();
   const plano = params.get("plano");
   const periodo = params.get("periodo");
   const precoExibido = params.get("preco_exibido_centavos");
@@ -38,7 +39,7 @@ export default function CheckoutClient() {
 
     async function iniciarCheckout() {
       if (!plano || !periodo) {
-        window.location.href = "/planos";
+        window.location.replace(`/${lang}/planos`);
         return;
       }
 
@@ -82,14 +83,8 @@ export default function CheckoutClient() {
           if (
             response.status === 401
           ) {
-            const checkoutParams = new URLSearchParams({ plano, periodo });
-            if (precoExibido !== null) {
-              checkoutParams.set("preco_exibido_centavos", precoExibido);
-            }
-            const encodedNext = encodeURIComponent(`/checkout?${checkoutParams}`);
-
-            window.location.href =
-              `/${lang}/login?next=${encodedNext}`;
+            const destino = checkoutPath(lang, plano, periodo, precoExibido);
+            window.location.replace(loginPath(lang, destino ?? `/${lang}/planos`));
 
             return;
           }

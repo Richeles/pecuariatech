@@ -1,12 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import {
-  useRouter,
-  useSearchParams,
-} from "next/navigation";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import { createClient } from "@/app/lib/supabase-browser";
+import { checkoutPath, loginPath } from "@/app/lib/planos/fluxo-compra";
 
 const supabase = createClient();
 const ATTRIBUTION_STORAGE_KEY = "pecuariatech_attribution_v1";
@@ -34,8 +33,14 @@ function readStoredAttribution(): StoredAttribution {
 }
 
 export default function RegisterClient() {
-  const router = useRouter();
   const searchParams = useSearchParams();
+  const locale = searchParams.get("locale") === "es" ? "es" : "pt";
+  const destino = checkoutPath(
+    locale,
+    searchParams.get("plano"),
+    searchParams.get("periodo"),
+    searchParams.get("preco_exibido_centavos"),
+  ) ?? `/${locale}/planos`;
 
   const [pais, setPais] = useState("");
   const [tipoDocumento, setTipoDocumento] = useState("");
@@ -86,26 +91,6 @@ export default function RegisterClient() {
         return;
       }
 
-      /* ==========================================
-         INTENÇÃO COMERCIAL
-         Origem: Planos
-         X → Cadastro
-      ========================================== */
-
-      const plano =
-        searchParams.get("plano");
-
-      const periodo =
-        searchParams.get("periodo");
-
-      const localeParam =
-        searchParams.get("locale");
-
-      const locale =
-        localeParam === "es"
-          ? "es"
-          : "pt";
-
       // A indicação é opcional. Se o produtor navegou por outras páginas,
       // reaproveita a origem capturada na mesma aba. Falhas de storage não bloqueiam signup.
       const storedAttribution = readStoredAttribution();
@@ -134,6 +119,7 @@ export default function RegisterClient() {
       ========================================== */
 
       const {
+        data: signup,
         error: signUpError,
       } = await supabase.auth.signUp({
         email,
@@ -164,81 +150,28 @@ export default function RegisterClient() {
         // Signup already succeeded; a storage cleanup failure is non-blocking.
       }
 
-      /* ==========================================
-         DADOS DE ONBOARDING
-         Persistência auxiliar local
-      ========================================== */
+      try {
+        localStorage.setItem("pecuaria_nome", nome);
+        localStorage.setItem("pecuaria_pais", pais);
+        localStorage.setItem("pecuaria_tipo_documento", tipoDocumento);
+      } catch {
+        // O cadastro e a próxima etapa independem do armazenamento local.
+      }
 
-      localStorage.setItem(
-        "pecuaria_nome",
-        nome
-      );
-
-      localStorage.setItem(
-        "pecuaria_pais",
-        pais
-      );
-
-      localStorage.setItem(
-        "pecuaria_tipo_documento",
-        tipoDocumento
-      );
-
-      /* ==========================================
-         PRIMEIRA COMPRA
-         PLANOS → CADASTRO → SESSÃO → CHECKOUT
-      ========================================== */
-
-      if (plano && periodo) {
-        const loginResponse =
-          await fetch(
-            "/api/auth/login",
-            {
-              method: "POST",
-              headers: {
-                "Content-Type":
-                  "application/json",
-              },
-              credentials: "include",
-              body: JSON.stringify({
-                email,
-                password: senha,
-              }),
-            }
-          );
-
-        const loginBody =
-          await loginResponse
-            .json()
-            .catch(() => null);
-
-        if (!loginResponse.ok) {
-          setError(
-            loginBody?.error ||
-              "A conta foi criada, mas a sessão segura não pôde ser estabelecida para o checkout."
-          );
-
-          setLoading(false);
-          return;
-        }
-
-        const checkoutParams = new URLSearchParams({ plano, periodo });
-        const precoExibido = searchParams.get("preco_exibido_centavos");
-        if (precoExibido) {
-          checkoutParams.set("preco_exibido_centavos", precoExibido);
-        }
-
-        router.push(`/${locale}/checkout?${checkoutParams}`);
+      if (!signup.session) {
+        window.location.replace(loginPath(locale, destino, true));
         return;
       }
 
-      /* ==========================================
-         CADASTRO SEM COMPRA
-      ========================================== */
+      // O login existente grava a sessão nos cookies usados pelo servidor.
+      const login = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email, password: senha }),
+      }).catch(() => null);
 
-      router.push(
-        `/${locale}/login?confirm=true`
-      );
+      window.location.replace(login?.ok ? destino : loginPath(locale, destino));
     } catch (err) {
       console.error(
         "[REGISTER_RUNTIME]",
@@ -677,6 +610,12 @@ export default function RegisterClient() {
             : "Criar Conta"}
         </button>
       </form>
+      <p className="mt-5 text-center text-sm text-emerald-900">
+        {locale === "es" ? "¿Ya tienes una cuenta? " : "Já tem conta? "}
+        <Link href={loginPath(locale, destino)} className="font-semibold underline">
+          Entrar
+        </Link>
+      </p>
     </div>
   );
 }

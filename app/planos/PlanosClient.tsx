@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useOfertasComerciais } from "@/app/lib/planos/useOfertasComerciais";
+import { checkoutPath } from "@/app/lib/planos/fluxo-compra";
 import {
   useRouter,
   usePathname,
@@ -206,21 +207,8 @@ export default function PlanosClient({ readOnly = false }: { readOnly?: boolean 
   ========================================================= */
 
   function assinar(plano: string, precoCentavos: number) {
-    const locale =
-      pathname.startsWith("/es")
-        ? "es"
-        : "pt";
-
-    const cadastroUrl =
-      `/cadastro?plano=${encodeURIComponent(
-        plano
-      )}&periodo=${encodeURIComponent(
-        periodo
-      )}&locale=${encodeURIComponent(
-        locale
-      )}&preco_exibido_centavos=${precoCentavos}`;
-
-    router.push(cadastroUrl);
+    const destino = checkoutPath(lang, plano, periodo, String(precoCentavos));
+    if (destino) router.push(destino);
   }
 
   return (

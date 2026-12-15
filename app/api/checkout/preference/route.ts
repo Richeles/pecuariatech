@@ -455,6 +455,7 @@ export async function POST(
         failure: failureUrl,
         pending: pendingUrl,
       },
+      auto_return: "approved",
 
       notification_url:
         webhookUrl,

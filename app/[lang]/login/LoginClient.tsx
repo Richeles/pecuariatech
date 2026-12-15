@@ -5,9 +5,9 @@ import { useState } from "react";
 import Link from "next/link";
 
 import Image from "next/image";
+import { retornoInterno } from "@/app/lib/planos/fluxo-compra";
 
 import {
-  useRouter,
   usePathname,
   useSearchParams,
 } from "next/navigation";
@@ -16,20 +16,13 @@ import LanguageSwitcher
   from "@/app/components/i18n/LanguageSwitcher";
 
 export default function LoginClient() {
-  const router = useRouter();
-
   const pathname = usePathname();
 
   const searchParams =
     useSearchParams();
 
-  const nextUrl =
-    searchParams.get("next");
-
-  console.log(
-    "🚨 NEXT URL RECEBIDA:",
-    nextUrl
-  );
+  const nextUrl = retornoInterno(searchParams.get("next"));
+  const confirmacao = searchParams.get("confirm") === "true";
 
   const locale =
     pathname?.split("/")[1] || "pt";
@@ -181,17 +174,10 @@ export default function LoginClient() {
         return;
       }
 
-      console.log(
-        "[LOGIN_SSR_OK]"
-      );
-
-      await new Promise(
-        (resolve) =>
-          setTimeout(
-            resolve,
-            1200
-          )
-      );
+      if (nextUrl) {
+        window.location.replace(nextUrl);
+        return;
+      }
 
       const statusRes =
         await fetch(
@@ -209,22 +195,6 @@ export default function LoginClient() {
         "[LOGIN_STATUS]",
         status
       );
-
-      /* =========================================
-         RESPEITA NEXT URL
-      ========================================= */
-
-      if (nextUrl) {
-        console.log(
-          "[LOGIN_NEXT_URL]",
-          nextUrl
-        );
-
-        window.location.href =
-          nextUrl;
-
-        return;
-      }
 
       /* =========================================
          USUÁRIO COM ASSINATURA ATIVA
@@ -253,37 +223,8 @@ export default function LoginClient() {
         );
       }
 
-      if (rtvAuthorized) {
-        window.location.href =
-          locale === "es"
-            ? "/es/dashboard/rtv"
-            : "/pt/dashboard/rtv";
-
-        return;
-      }
-      if (status?.ativo) {
-        router.push(
-          locale === "es"
-            ? "/es/dashboard"
-            : "/pt/dashboard"
-        );
-      } else {
-        /* =======================================
-           USUÁRIO SEM ASSINATURA ATIVA
-        ======================================= */
-
-        console.warn(
-          "[LOGIN] Usuário sem assinatura ativa"
-        );
-
-        router.push(
-          locale === "es"
-            ? "/es/planos"
-            : "/pt/planos"
-        );
-      }
-
-      router.refresh();
+      const destino = rtvAuthorized ? "dashboard/rtv" : status?.ativo ? "dashboard" : "planos";
+      window.location.replace(`/${locale === "es" ? "es" : "pt"}/${destino}`);
     } catch (err) {
       console.error(
         "[LOGIN_ERROR]",
@@ -370,6 +311,13 @@ export default function LoginClient() {
 
         {/* FORM */}
 
+        {confirmacao && (
+          <p role="status" className="mt-5 rounded-lg bg-green-50 p-3 text-sm text-green-900">
+            {locale === "es"
+              ? "Si recibiste un correo de confirmación, confirma tu dirección antes de entrar."
+              : "Se recebeu um e-mail de confirmação, confirme seu endereço antes de entrar."}
+          </p>
+        )}
         <form
           onSubmit={handleLogin}
           className="mt-10 space-y-5"
