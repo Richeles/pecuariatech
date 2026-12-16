@@ -34,7 +34,7 @@ export default function ImportacaoOperacional(props: Props) {
     const cursor = sequencia.current;
     if (!cursor) return false;
     const resultado = await cursor.next();
-    if (resultado.done) {
+    if (resultado.done === true) {
       sequencia.current = null;
       setEmPartes(false);
       return false;
