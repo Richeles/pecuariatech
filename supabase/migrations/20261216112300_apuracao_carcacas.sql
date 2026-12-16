@@ -1,4 +1,4 @@
-create table public.engorda_apuracao_carcacas (
+create table if not exists public.engorda_apuracao_carcacas (
   user_id uuid not null,
   engorda_id uuid not null,
   data_abate date not null,

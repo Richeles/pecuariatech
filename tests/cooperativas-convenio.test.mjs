@@ -849,3 +849,42 @@ test("a apuração distingue os descartes, divergência e rendimento em peso", (
   assert.equal(validarApuracao({ ...base, carcaca_kg: 30000 }), false);
   assert.equal(validarApuracao({ ...base, data_abate: "2026-02-30" }), false);
 });
+
+
+test("a API de carcaças bloqueia outros planos e lotes de outro titular", async () => {
+  const lib = loadTypeScript("../app/lib/carcacas.ts");
+  let plano = "empresarial";
+  let actor = "non_rtv";
+  let leituras = 0;
+  const db = { from(tabela) {
+    assert.equal(tabela, "engorda");
+    leituras++;
+    return {
+      select() { return this; },
+      eq(campo, valor) { assert.equal(campo, "user_id"); assert.equal(valor, "titular"); return this; },
+      order(campo) { return campo === "id" ? Promise.resolve({ data: [{ id: pacote, lote: "A" }] }) : this; },
+    };
+  } };
+  const rota = loadTypeScript("../app/api/engorda/carcacas/route.ts", {
+    "@/app/api/_lib/requireNonRtvOperationalAccess": {
+      requireNonRtvOperationalAccess: async () => actor === "rtv"
+        ? { allowed: false, status: 403 } : { allowed: true, actor, userId: "titular" },
+    },
+    "@/app/lib/getStatusPlanoSSR": { getStatusPlanoSSR: async () => ({ ativo: true, plano }) },
+    "@/app/lib/carcacas": lib,
+    "@supabase/supabase-js": { createClient: () => db },
+  }, envTeste);
+  const consultar = (query = "") => rota.GET(new Request("https://pecuariatech.example/api/engorda/carcacas" + query));
+  assert.equal((await consultar()).status, 403);
+  plano = "premium_dominus";
+  actor = "rtv";
+  assert.equal((await consultar()).status, 403);
+  assert.equal(leituras, 0);
+
+  actor = "non_rtv";
+  assert.equal((await consultar("?lote=d4c92b15-aa85-4604-9cec-cf3f39271b87")).status, 404);
+  assert.deepEqual((await (await consultar()).json()).lotes, [{ id: pacote, lote: "A" }]);
+  actor = "admin_master";
+  plano = "empresarial";
+  assert.equal((await consultar()).status, 200);
+});
