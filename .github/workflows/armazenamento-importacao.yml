@@ -1,0 +1,59 @@
+name: Armazenamento temporário de importações
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/armazenamento-importacao.yml'
+      - 'app/**/armazenamento-importacao/**'
+      - 'app/api/admin/importacoes/armazenamento/**'
+      - 'app/services/importacao/armazenamento/**'
+      - 'tests/armazenamento-importacao.*'
+      - 'supabase/migrations/*importacao_armazenamento_piloto.sql'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  homologar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: teste-piloto
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Validar reserva e isolamento no PostgreSQL
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" mkdir -p /tmp/piloto/tests /tmp/piloto/supabase/migrations
+          docker cp tests/armazenamento-importacao.sql "$POSTGRES_CONTAINER:/tmp/piloto/tests/"
+          docker cp supabase/migrations/20261216150000_importacao_armazenamento_piloto.sql "$POSTGRES_CONTAINER:/tmp/piloto/supabase/migrations/"
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres -f /tmp/piloto/tests/armazenamento-importacao.sql
+      - name: Iniciar servidor compatível com S3 isolado
+        run: |
+          docker run --rm --detach --name pecuaria-s3-teste \
+            --publish 127.0.0.1:9000:9000 \
+            --env MINIO_ROOT_USER=teste-piloto \
+            --env MINIO_ROOT_PASSWORD=teste-piloto-sem-producao \
+            minio/minio:RELEASE.2025-04-22T22-12-26Z server /data
+          curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:9000/minio/health/ready
+      - name: Testar arquivo sintético de 2,5 GB, retomada e SHA-256
+        env:
+          PILOTO_TESTE_S3_ENDPOINT: http://127.0.0.1:9000
+          PILOTO_TESTE_BYTES: '2500000000'
+        run: node --test tests/armazenamento-importacao.test.cjs

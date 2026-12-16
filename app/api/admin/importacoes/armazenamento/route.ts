@@ -1,0 +1,198 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+import { carregarArmazenamentoB2 } from "@/app/services/importacao/armazenamento/b2";
+import {
+  bytesDaParte, DURACAO_ENVIO_MS, MAX_BYTES, partesParaConcluir, partesValidas,
+} from "@/app/services/importacao/armazenamento/partes";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const TABELA = "importacao_armazenamento_piloto";
+const CAMPOS = "id,bytes,sha256,fase,criado_em,upload_id,versao";
+const ID = /^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/;
+const HASH = /^[a-f\d]{64}$/;
+const TEMPO_PARA_CONCILIAR_RESERVA = 15 * 60 * 1000;
+
+type Fase = "reservado" | "enviando" | "finalizando" | "armazenado" | "cancelando" | "excluindo" | "liberado";
+type Sessao = {
+  id: string;
+  bytes: number;
+  sha256: string;
+  fase: Fase;
+  criado_em: string;
+  upload_id: string | null;
+  versao: string | null;
+};
+
+class Falha extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+function json(body: object, status = 200) {
+  return NextResponse.json(body, {
+    status, headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
+  });
+}
+
+function sessaoPublica({ id, bytes, sha256, fase, criado_em }: Sessao) {
+  return { id, bytes, sha256, fase, criado_em };
+}
+
+async function contexto() {
+  if (process.env.PILOTO_B2_ENABLED !== "1") throw new Falha("Piloto indisponível.", 404);
+  const auth = await requireAdminMaster();
+  if (auth.authorized === false) throw new Falha("Acesso restrito ao Admin Master.", auth.status);
+
+  const b2 = carregarArmazenamentoB2();
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!b2 || !url || !chave) throw new Falha("O armazenamento do piloto aguarda configuração.", 503);
+  const db = createClient(url, chave, { auth: { persistSession: false, autoRefreshToken: false } });
+  const titular = auth.userId;
+
+  async function ler(id: string) {
+    const { data, error } = await db.from(TABELA).select(CAMPOS).eq("titular", titular).eq("id", id).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Falha("Envio não encontrado.", 404);
+    return data as Sessao;
+  }
+
+  async function mudar(sessao: Sessao, fase: Fase, campos: Partial<Sessao> = {}) {
+    const { data, error } = await db.from(TABELA).update({ ...campos, fase })
+      .eq("titular", titular).eq("id", sessao.id).eq("fase", sessao.fase)
+      .select(CAMPOS).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Falha("O envio mudou de etapa. Atualize a sessão antes de continuar.", 409);
+    return data as Sessao;
+  }
+
+  return { b2, db, titular, ler, mudar };
+}
+
+function respostaDeErro(erro: unknown) {
+  if (erro instanceof Falha) return json({ erro: erro.message }, erro.status);
+  console.error("[PILOTO_B2]", erro instanceof Error ? erro.name : "falha_de_persistencia");
+  return json({ erro: "A operação não foi confirmada. Consulte a sessão antes de tentar novamente." }, 503);
+}
+
+export async function GET() {
+  try {
+    const { db, titular } = await contexto();
+    const { data, error } = await db.from(TABELA).select(CAMPOS).eq("titular", titular)
+      .neq("fase", "liberado").order("criado_em", { ascending: false }).limit(12);
+    if (error) throw error;
+    return json({ sessoes: ((data ?? []) as Sessao[]).map(sessaoPublica) });
+  } catch (erro) {
+    return respostaDeErro(erro);
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const { b2, db, titular, ler, mudar } = await contexto();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body.id !== "string" || !ID.test(body.id)) {
+      throw new Falha("Identificador de envio inválido.", 400);
+    }
+    const id: string = body.id;
+    const key = `piloto-importacao/${id}`;
+    if (body.acao === "iniciar") {
+      const { bytes, sha256 } = body;
+      if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_BYTES
+        || typeof sha256 !== "string" || !HASH.test(sha256)) {
+        throw new Falha("Arquivo ou identificação de conteúdo inválidos para o piloto.", 400);
+      }
+      const { data, error } = await db.rpc("reservar_importacao_armazenamento_piloto", {
+        p_id: id, p_titular: titular, p_bytes: bytes, p_sha256: sha256,
+      });
+      if (error) throw error;
+      if (data?.status === "cheio") throw new Falha("O piloto atingiu o limite de armazenamento. Aguarde uma vaga.", 429);
+      if (data?.status === "conflito") throw new Falha("Use uma nova sessão para esse arquivo.", 409);
+      let sessao = data?.sessao as Sessao | undefined;
+      if (!sessao) throw new Error("Reserva sem confirmação.");
+      if (data.status === "criado") {
+        const upload_id = await b2.iniciar(key);
+        sessao = await mudar(sessao, "enviando", { upload_id });
+      }
+      return json({ sessao: sessaoPublica(sessao) });
+    }
+
+    let sessao = await ler(id);
+    const idade = Date.now() - Date.parse(sessao.criado_em);
+    switch (body.acao) {
+      case "status": {
+        const partes = sessao.fase === "enviando"
+          ? [...partesValidas(sessao.bytes, await b2.partes(key, sessao.upload_id!)).keys()]
+          : [];
+        return json({ sessao: sessaoPublica(sessao), partes });
+      }
+      case "parte": {
+        if (sessao.fase !== "enviando" || idade >= DURACAO_ENVIO_MS) {
+          throw new Falha("A sessão deixou de aceitar partes. Consulte o andamento ou descarte o envio.", 409);
+        }
+        const bytes = bytesDaParte(sessao.bytes, body.numero);
+        if (!bytes) throw new Falha("Número de parte inválido.", 400);
+        return json({ url: await b2.assinarParte(key, sessao.upload_id!, body.numero, bytes) });
+      }
+      case "concluir": {
+        if (sessao.fase === "enviando") {
+          const partes = partesParaConcluir(sessao.bytes, await b2.partes(key, sessao.upload_id!));
+          if (!partes) throw new Falha("Algumas partes ainda precisam ser enviadas.", 409);
+          sessao = await mudar(sessao, "finalizando");
+        }
+        if (sessao.fase === "finalizando") {
+          let objeto = await b2.objeto(key);
+          if (!objeto) {
+            const partes = partesParaConcluir(sessao.bytes, await b2.partes(key, sessao.upload_id!));
+            if (!partes) throw new Falha("O armazenamento ainda não confirmou todas as partes.", 409);
+            await b2.concluir(key, sessao.upload_id!, partes);
+            objeto = await b2.objeto(key);
+          }
+          if (!objeto || objeto.bytes !== sessao.bytes) throw new Error("Tamanho final não confirmado.");
+          sessao = await mudar(sessao, "armazenado", { versao: objeto.versao });
+        }
+        if (sessao.fase !== "armazenado") throw new Falha("A sessão não pode ser concluída.", 409);
+        return json({ sessao: sessaoPublica(sessao) });
+      }
+      case "verificar": {
+        if (sessao.fase !== "armazenado") throw new Falha("Aguarde a confirmação do arquivo.", 409);
+        return json({ url: await b2.leitura(key, sessao.versao!) });
+      }
+      case "descartar": {
+        if (sessao.fase === "reservado" && idade < TEMPO_PARA_CONCILIAR_RESERVA) {
+          throw new Falha("A abertura do envio ainda pode estar em andamento. Volte em 15 minutos.", 409);
+        }
+        if (sessao.fase === "finalizando" && idade >= DURACAO_ENVIO_MS) {
+          const objeto = await b2.objeto(key);
+          sessao = objeto
+            ? await mudar(sessao, "excluindo", { versao: objeto.versao })
+            : await mudar(sessao, "cancelando");
+        }
+        if (sessao.fase === "reservado" || sessao.fase === "enviando") sessao = await mudar(sessao, "cancelando");
+        if (sessao.fase === "armazenado") sessao = await mudar(sessao, "excluindo");
+        if (sessao.fase === "cancelando") {
+          const pendentes = sessao.upload_id ? [sessao.upload_id] : await b2.pendentes(key);
+          for (const envio of pendentes) await b2.abortar(key, envio);
+          if ((await b2.pendentes(key)).length || await b2.objeto(key)) {
+            throw new Error("O descarte não foi confirmado pelo armazenamento.");
+          }
+          sessao = await mudar(sessao, "liberado", { upload_id: null });
+        }
+        if (sessao.fase === "excluindo") {
+          await b2.excluir(key, sessao.versao!);
+          sessao = await mudar(sessao, "liberado", { upload_id: null, versao: null });
+        }
+        if (sessao.fase !== "liberado") throw new Falha("Aguarde a conclusão para descartar o arquivo.", 409);
+        return json({ sessao: sessaoPublica(sessao) });
+      }
+      default:
+        throw new Falha("Operação inválida.", 400);
+    }
+  } catch (erro) {
+    return respostaDeErro(erro);
+  }
+}
