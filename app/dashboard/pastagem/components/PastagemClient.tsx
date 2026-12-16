@@ -6,6 +6,7 @@ import { useDashboard } from "../../DashboardContext";
 import PastagemPiquetesTable from "./PastagemPiquetesTable";
 import PastagemTriangulo360 from "./PastagemTriangulo360";
 import PastagemClima360 from "./PastagemClima360";
+import PastagemAnalise from "./PastagemAnalise";
 
 type Piquete = {
   id: string;
@@ -50,6 +51,7 @@ export default function PastagemClient() {
   const [pastagens, setPastagens] = useState<Pastagem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [analiseAberta, setAnaliseAberta] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -145,6 +147,14 @@ export default function PastagemClient() {
 
   const refresh = () => triggerDashboardRefresh();
 
+  if (analiseAberta) {
+    return (
+      <PastagemAnalise key={dashboardRefreshKey} onVoltar={() => setAnaliseAberta(false)}>
+        <PastagemClima360 pastagens={pastagens} onRefresh={refresh} />
+      </PastagemAnalise>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0F2A1A] via-[#1A3F2A] to-[#0F2A1A] p-4 md:p-8">
       <div className="mx-auto max-w-7xl space-y-8">
@@ -218,12 +228,18 @@ export default function PastagemClient() {
                   : "DADOS CARREGADOS DA API"}
             </span>
 
-            <Link
-              href="/dashboard/pastagem/piquetes/novo"
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#34D399] to-[#10B981] px-5 py-3 font-black text-[#0F2A1A] shadow-lg shadow-[#34D399]/20 transition hover:brightness-110"
-            >
-              + Novo Piquete
-            </Link>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={() => setAnaliseAberta(true)}
+                className="rounded-xl border border-emerald-400/40 px-5 py-3 font-bold text-emerald-100 hover:bg-emerald-900">
+                Análise da Pastagem
+              </button>
+              <Link
+                href="/dashboard/pastagem/piquetes/novo"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#34D399] to-[#10B981] px-5 py-3 font-black text-[#0F2A1A] shadow-lg shadow-[#34D399]/20 transition hover:brightness-110"
+              >
+                + Novo Piquete
+              </Link>
+            </div>
           </div>
         </section>
 

@@ -103,8 +103,8 @@ export default function MeatIntelligencePanel({ lang = "pt", expandido = false }
     <section className="rounded-3xl border border-emerald-400/25 bg-[#173828] p-5 text-emerald-50 sm:p-7">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-black text-white">Meat Intelligence</h2>
-          <p className="mt-1 font-semibold text-emerald-200">{labels.titulo}</p>
+          <h2 className="text-2xl font-black text-white">{expandido ? labels.titulo : "Meat Intelligence"}</h2>
+          {!expandido && <p className="mt-1 font-semibold text-emerald-200">{labels.titulo}</p>}
           <p className="mt-2 text-sm text-emerald-100/80">{labels.descricao}</p>
         </div>
         {!expandido && (

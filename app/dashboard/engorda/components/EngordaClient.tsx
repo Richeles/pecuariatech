@@ -146,6 +146,66 @@ export default function EngordaClient() {
 
   const evidence = cognitive?.evidence;
 
+  if (meatDisponivel && meatAberto) {
+    const es = lang === "es";
+    const t = es ? {
+      volver: "Volver al engorde",
+      origen: "Origen y trazabilidad",
+      datos: "Datos necesarios",
+      descripcion: "Sigue el origen registrado de los animales y su paso por los lotes de engorde.",
+      rebanho: "Abrir ganado",
+      passos: [
+        "Registra los animales con su arete en Ganado.",
+        "Registra el lote y vincula los animales en Engorde. Informa el origen cuando esté documentado.",
+        "El peso y rendimiento de canal requieren mediciones del frigorífico. El margen requiere costos y ventas registrados.",
+      ],
+    } : {
+      volver: "Voltar à Engorda",
+      origen: "Origem e rastreabilidade",
+      datos: "Dados necessários",
+      descripcion: "Acompanhe a origem registrada dos animais e sua passagem pelos lotes de engorda.",
+      rebanho: "Abrir Rebanho",
+      passos: [
+        "Cadastre os animais com brinco no Rebanho.",
+        "Cadastre o lote e vincule os animais na Engorda. Informe a origem quando houver registro.",
+        "Peso e rendimento de carcaça exigem medições do frigorífico. A margem exige custos e vendas comprovados.",
+      ],
+    };
+
+    return (
+      <div id="meat-intelligence" className="mx-auto grid max-w-7xl gap-5 p-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <aside className="self-start rounded-2xl border border-emerald-800 bg-[#173828] p-4 lg:sticky lg:top-5">
+          <button autoFocus type="button" onClick={() => setMeatAberto(false)}
+            className="rounded-lg px-3 py-2 text-sm font-bold text-emerald-200 hover:bg-emerald-900">
+            {t.volver}
+          </button>
+          <nav aria-label="Meat Intelligence" className="mt-3 grid gap-1 text-sm font-semibold text-emerald-100">
+            <a href="#meat-origem" className="rounded-lg px-3 py-2 hover:bg-emerald-900">{t.origen}</a>
+            <a href="#meat-dados" className="rounded-lg px-3 py-2 hover:bg-emerald-900">{t.datos}</a>
+          </nav>
+        </aside>
+        <div className="min-w-0 space-y-5">
+          <header className="rounded-2xl border border-emerald-800 bg-[#173828] p-6">
+            <h1 className="text-3xl font-black text-white">Meat Intelligence</h1>
+            <p className="mt-2 text-emerald-100/80">{t.descripcion}</p>
+          </header>
+          <div id="meat-origem" className="scroll-mt-20">
+            <MeatIntelligencePanel lang={es ? "es" : "pt"} expandido />
+          </div>
+          <section id="meat-dados" className="scroll-mt-20 space-y-4 rounded-2xl border border-emerald-800 bg-[#173828] p-6">
+            <h2 className="text-xl font-bold text-white">{t.datos}</h2>
+            <ol className="list-decimal space-y-2 pl-5 text-sm text-emerald-100">
+              {t.passos.map(passo => <li key={passo}>{passo}</li>)}
+            </ol>
+            <div className="flex flex-wrap gap-4 text-sm font-bold text-emerald-200">
+              <Link href={es ? "/es/dashboard/rebanho" : "/pt/dashboard/rebanho"} className="underline">{t.rebanho}</Link>
+            </div>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0F2A1A] via-[#1A3F2A] to-[#0F2A1A] p-4 md:p-8">
       <div className="mx-auto max-w-7xl space-y-8">
@@ -180,10 +240,8 @@ export default function EngordaClient() {
               {meatDisponivel && (
                 <button
                   type="button"
-                  aria-controls="meat-intelligence"
-                  aria-expanded={meatAberto}
                   className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 font-bold text-emerald-100 transition hover:bg-emerald-500/20"
-                  onClick={() => setMeatAberto((aberto) => !aberto)}
+                  onClick={() => setMeatAberto(true)}
                 >
                   Meat Intelligence
                 </button>
@@ -191,12 +249,6 @@ export default function EngordaClient() {
             </div>
           </div>
         </header>
-
-        {meatDisponivel && (
-          <div id="meat-intelligence" hidden={!meatAberto}>
-            {meatAberto && <MeatIntelligencePanel lang={lang === "es" ? "es" : "pt"} expandido />}
-          </div>
-        )}
 
         {loadError ? (
           <div className="rounded-xl border border-red-400/20 bg-red-400/5 p-4 text-sm text-red-200">
