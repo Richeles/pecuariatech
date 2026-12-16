@@ -812,3 +812,19 @@ test("o fechamento separa migrações das assinaturas pelo ID do pagamento", () 
   });
   assert.equal(classificarPagamentos([{ payment_id: "1", valor: "" }], new Set()).assinaturas, null);
 });
+
+test("o checklist reflete o resgate e a vigência do pacote, sem exportar links", () => {
+  const { checklistCooperado, demonstrativoCooperados } = loadTypeScript("../app/lib/cooperativas/checklist.ts");
+  const hoje = Date.parse("2026-12-16T15:00:00Z");
+  const convite = { email: "cooperado@example.com", criado_em: "2026-12-15", resgatado_em: null, id: "codigo-privado" };
+  const pacote = { nome: "Convênio", expira_em: "2027-01-01", suspenso_em: null };
+  assert.equal(checklistCooperado(convite, pacote, hoje).situacao, "Aguardando resgate");
+  const ativado = { ...convite, resgatado_em: "2026-12-16" };
+  assert.equal(checklistCooperado(ativado, pacote, hoje).situacao, "Dominus ativo");
+  assert.equal(checklistCooperado(ativado, { ...pacote, expira_em: "2026-12-16" }, hoje).situacao, "Vigência encerrada");
+  assert.equal(checklistCooperado(ativado, { ...pacote, suspenso_em: "2026-12-16" }, hoje).situacao, "Suspenso");
+  const csv = demonstrativoCooperados([convite, ativado], pacote, hoje);
+  assert.match(csv, /Aguardando resgate/);
+  assert.match(csv, /Dominus ativo/);
+  assert.doesNotMatch(csv, /codigo-privado/);
+});
