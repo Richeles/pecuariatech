@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { lerPartesCsv } from "@/app/lib/csv-em-partes";
 import { LIMITE_LINHAS_IMPORTACAO } from "@/app/lib/importacao-operacional";
 import { previaImportacaoNura, tabelasMarkdown } from "@/app/lib/previa-importacao-nura";
 
@@ -21,6 +22,51 @@ export default function ImportacaoOperacional(props: Props) {
   const [ocupado, setOcupado] = useState(false);
   const [mensagem, setMensagem] = useState("");
   const [erro, setErro] = useState("");
+  const [separador, setSeparador] = useState<";" | ",">(";");
+  const [emPartes, setEmPartes] = useState(false);
+  const [confirmados, setConfirmados] = useState(0);
+  const sequencia = useRef<ReturnType<typeof lerPartesCsv> | null>(null);
+  const linhasRevisadas = useRef(0);
+
+  useEffect(() => () => { void sequencia.current?.return(undefined); }, []);
+
+  async function avancar() {
+    const cursor = sequencia.current;
+    if (!cursor) return false;
+    const resultado = await cursor.next();
+    if (resultado.done === true) {
+      sequencia.current = null;
+      setEmPartes(false);
+      return false;
+    }
+    const registros = previaImportacaoNura([resultado.value], [], props);
+    setLinhas(registros.map((registro, indice) => ({
+      ...registro, linha: String(linhasRevisadas.current + indice + 1),
+    })));
+    return true;
+  }
+
+  async function iniciarCsvEmPartes(arquivo: File) {
+    setOcupado(true);
+    setErro("");
+    setMensagem("");
+    setLinhas([]);
+    setConfirmados(0);
+    linhasRevisadas.current = 0;
+    try {
+      await sequencia.current?.return(undefined);
+      sequencia.current = lerPartesCsv(arquivo, separador, LIMITE_LINHAS_IMPORTACAO);
+      setEmPartes(true);
+      if (!await avancar()) throw new Error("O CSV precisa ter cabeçalho e pelo menos um registro.");
+    } catch (cause) {
+      await sequencia.current?.return(undefined);
+      sequencia.current = null;
+      setEmPartes(false);
+      setErro(cause instanceof Error ? cause.message : "Não foi possível ler o CSV.");
+    } finally {
+      setOcupado(false);
+    }
+  }
 
   function baixarModeloCsv() {
     const blob = new Blob(["\uFEFF", props.colunas.join(";"), "\n"], { type: "text/csv;charset=utf-8" });
@@ -50,6 +96,10 @@ export default function ImportacaoOperacional(props: Props) {
     setErro("");
     setOcupado(true);
     try {
+      await sequencia.current?.return(undefined);
+      sequencia.current = null;
+      setEmPartes(false);
+      setConfirmados(0);
       const extensao = file.name.toLowerCase().split(".").pop() ?? "";
       if (!FORMATOS.split(",").includes(`.${extensao}`) || file.size > 2 * 1024 * 1024) {
         throw new Error("Use CSV, XLS, XLSX, ODS, TSV, TXT, MD, PDF ou DOCX com até 2 MB.");
@@ -104,8 +154,21 @@ export default function ImportacaoOperacional(props: Props) {
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error || "A importação falhou.");
-      setMensagem(`${payload.inseridos} registros importados. ${payload.reutilizados} já estavam no histórico de importação.`);
+      setMensagem(`${payload.inseridos} registros importados. ${payload.reutilizados} já estavam no histórico.`);
       setLinhas([]);
+      if (emPartes) {
+        linhasRevisadas.current += linhas.length;
+        setConfirmados(linhasRevisadas.current);
+        try {
+          if (await avancar()) return;
+        } catch (cause) {
+          await sequencia.current?.return(undefined);
+          sequencia.current = null;
+          setEmPartes(false);
+          setErro("As partes confirmadas foram preservadas. " + (cause instanceof Error ? cause.message : "Não foi possível ler a próxima parte."));
+          return;
+        }
+      }
       props.onSuccess?.();
     } catch (cause) {
       setErro(cause instanceof Error ? cause.message : "Não foi possível importar os registros.");
@@ -123,14 +186,39 @@ export default function ImportacaoOperacional(props: Props) {
         <button type="button" className="font-semibold underline" onClick={() => void baixarModeloExcel()}>Modelo Excel</button>
         <label className="font-medium">
           <span className="sr-only">{props.titulo}</span>
-          <input type="file" accept={FORMATOS} disabled={ocupado} onChange={event => {
+          <input type="file" accept={FORMATOS} disabled={ocupado || emPartes} onChange={event => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
             if (file) void lerArquivo(file);
           }} />
         </label>
       </div>
-      <p className="text-xs">CSV, Excel, ODS, TSV, TXT, MD, PDF pesquisável ou DOCX · até 2 MB</p>
+      <p className="text-xs">Leitura individual de CSV, Excel, ODS, TSV, TXT, MD, PDF pesquisável ou DOCX · até 2 MB</p>
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 p-3">
+        <label className="text-xs font-medium">Separador do CSV{" "}
+          <select value={separador} disabled={ocupado || emPartes}
+            onChange={evento => setSeparador(evento.target.value === "," ? "," : ";")}>
+            <option value=";">Ponto e vírgula</option>
+            <option value=",">Vírgula</option>
+          </select>
+        </label>
+        <label className="text-xs font-medium">CSV em partes (UTF-8){" "}
+          <input type="file" accept=".csv" disabled={ocupado || emPartes} onChange={evento => {
+            const arquivo = evento.currentTarget.files?.[0];
+            evento.currentTarget.value = "";
+            if (arquivo) void iniciarCsvEmPartes(arquivo);
+          }} />
+        </label>
+        {emPartes && <button type="button" disabled={ocupado} className="text-xs underline" onClick={() => {
+          void sequencia.current?.return(undefined);
+          sequencia.current = null;
+          setEmPartes(false);
+          setLinhas([]);
+          setMensagem("Leitura encerrada. Os registros confirmados continuam salvos.");
+          if (confirmados) props.onSuccess?.();
+        }}>Encerrar leitura</button>}
+      </div>
+      {confirmados > 0 && <p role="status">{confirmados} registros de partes confirmadas ou já existentes.</p>}
       {linhas.length > 0 && (
         <div className="space-y-2">
           <p>{linhas.length} registros identificados. Confira os dados e complete os campos obrigatórios antes de confirmar.</p>
@@ -157,7 +245,7 @@ export default function ImportacaoOperacional(props: Props) {
             </table>
           </div>
           <button type="button" disabled={ocupado} onClick={() => void importar()} className="rounded-lg bg-emerald-800 px-4 py-2 font-semibold text-white disabled:opacity-50">
-            {ocupado ? "Importando..." : "Confirmar importação"}
+            {ocupado ? "Importando..." : emPartes ? "Confirmar parte e avançar" : "Confirmar importação"}
           </button>
         </div>
       )}

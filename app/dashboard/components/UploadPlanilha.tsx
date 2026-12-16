@@ -1,6 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import FilaImportacao from "./FilaImportacao";
+import { prepararArquivoImportacao } from "@/app/lib/fila-importacao";
+
+import { useState, useEffect, useId } from "react";
 import Link from "next/link";
 import { useDashboard } from "../DashboardContext";
 
@@ -97,8 +100,12 @@ type Props = {
 // COMPONENTE PRINCIPAL – IMPLANTAR FAZENDA (EQUAÇÃO X)
 // ============================================================
 export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura = false }: Props) {
+  const idArquivo = useId();
   const [loading, setLoading] = useState(false);
-  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [arquivos, setArquivos] = useState<File[]>([]);
+  const [versaoFila, setVersaoFila] = useState(0);
+  const [filaOcupada, setFilaOcupada] = useState(false);
+  const arquivo = arquivos.length === 1 ? arquivos[0] : null;
   const [mensagem, setMensagem] = useState<string>("");
   const [showForm, setShowForm] = useState(false);
   const [modoOrigem, setModoOrigem] = useState<"excel" | "pdf" | "csv" | "documento" | null>(null);
@@ -250,20 +257,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
       // A identidade e os benefícios são validados pelo gateway server-side.
       const finalTipo = tipoEfetivo;
       const formData = new FormData();
-      let arquivoMotor = arquivo;
-      const extensao = arquivo.name.split(".").pop()?.toLowerCase();
-      if (formatosNura && extensao === "ods") {
-        if (arquivo.size > 2 * 1024 * 1024) throw new Error("Use uma planilha ODS de até 2 MB.");
-        const xlsx = await import("xlsx");
-        const livro = xlsx.read(await arquivo.arrayBuffer(), { type: "array" });
-        const planilha = xlsx.write(livro, { bookType: "xlsx", type: "array" });
-        arquivoMotor = new File([planilha], arquivo.name.replace(/\.ods$/i, ".xlsx"), {
-          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        });
-        if (arquivoMotor.size > 4 * 1024 * 1024) throw new Error("Divida a planilha em arquivos menores antes de importar.");
-      } else if (formatosNura && extensao === "tsv") {
-        arquivoMotor = new File([arquivo], arquivo.name.replace(/\.tsv$/i, ".csv"), { type: "text/csv" });
-      }
+      const arquivoMotor = await prepararArquivoImportacao(arquivo, formatosNura);
       formData.append("file", arquivoMotor);
       formData.append("tipo", finalTipo);
 
@@ -755,7 +749,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
             onClick={() => {
               setImplantacaoConcluida(false);
               setResposta(null);
-              setArquivo(null);
+              setArquivos([]);
               setEtapas([]);
               setModoOrigem(null);
               setUploadError(null);
@@ -778,6 +772,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
     <div className="bg-[#1A3F2A]/60 rounded-3xl border border-[#34D399]/20 p-6 backdrop-blur-sm">
       <button
         onClick={() => setShowForm(!showForm)}
+        disabled={filaOcupada}
         className="text-sm font-bold text-[#34D399] hover:text-[#10B981] transition flex items-center gap-2"
       >
         {showForm ? "✕ Fechar" : "📥 Importar dados"}
@@ -786,7 +781,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
       {showForm && (
         <div className="mt-6 space-y-4">
           <p className="text-sm text-[#A7F3D0]/60">
-            Envie um arquivo ou rascunho para o Motor π. O destino será validado pelo módulo e pelos benefícios do seu plano.
+            Envie arquivos ou rascunhos para o Motor π. O destino será validado pelo módulo e pelos benefícios do seu plano.
             <br />
             <span className="text-xs text-[#A7F3D0]/40">
               Plano atual: <span className="uppercase font-bold text-[#34D399]">{nomePlano}</span>
@@ -800,9 +795,10 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
               </span>
               <select
                 value={destinoManual}
+                disabled={filaOcupada}
                 onChange={(event) => {
                   setDestinoManual(event.target.value as "auto" | "financeiro" | "rebanho" | "pastagem" | "engorda");
-                  setArquivo(null);
+                  setArquivos([]);
                   setMensagem("");
                   setUploadError(null);
                   setUploadWarnings([]);
@@ -826,9 +822,11 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
             <p className="text-xs font-bold text-[#A7F3D0]/40 uppercase tracking-wider mb-2">Origem dos Dados</p>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <button
+                disabled={filaOcupada}
                 onClick={() => {
+                  if (filaOcupada) return;
                   setModoOrigem("excel");
-                  setArquivo(null);
+                  setArquivos([]);
                   setMensagem("");
                   setUploadError(null);
                   setUploadSuccess(false);
@@ -847,8 +845,9 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
               </button>
               <button
                 onClick={() => {
+                  if (filaOcupada) return;
                   setModoOrigem("pdf");
-                  setArquivo(null);
+                  setArquivos([]);
                   setMensagem("");
                   setUploadError(null);
                   setUploadSuccess(false);
@@ -858,7 +857,7 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
                     ? "border-[#34D399] bg-[#34D399]/10"
                     : "border-[#34D399]/20 hover:border-[#34D399]/40"
                 } ${plano === "starter" ? "opacity-50 cursor-not-allowed" : ""}`}
-                disabled={plano === "starter"}
+                disabled={filaOcupada || plano === "starter"}
                 title={plano === "starter" ? "Disponível a partir do plano Profissional" : ""}
               >
                 <div className="text-3xl">📄</div>
@@ -869,9 +868,11 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
                 {plano !== "starter" && <div className="text-[8px] text-[#34D399]/50">✓ Disponível</div>}
               </button>
               <button
+                disabled={filaOcupada}
                 onClick={() => {
+                  if (filaOcupada) return;
                   setModoOrigem("csv");
-                  setArquivo(null);
+                  setArquivos([]);
                   setMensagem("");
                   setUploadError(null);
                   setUploadSuccess(false);
@@ -889,9 +890,11 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
                 <div className="text-[8px] text-[#A7F3D0]/30">✓ Disponível</div>
               </button>
               <button
+                disabled={filaOcupada}
                 onClick={() => {
+                  if (filaOcupada) return;
                   setModoOrigem("documento");
-                  setArquivo(null);
+                  setArquivos([]);
                   setMensagem("");
                   setUploadError(null);
                   setUploadSuccess(false);
@@ -932,33 +935,46 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
                     : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx,.txt,.md" : ".docx"
                 }
                 className="hidden"
-                id="upload-arquivo"
+                id={idArquivo}
+                multiple
+                disabled={loading || filaOcupada}
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    if (!isFormatoPermitido(file.name)) {
-                      setMensagem(`❌ O formato ${file.name.split('.').pop()} não é permitido no plano ${nomePlano}.`);
-                      return;
-                    }
-                    setArquivo(file);
-                    setMensagem("");
-                    setResposta(null);
-                    setEtapas([]);
-                    setUploadError(null);
-                    setUploadSuccess(false);
+                  const selecionados = Array.from(e.target.files ?? []);
+                  const invalido = selecionados.find(file => !isFormatoPermitido(file.name));
+                  if (invalido) {
+                    e.target.value = "";
+                    setMensagem(`❌ O formato de ${invalido.name} não é permitido no plano ${nomePlano}.`);
+                    return;
                   }
+                  if (!selecionados.length) return;
+                  setArquivos(selecionados);
+                  setVersaoFila(v => v + 1);
+                  setMensagem("");
+                  setResposta(null);
+                  setEtapas([]);
+                  setUploadError(null);
+                  setUploadSuccess(false);
+                  e.target.value = "";
                 }}
               />
-              <label htmlFor="upload-arquivo" className="cursor-pointer block">
+              <label htmlFor={idArquivo} className="cursor-pointer block">
                 <div className="text-3xl mb-2">📂</div>
                 <p className="text-[#A7F3D0]/60 text-sm">
-                  {arquivo ? arquivo.name : `Selecione o arquivo ${modoOrigem.toUpperCase()}`}
+                  {arquivo ? arquivo.name : arquivos.length ? `${arquivos.length} arquivos selecionados` : `Selecione um ou mais arquivos ${modoOrigem.toUpperCase()}`}
                 </p>
                 <p className="text-xs text-[#A7F3D0]/40 mt-1">
                   {modoOrigem === "excel" ? ".xlsx, .xls" : modoOrigem === "pdf" ? ".pdf" : modoOrigem === "csv" ? ".csv" : (tipoEfetivo === "financeiro" || tipoEfetivo === "auto") ? ".docx, .txt, .md" : ".docx"}
                 </p>
               </label>
             </div>
+          )}
+
+          {arquivos.length > 1 && (
+            <FilaImportacao key={versaoFila} arquivos={arquivos} tipo={tipoEfetivo} formatosNura={formatosNura}
+              onBusy={setFilaOcupada} onSuccess={() => {
+                onSuccess?.();
+                triggerDashboardRefresh?.();
+              }} />
           )}
 
           {etapas.length > 0 && (

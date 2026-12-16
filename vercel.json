@@ -25,7 +25,8 @@
       "fix/dossie-lote-autonomia-forrageira": false,
       "feat/nura-receita-comercial": false,
       "feat/checklist-cooperados": false,
-      "feat/meat-apuracao-carcasas": false
+      "feat/meat-apuracao-carcasas": false,
+      "feat/fila-importacao-operacional": false
     }
   }
 }
