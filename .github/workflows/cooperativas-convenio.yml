@@ -11,6 +11,8 @@ on:
       - 'app/api/assinaturas/status/route.ts'
       - 'supabase/migrations/20261215180319_convenios_cooperativas.sql'
       - 'tests/cooperativas-convenio.*'
+      - 'tests/meat-carcacas.sql'
+      - 'supabase/migrations/*apuracao_carcacas.sql'
   workflow_dispatch:
 
 permissions:
@@ -45,6 +47,13 @@ jobs:
           docker cp tests/cooperativas-convenio.sql "$POSTGRES_CONTAINER:/tmp/convenio/tests/"
           docker cp supabase/migrations/20261215180319_convenios_cooperativas.sql "$POSTGRES_CONTAINER:/tmp/convenio/supabase/migrations/"
           docker exec "$POSTGRES_CONTAINER" psql -U postgres -d postgres -f /tmp/convenio/tests/cooperativas-convenio.sql
+      - name: Validar a apuração de carcaças no PostgreSQL isolado
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker cp tests/meat-carcacas.sql "$POSTGRES_CONTAINER:/tmp/convenio/tests/"
+          docker cp supabase/migrations/20261216112300_apuracao_carcacas.sql "$POSTGRES_CONTAINER:/tmp/convenio/supabase/migrations/"
+          docker exec "$POSTGRES_CONTAINER" psql -U postgres -d postgres -f /tmp/convenio/tests/meat-carcacas.sql
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -62,6 +71,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_REV"
           if git diff --quiet "$BASE_REV" -- \
             app/dashboard/components/DossieLote.tsx \
+            app/dashboard/engorda/components/MeatWorkspace.tsx \
             app/dashboard/pastagem/components/PastagemAnalise.tsx; then
             exit 0
           fi

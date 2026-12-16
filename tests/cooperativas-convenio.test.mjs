@@ -828,3 +828,65 @@ test("o checklist reflete o resgate e a vigência do pacote, sem exportar links"
   assert.match(csv, /Dominus ativo/);
   assert.doesNotMatch(csv, /codigo-privado/);
 });
+
+test("a apuração distingue os descartes, divergência e rendimento em peso", () => {
+  const { validarApuracao, indicadoresCarcaca } = loadTypeScript("../app/lib/carcacas.ts");
+  const base = {
+    engorda_id: pacote, data_abate: "2026-12-16", frigorifico: "Unidade A", referencia: "ROM-1",
+    fazenda_total: 50, descarte_fazenda: 2, recebidos: 47, descarte_frigorifico: 2,
+    peso_saida_fazenda_kg: 24000, peso_recepcao_kg: 23750,
+    peso_vivo_kg: 22500, carcaca_kg: 11250, valor_liquido_brl: null,
+  };
+  assert.equal(validarApuracao(base), true);
+  const resultado = indicadoresCarcaca(base);
+  assert.equal(resultado.rendimento, 50);
+  assert.equal(resultado.descarteFazendaPct, 4);
+  assert.equal(resultado.descarteFrigorificoPct, 2 / 47 * 100);
+  assert.equal(resultado.divergencia, -1);
+  assert.equal(resultado.diferencaPesoTransporte, -250);
+  assert.equal(resultado.kgPorAnimal, 250);
+  assert.equal(resultado.valorPorKg, null);
+  assert.equal(indicadoresCarcaca({ ...base, valor_liquido_brl: 225000 }).valorPorKg, 20);
+  assert.equal(validarApuracao({ ...base, descarte_frigorifico: 47 }), false);
+  assert.equal(validarApuracao({ ...base, carcaca_kg: 30000 }), false);
+  assert.equal(validarApuracao({ ...base, data_abate: "2026-02-30" }), false);
+});
+
+
+test("a API de carcaças bloqueia outros planos e lotes de outro titular", async () => {
+  const lib = loadTypeScript("../app/lib/carcacas.ts");
+  let plano = "empresarial";
+  let actor = "non_rtv";
+  let leituras = 0;
+  const db = { from(tabela) {
+    assert.equal(tabela, "engorda");
+    leituras++;
+    return {
+      select() { return this; },
+      eq(campo, valor) { assert.equal(campo, "user_id"); assert.equal(valor, "titular"); return this; },
+      order(campo) { return campo === "id" ? Promise.resolve({ data: [{ id: pacote, lote: "A" }] }) : this; },
+    };
+  } };
+  const rota = loadTypeScript("../app/api/engorda/carcacas/route.ts", {
+    "@/app/api/_lib/requireNonRtvOperationalAccess": {
+      requireNonRtvOperationalAccess: async () => actor === "rtv"
+        ? { allowed: false, status: 403 } : { allowed: true, actor, userId: "titular" },
+    },
+    "@/app/lib/getStatusPlanoSSR": { getStatusPlanoSSR: async () => ({ ativo: true, plano }) },
+    "@/app/lib/carcacas": lib,
+    "@supabase/supabase-js": { createClient: () => db },
+  }, envTeste);
+  const consultar = (query = "") => rota.GET(new Request("https://pecuariatech.example/api/engorda/carcacas" + query));
+  assert.equal((await consultar()).status, 403);
+  plano = "premium_dominus";
+  actor = "rtv";
+  assert.equal((await consultar()).status, 403);
+  assert.equal(leituras, 0);
+
+  actor = "non_rtv";
+  assert.equal((await consultar("?lote=d4c92b15-aa85-4604-9cec-cf3f39271b87")).status, 404);
+  assert.deepEqual((await (await consultar()).json()).lotes, [{ id: pacote, lote: "A" }]);
+  actor = "admin_master";
+  plano = "empresarial";
+  assert.equal((await consultar()).status, 200);
+});
