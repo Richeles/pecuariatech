@@ -17,8 +17,8 @@ alter table public.importacao_armazenamento_piloto enable row level security;
 revoke all on public.importacao_armazenamento_piloto from public, anon, authenticated;
 grant select, update on public.importacao_armazenamento_piloto to service_role;
 
-create index importacao_armazenamento_piloto_ativos
-  on public.importacao_armazenamento_piloto (titular, criado_em) where fase <> 'liberado';
+create unique index importacao_armazenamento_piloto_um_ativo
+  on public.importacao_armazenamento_piloto (titular) where fase <> 'liberado';
 
 create function public.reservar_importacao_armazenamento_piloto(
   p_id uuid,
@@ -44,6 +44,13 @@ begin
       return jsonb_build_object('status', 'conflito');
     end if;
     return jsonb_build_object('status', 'existente', 'sessao', to_jsonb(sessao));
+  end if;
+
+  if exists (
+    select 1 from public.importacao_armazenamento_piloto
+    where titular = p_titular and fase <> 'liberado'
+  ) then
+    return jsonb_build_object('status', 'titular_ocupado');
   end if;
 
   select coalesce(sum(bytes), 0), count(*) into reservado, ativos

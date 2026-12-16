@@ -6,7 +6,7 @@ on:
     paths:
       - '.github/workflows/armazenamento-importacao.yml'
       - 'app/**/armazenamento-importacao/**'
-      - 'app/api/admin/importacoes/armazenamento/**'
+      - 'app/**/importacoes/armazenamento/**'
       - 'app/services/importacao/armazenamento/**'
       - 'tests/armazenamento-importacao.*'
       - 'supabase/migrations/*importacao_armazenamento_piloto.sql'
@@ -46,11 +46,11 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" psql -U postgres -f /tmp/piloto/tests/armazenamento-importacao.sql
           reservar() {
             docker exec "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -Atqc \
-              "select public.reservar_importacao_armazenamento_piloto('$1','20000000-0000-4000-8000-000000000001',2500000000,repeat('b',64))->>'status'"
+              "select public.reservar_importacao_armazenamento_piloto('$1','$2',2500000000,repeat('b',64))->>'status'"
           }
-          reservar '20000000-0000-4000-8000-000000000011' > "$RUNNER_TEMP/piloto-a" &
+          reservar '20000000-0000-4000-8000-000000000011' '20000000-0000-4000-8000-000000000001' > "$RUNNER_TEMP/piloto-a" &
           processo_a=$!
-          reservar '20000000-0000-4000-8000-000000000012' > "$RUNNER_TEMP/piloto-b" &
+          reservar '20000000-0000-4000-8000-000000000012' '20000000-0000-4000-8000-000000000002' > "$RUNNER_TEMP/piloto-b" &
           processo_b=$!
           wait "$processo_a"
           wait "$processo_b"

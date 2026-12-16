@@ -1,6 +1,8 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
+const { readFileSync } = require("node:fs");
+const ts = require("typescript");
 const { register } = require("esbuild-register/dist/node");
 register({ target: "node22" });
 const {
@@ -8,8 +10,108 @@ const {
 } = require("@aws-sdk/client-s3");
 const { criarArmazenamentoB2 } = require("../app/services/importacao/armazenamento/b2.ts");
 const {
-  BYTES_POR_PARTE, MAX_BYTES, bytesDaParte, partesValidas, partesParaConcluir,
+  BYTES_POR_PARTE, MAX_BYTES, bytesDaParte, partesValidas, partesParaConcluir, pedidoDePartes,
 } = require("../app/services/importacao/armazenamento/partes.ts");
+
+const raiz = "../app/";
+const dono = "00000000-0000-4000-8000-000000000001";
+const outro = "00000000-0000-4000-8000-000000000002";
+const id = "11111111-1111-4111-8111-111111111111";
+
+function carregar(caminho, deps, env) {
+  const codigo = ts.transpileModule(readFileSync(require.resolve(raiz + caminho), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  const importar = nome => {
+    assert.ok(Object.hasOwn(deps, nome), "dependência inesperada: " + nome);
+    return deps[nome];
+  };
+  new Function("exports", "require", "process", codigo)(exports, importar, { env });
+  return exports;
+}
+
+test("piloto de produtores exige autorização operacional e inclusão explícita", async () => {
+  let acessos = 0;
+  let perfil = { allowed: true, actor: "non_rtv", userId: dono };
+  const env = {};
+  const { autorizarPilotoArmazenamento } = carregar("services/importacao/armazenamento/acesso.ts", {
+    "@/app/api/_lib/requireNonRtvOperationalAccess": { requireNonRtvOperationalAccess: async () => {
+      acessos++;
+      return perfil;
+    } },
+  }, env);
+  assert.equal((await autorizarPilotoArmazenamento()).status, 404);
+  assert.equal(acessos, 0);
+  env.PILOTO_B2_ENABLED = "1";
+  assert.equal((await autorizarPilotoArmazenamento()).status, 404);
+  env.PILOTO_B2_PRODUTORES_ENABLED = "1";
+  env.PILOTO_B2_TITULARES = outro + ", " + dono;
+  assert.equal((await autorizarPilotoArmazenamento()).userId, dono);
+  perfil = { allowed: false, status: 403, reason: "rtv_operational_access_denied" };
+  assert.equal((await autorizarPilotoArmazenamento()).status, 403);
+  perfil = { allowed: true, actor: "admin_master", userId: outro };
+  delete env.PILOTO_B2_PRODUTORES_ENABLED;
+  assert.equal((await autorizarPilotoArmazenamento()).userId, outro);
+});
+
+test("API preserva o titular da sessão e bloqueia leitura ou assinatura fora do plano ou da conta", async () => {
+  const partes = require("../app/services/importacao/armazenamento/partes.ts");
+  let titular = dono;
+  let planoAtivo = true;
+  let estado = "armazenado";
+  const chamadas = [];
+  const registro = () => ({
+    id, titular: dono, bytes: BYTES_POR_PARTE + 10, sha256: "a".repeat(64), fase: estado,
+    criado_em: new Date().toISOString(), upload_id: "interno", versao: "privada",
+  });
+  const armazem = {
+    leitura: async (...args) => { chamadas.push(["leitura", ...args]); return "https://s3.test/leitura"; },
+    assinarParte: async (...args) => { chamadas.push(["assinar", ...args]); return "https://s3.test/parte"; },
+  };
+  const db = {
+    from: () => {
+      const filtros = {};
+      const aj = {
+        select: () => aj,
+        eq: (coluna, valor) => { filtros[coluna] = valor; return aj; },
+        maybeSingle: () => ({ data: Object.entries(filtros).every(([k, v]) => registro()[k] === v) ? registro() : null }),
+      };
+      return aj;
+    },
+  };
+  const rota = carregar("api/importacoes/armazenamento/route.ts", {
+    "next/server": { NextResponse: { json: Response.json.bind(Response) } },
+    "@supabase/supabase-js": { createClient: () => db },
+    "@/app/lib/getStatusPlanoSSR": { getStatusPlanoSSR: async () => ({ ativo: planoAtivo }) },
+    "@/app/services/importacao/armazenamento/acesso": {
+      autorizarPilotoArmazenamento: async () => ({ allowed: true, actor: "non_rtv", userId: titular }),
+    },
+    "@/app/services/importacao/armazenamento/b2": { carregarArmazenamentoB2: () => armazem },
+    "@/app/services/importacao/armazenamento/partes": partes,
+  }, { NEXT_PUBLIC_SUPABASE_URL: "https://test.invalid", SUPABASE_SERVICE_ROLE_KEY: "teste" });
+  const post = body => rota.POST(new Request("https://test.invalid/api/importacoes/armazenamento", {
+    method: "POST", body: JSON.stringify({ id, titular: dono, ...body }),
+  }));
+  titular = outro;
+  assert.equal((await post({ acao: "verificar" })).status, 404);
+  assert.equal((await post({ acao: "descartar" })).status, 404);
+  assert.equal((await post({ acao: "assinar_partes", numeros: [1] })).status, 404);
+  assert.equal(chamadas.length, 0);
+  titular = dono;
+  assert.equal((await post({ acao: "verificar" })).status, 200);
+  estado = "enviando";
+  planoAtivo = false;
+  assert.equal((await post({ acao: "assinar_partes", numeros: [1, 2] })).status, 403);
+  planoAtivo = true;
+  assert.equal((await post({ acao: "assinar_partes", numeros: [1, 1] })).status, 400);
+  const resposta = await post({ acao: "assinar_partes", numeros: [1, 2], key: "conta-de-terceiro" });
+  assert.equal(resposta.status, 200);
+  assert.deepEqual(chamadas.slice(1), [
+    ["assinar", "piloto-importacao/" + id, "interno", 1, BYTES_POR_PARTE],
+    ["assinar", "piloto-importacao/" + id, "interno", 2, 10],
+  ]);
+});
 
 test("valida limite do arquivo, ordem das partes e tamanho da última parte", () => {
   const bytes = BYTES_POR_PARTE * 2 + 17;
@@ -25,6 +127,9 @@ test("valida limite do arquivo, ordem das partes e tamanho da última parte", ()
   assert.equal(partesParaConcluir(bytes, partes.slice(0, 2)), null);
   assert.throws(() => partesValidas(bytes, [partes[0], partes[0]]));
   assert.throws(() => partesValidas(bytes, [{ ...partes[0], bytes: 18 }]));
+  assert.equal(pedidoDePartes(bytes, [1, 2, 3, 4, 5]), null);
+  assert.equal(pedidoDePartes(bytes, ["1"]), null);
+  assert.deepEqual(pedidoDePartes(bytes, [3]), [{ numero: 3, bytes: 17 }]);
 });
 
 const endpoint = process.env.PILOTO_TESTE_S3_ENDPOINT;

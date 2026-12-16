@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
+import { getStatusPlanoSSR } from "@/app/lib/getStatusPlanoSSR";
+import { autorizarPilotoArmazenamento } from "@/app/services/importacao/armazenamento/acesso";
 import { carregarArmazenamentoB2 } from "@/app/services/importacao/armazenamento/b2";
 import {
-  bytesDaParte, DURACAO_CONCILIACAO_MS, DURACAO_ENVIO_MS, MAX_BYTES, partesParaConcluir, partesValidas,
+  DURACAO_CONCILIACAO_MS, DURACAO_ENVIO_MS, MAX_BYTES, partesParaConcluir, partesValidas, pedidoDePartes,
 } from "@/app/services/importacao/armazenamento/partes";
 
 export const runtime = "nodejs";
@@ -43,9 +44,10 @@ function sessaoPublica({ id, bytes, sha256, fase, criado_em }: Sessao) {
 }
 
 async function contexto() {
-  if (process.env.PILOTO_B2_ENABLED !== "1") throw new Falha("Piloto indisponível.", 404);
-  const auth = await requireAdminMaster();
-  if (auth.authorized === false) throw new Falha("Acesso restrito ao Admin Master.", auth.status);
+  const auth = await autorizarPilotoArmazenamento();
+  if (auth.allowed === false) {
+    throw new Falha(auth.status === 404 ? "Piloto indisponível." : "Acesso operacional indisponível.", auth.status);
+  }
 
   const b2 = carregarArmazenamentoB2();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -70,7 +72,7 @@ async function contexto() {
     return data as Sessao;
   }
 
-  return { b2, db, titular, ler, mudar };
+  return { b2, db, titular, ator: auth.actor, ler, mudar };
 }
 
 function respostaDeErro(erro: unknown) {
@@ -93,13 +95,18 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { b2, db, titular, ler, mudar } = await contexto();
+    const { b2, db, titular, ator, ler, mudar } = await contexto();
     const body = await req.json().catch(() => null);
     if (!body || typeof body.id !== "string" || !ID.test(body.id)) {
       throw new Falha("Identificador de envio inválido.", 400);
     }
     const id: string = body.id;
     const key = `piloto-importacao/${id}`;
+    if (ator === "non_rtv" && ["iniciar", "assinar_partes", "concluir"].includes(body.acao)) {
+      const plano = await getStatusPlanoSSR(req);
+      if (plano.degraded) throw new Falha("Não foi possível consultar os benefícios do plano.", 503);
+      if (!plano.ativo) throw new Falha("Assinatura, concessão ou trial ativo necessário.", 403);
+    }
     if (body.acao === "iniciar") {
       const { bytes, sha256 } = body;
       if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_BYTES
@@ -111,6 +118,7 @@ export async function POST(req: NextRequest) {
       });
       if (error) throw error;
       if (data?.status === "cheio") throw new Falha("O piloto atingiu o limite de armazenamento. Aguarde uma vaga.", 429);
+      if (data?.status === "titular_ocupado") throw new Falha("Retome ou descarte a transferência em andamento.", 409);
       if (data?.status === "conflito") throw new Falha("Use uma nova sessão para esse arquivo.", 409);
       let sessao = data?.sessao as Sessao | undefined;
       if (!sessao) throw new Error("Reserva sem confirmação.");
@@ -130,13 +138,15 @@ export async function POST(req: NextRequest) {
           : [];
         return json({ sessao: sessaoPublica(sessao), partes });
       }
-      case "parte": {
+      case "assinar_partes": {
         if (sessao.fase !== "enviando" || idade >= DURACAO_ENVIO_MS) {
           throw new Falha("A sessão deixou de aceitar partes. Consulte o andamento ou descarte o envio.", 409);
         }
-        const bytes = bytesDaParte(sessao.bytes, body.numero);
-        if (!bytes) throw new Falha("Número de parte inválido.", 400);
-        return json({ url: await b2.assinarParte(key, sessao.upload_id!, body.numero, bytes) });
+        const partes = pedidoDePartes(sessao.bytes, body.numeros);
+        if (!partes) throw new Falha("Partes inválidas para este envio.", 400);
+        return json({ links: await Promise.all(partes.map(async ({ numero, bytes }) => ({
+          numero, url: await b2.assinarParte(key, sessao.upload_id!, numero, bytes),
+        }))) });
       }
       case "concluir": {
         if (sessao.fase === "enviando") {

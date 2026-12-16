@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
-import { BYTES_POR_PARTE, DURACAO_CONCILIACAO_MS, MAX_BYTES } from "@/app/services/importacao/armazenamento/partes";
+import {
+  BYTES_POR_PARTE, DURACAO_CONCILIACAO_MS, MAX_BYTES, PARTES_POR_PEDIDO,
+} from "@/app/services/importacao/armazenamento/partes";
 
-const ROTA = "/api/admin/importacoes/armazenamento";
+const ROTA = "/api/importacoes/armazenamento";
 const fases: Record<string, string> = {
   reservado: "Reserva aberta",
   enviando: "Envio pendente",
@@ -22,7 +24,14 @@ type Sessao = {
   fase: string;
   criado_em: string;
 };
-type Resposta = { sessao?: Sessao; sessoes?: Sessao[]; partes?: number[]; url?: string; erro?: string };
+type Resposta = {
+  sessao?: Sessao;
+  sessoes?: Sessao[];
+  partes?: number[];
+  links?: { numero: number; url: string }[];
+  url?: string;
+  erro?: string;
+};
 
 async function requisitar(body?: object): Promise<Resposta> {
   const res = await fetch(ROTA, {
@@ -107,18 +116,40 @@ export default function PilotoArmazenamento() {
     const total = Math.ceil(arquivo.size / BYTES_POR_PARTE);
     setMensagem("Enviando diretamente ao armazenamento privado…");
     setProgresso({ partes: partes.size, total });
+    const links = new Map<number, string>();
+    async function autorizar(numeros: number[]) {
+      const resposta = await requisitar({ acao: "assinar_partes", id, numeros });
+      for (const link of resposta.links ?? []) links.set(link.numero, link.url);
+    }
+    async function enviarParte(numero: number, parte: Blob) {
+      const url = links.get(numero);
+      if (!url) throw new Error("A API não autorizou esta parte.");
+      return fetch(url, { method: "PUT", body: parte, credentials: "omit", referrerPolicy: "no-referrer" });
+    }
     for (let numero = 1; numero <= total; numero++) {
       if (pausa.current) {
         setMensagem("Envio pausado. Selecione o mesmo arquivo para retomar.");
         return;
       }
       if (partes.has(numero)) continue;
-      const { url } = await requisitar({ acao: "parte", id, numero });
-      if (!url) throw new Error("A API não autorizou esta parte.");
+      if (!links.has(numero)) {
+        const numeros = Array.from({ length: Math.min(PARTES_POR_PEDIDO, total - numero + 1) }, (_, i) => numero + i)
+          .filter(n => !partes.has(n));
+        await autorizar(numeros);
+      }
       const inicio = (numero - 1) * BYTES_POR_PARTE;
       const parte = arquivo.slice(inicio, inicio + BYTES_POR_PARTE);
-      const resposta = await fetch(url, { method: "PUT", body: parte, credentials: "omit", referrerPolicy: "no-referrer" });
-      if (!resposta.ok) throw new Error(`O armazenamento não confirmou a parte ${numero}. Retome a sessão para continuar.`);
+      let resposta = await enviarParte(numero, parte);
+      if (resposta.status === 403) {
+        await resposta.body?.cancel();
+        await autorizar([numero]);
+        resposta = await enviarParte(numero, parte);
+      }
+      await resposta.body?.cancel();
+      if (!resposta.ok) {
+        throw new Error(`O armazenamento não confirmou a parte ${numero}. Retome a sessão para continuar.`);
+      }
+      links.delete(numero);
       partes.add(numero);
       setProgresso({ partes: partes.size, total });
     }

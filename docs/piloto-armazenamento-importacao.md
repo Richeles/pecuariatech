@@ -1,8 +1,8 @@
 # Piloto privado de armazenamento de importações
 
 O painel piloto usa o login do Admin Master em `/pt/dashboard/admin/armazenamento-importacao`.
-A rota recebe metadados da sessão. Os arquivos são enviados pelo navegador ao B2.
-O piloto registra as reservas em uma tabela isolada, com teto de 3 GB por arquivo e 8 GB somados. Uma vaga só é liberada após a confirmação de cancelamento ou exclusão no armazenamento.
+A API `/api/importacoes/armazenamento` recebe metadados e autoriza até quatro partes de cada vez. Os arquivos são enviados pelo navegador ao B2.
+O piloto registra as reservas em uma tabela isolada, com teto de 3 GB por arquivo, um envio ativo por conta titular e 8 GB somados. Uma vaga só é liberada após a confirmação de cancelamento ou exclusão no armazenamento.
 
 ## Homologação no B2
 
@@ -14,3 +14,9 @@ O piloto registra as reservas em uma tabela isolada, com teto de 3 GB por arquiv
 6. Confira a ausência do objeto e da sessão ativa. Se a reserva ficar pendente após uma abertura incerta, faça o descarte pelo painel depois de 15 minutos. A expiração do bucket não libera a reserva no banco automaticamente. Use o descarte no painel para conciliar e liberar o espaço.
 
 Os arquivos enviados durante a homologação são sintéticos. O piloto termina no armazenamento e no descarte dos objetos. A ingestão no Motor π fica em um trabalho próprio.
+
+## Piloto restrito por conta titular
+
+Depois da homologação com o Admin Master, habilite `PILOTO_B2_PRODUTORES_ENABLED=1` apenas no ambiente de teste e configure `PILOTO_B2_TITULARES` com os IDs do Supabase das contas de teste, separados por vírgula. As contas incluídas podem abrir `/pt/dashboard/importacoes/armazenamento`. A API identifica o titular com o mesmo login do importador atual, exclui perfis RTV e verifica assinatura, concessão ou trial para iniciar, enviar e concluir. Uma conta ainda incluída pode descartar suas cópias quando o plano expirar.
+
+As reservas e as permissões continuam limitadas à conta titular, conforme o modelo de propriedade usado pelo importador existente. Teste duas contas distintas e confira que uma não pode consultar, retomar nem excluir arquivos da outra. Descarte as cópias antes de retirar uma conta da lista do piloto.
