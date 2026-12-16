@@ -218,7 +218,7 @@ export default function ImportacaoOperacional(props: Props) {
           if (confirmados) props.onSuccess?.();
         }}>Encerrar leitura</button>}
       </div>
-      {confirmados > 0 && <p role="status">{confirmados} registros de partes confirmadas ou já existentes.</p>
+      {confirmados > 0 && <p role="status">{confirmados} registros de partes confirmadas ou já existentes.</p>}
       {linhas.length > 0 && (
         <div className="space-y-2">
           <p>{linhas.length} registros identificados. Confira os dados e complete os campos obrigatórios antes de confirmar.</p>
