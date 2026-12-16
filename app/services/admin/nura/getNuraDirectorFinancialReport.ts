@@ -1,3 +1,4 @@
+import { getReceitaComercial, type ReceitaComercial } from "./getReceitaComercial";
 import "server-only";
 
 import { createHmac } from "node:crypto";
@@ -103,7 +104,8 @@ export type NuraDirectorFinancialReport =
         records: GatewayEvent[];
         note: string;
       };
-      cooperativeCheckout: {
+      receitaComercial?: ReceitaComercial;
+  cooperativeCheckout: {
         status: "available" | "empty" | "unavailable";
         confirmedPackages: number | null;
         totalCentavos: string | null;
@@ -311,7 +313,7 @@ export async function getNuraDirectorFinancialReport(options?: {
   }) as any;
 
   try {
-    const [adminSummaryResult, producerSummaryResult, totalCountResult, adminCountResult, legacy, gateway, cooperativeCheckout, totalMes] = await Promise.all([
+    const [adminSummaryResult, producerSummaryResult, totalCountResult, adminCountResult, legacy, gateway, cooperativeCheckout, totalMes, receitaComercial] = await Promise.all([
       db.from("vw_financeiro_resumo")
         .select("total_receitas,total_despesas,lucro,qtde_receitas,qtde_despesas", { count: "exact" })
         .eq("user_id", authorization.userId)
@@ -327,6 +329,7 @@ export async function getNuraDirectorFinancialReport(options?: {
       readCooperativeCheckout(db, primeiroDia, fimExclusivo ?? null),
       mes ? db.from("financeiro_mensal_view").select("receita_total,custo_total,resultado_operacional")
         .eq("user_id", authorization.userId).eq("periodo", mes).maybeSingle() : null,
+      primeiroDia && fimExclusivo ? getReceitaComercial(db, primeiroDia, fimExclusivo) : null,
     ]);
 
     if (adminSummaryResult.error) throw new Error(adminSummaryResult.error.code ?? "admin_finance_summary_query_failed");
@@ -513,6 +516,7 @@ export async function getNuraDirectorFinancialReport(options?: {
         ...gateway,
       },
       cooperativeCheckout,
+      ...(receitaComercial ? { receitaComercial } : {}),
       coverage,
       notes: [
         mes ? "A competência filtra os lançamentos próprios. Os demais resumos são históricos." : "Não há filtro de data aplicado ao razão oficial. A data inicial e final refletem o histórico encontrado na fonte.",

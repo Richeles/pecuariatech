@@ -22,7 +22,8 @@
       "fix/engorda-e-painel-cooperativa": false,
       "fix/login-unificado-cooperativa": false,
       "fix/painels-pastagem-meat-financeiro": false,
-      "fix/dossie-lote-autonomia-forrageira": false
+      "fix/dossie-lote-autonomia-forrageira": false,
+      "feat/nura-receita-comercial": false
     }
   }
 }

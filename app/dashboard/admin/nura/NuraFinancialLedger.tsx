@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { ReceitaComercial } from "@/app/services/admin/nura/getReceitaComercial";
 import dynamic from "next/dynamic";
 
 const UploadPlanilha = dynamic(() => import("../../components/UploadPlanilha"));
@@ -30,6 +31,8 @@ type SourceAudit = {
 };
 
 type Report = {
+  receitaComercial?: ReceitaComercial;
+  cooperativeCheckout?: { totalCentavos: string | null; confirmedPackages: number | null };
   competencia?: { mes: string; receitas: number | null; despesas: number | null; resultado: number | null };
   authorized: true;
   generatedAt: string;
@@ -313,7 +316,7 @@ export default function NuraFinancialLedger() {
             </div>
             {showAdminRows && (
               <label className="flex flex-col gap-1 text-xs font-bold text-[#405d48]">
-                Competência do Admin Master
+                Mês de referência
                 <input type="month" value={competencia}
                   className="rounded-xl border border-[#b8cbb8] bg-[#e6eee5] px-3 py-2 text-sm text-[#173b27]"
                   onChange={event => { setCompetencia(event.target.value); setPage(1); }} />
@@ -336,6 +339,24 @@ export default function NuraFinancialLedger() {
               </select>
             </label>
           </div>
+
+          {report.receitaComercial && showAdminRows && (
+            <section className="space-y-3 rounded-2xl border border-[#b8cbb8] bg-[#e3ece2] p-5">
+              <h4 className="font-black text-[#173b27]">Receita comercial · {competencia}</h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Metric label="Assinaturas validadas · bruto" value={money(report.receitaComercial.assinaturas?.centavos == null ? null : report.receitaComercial.assinaturas.centavos / 100)} />
+                <Metric label="Migrações validadas · diferença paga" value={money(report.receitaComercial.migracoes?.centavos == null ? null : report.receitaComercial.migracoes.centavos / 100)} />
+                <Metric label="Convênios via checkout · bruto" value={money(report.cooperativeCheckout?.totalCentavos == null ? null : Number(report.cooperativeCheckout.totalCentavos) / 100)} />
+                <Metric label="Convênios · recebimentos diretos confirmados" value={money(report.receitaComercial.direto?.centavos == null ? null : report.receitaComercial.direto.centavos / 100)} />
+                <Metric label="Gratuidades liberadas · sem cobrança" value={countText(report.receitaComercial.gratuidades)} />
+                <Metric label="Aprovações pendentes de validação" value={countText(report.receitaComercial.emRevisao)} />
+              </div>
+              <p className="text-xs text-[#405d48]">
+                Assinaturas e migrações usam a data do registro no gateway. Convênios usam a confirmação registrada no pacote.
+                Os valores comerciais ficam separados do razão importado. O líquido do checkout aguarda dados de liquidação, taxas e estornos.
+              </p>
+            </section>
+          )}
 
           {report.competencia && showAdminRows && (
             <div className="grid gap-3 sm:grid-cols-3">

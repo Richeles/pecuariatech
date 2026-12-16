@@ -799,3 +799,16 @@ test("a cobertura do lote conta animais únicos e mantém pendências do histór
   assert.match(csv, /Origem ausente \/ Missing origin/);
   assert.match(csv, /Entrada ausente \/ Missing entry date/);
 });
+
+test("o fechamento separa migrações das assinaturas pelo ID do pagamento", () => {
+  const { classificarPagamentos } = loadTypeScript("../app/services/admin/nura/getReceitaComercial.ts");
+  const base = { payment_id: "1", valor: "47.49" };
+  assert.deepEqual(classificarPagamentos([base, base, { payment_id: "2", valor: "101.53" }], new Set(["2"])), {
+    assinaturas: { quantidade: 1, centavos: 4749 },
+    migracoes: { quantidade: 1, centavos: 10153 },
+  });
+  assert.deepEqual(classificarPagamentos([base, { ...base, valor: "20" }], new Set()), {
+    assinaturas: null, migracoes: null,
+  });
+  assert.equal(classificarPagamentos([{ payment_id: "1", valor: "" }], new Set()).assinaturas, null);
+});
