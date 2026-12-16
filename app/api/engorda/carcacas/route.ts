@@ -12,7 +12,7 @@ function json(data: object, status = 200) {
 
 async function contexto(request: Request) {
   const acesso = await requireNonRtvOperationalAccess();
-  if (!acesso.allowed) return json({ erro: "Entre com uma conta autorizada." }, acesso.status);
+  if (acesso.allowed === false) return json({ erro: "Entre com uma conta autorizada." }, acesso.status);
   if (acesso.actor !== "admin_master") {
     const status = await getStatusPlanoSSR(request);
     if (status.degraded) return json({ erro: "Não foi possível verificar o plano." }, 503);
