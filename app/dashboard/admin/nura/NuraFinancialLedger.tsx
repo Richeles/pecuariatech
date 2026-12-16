@@ -89,6 +89,12 @@ const money = (value: number | null | undefined) =>
     ? "Não consolidado"
     : value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+const moneyCentavos = (value: string | number | null | undefined) => {
+  if (value == null || !/^\d+$/.test(String(value))) return "Não consolidado";
+  const centavos = BigInt(value);
+  return "R$ " + (centavos / 100n).toLocaleString("pt-BR") + "," + String(centavos % 100n).padStart(2, "0");
+};
+
 const dateText = (value: string | null | undefined) =>
   value
     ? new Date(value.slice(0, 10) + "T12:00:00").toLocaleDateString("pt-BR")
@@ -342,12 +348,12 @@ export default function NuraFinancialLedger() {
 
           {report.receitaComercial && showAdminRows && (
             <section className="space-y-3 rounded-2xl border border-[#b8cbb8] bg-[#e3ece2] p-5">
-              <h4 className="font-black text-[#173b27]">Receita comercial · {competencia}</h4>
+              <h4 className="font-black text-[#173b27]">Receita comercial · {report.competencia?.mes}</h4>
               <div className="grid gap-3 sm:grid-cols-2">
-                <Metric label="Assinaturas validadas · bruto" value={money(report.receitaComercial.assinaturas?.centavos == null ? null : report.receitaComercial.assinaturas.centavos / 100)} />
-                <Metric label="Migrações validadas · diferença paga" value={money(report.receitaComercial.migracoes?.centavos == null ? null : report.receitaComercial.migracoes.centavos / 100)} />
-                <Metric label="Convênios via checkout · bruto" value={money(report.cooperativeCheckout?.totalCentavos == null ? null : Number(report.cooperativeCheckout.totalCentavos) / 100)} />
-                <Metric label="Convênios · recebimentos diretos confirmados" value={money(report.receitaComercial.direto?.centavos == null ? null : report.receitaComercial.direto.centavos / 100)} />
+                <Metric label="Assinaturas validadas · bruto" value={moneyCentavos(report.receitaComercial.assinaturas?.centavos)} />
+                <Metric label="Migrações validadas · diferença paga" value={moneyCentavos(report.receitaComercial.migracoes?.centavos)} />
+                <Metric label="Convênios via checkout · bruto" value={moneyCentavos(report.cooperativeCheckout?.totalCentavos)} />
+                <Metric label="Convênios · recebimentos diretos confirmados" value={moneyCentavos(report.receitaComercial.direto?.centavos)} />
                 <Metric label="Gratuidades liberadas · sem cobrança" value={countText(report.receitaComercial.gratuidades)} />
                 <Metric label="Aprovações pendentes de validação" value={countText(report.receitaComercial.emRevisao)} />
               </div>
