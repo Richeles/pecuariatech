@@ -24,7 +24,8 @@
       "fix/painels-pastagem-meat-financeiro": false,
       "fix/dossie-lote-autonomia-forrageira": false,
       "feat/nura-receita-comercial": false,
-      "feat/checklist-cooperados": false
+      "feat/checklist-cooperados": false,
+      "feat/meat-apuracao-carcasas": false
     }
   }
 }

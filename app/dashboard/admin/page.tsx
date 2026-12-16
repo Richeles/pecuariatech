@@ -1,5 +1,4 @@
 import Link from "next/link";
-import MeatIntelligencePanel from "@/app/dashboard/components/MeatIntelligencePanel";
 import RtvAdminEntry from "@/app/dashboard/admin/rtv/RtvAdminEntry";
 import { getAdminSession } from "@/app/services/admin/getAdminSession";
 
@@ -107,7 +106,9 @@ export default async function AdminPage() {
         ))}
       </section>
 
-      <MeatIntelligencePanel />
+      <Link href="/pt/meat-intelligence" className="block rounded-2xl border border-emerald-700 bg-[#173828] p-5 font-bold text-emerald-50">
+        Abrir Meat Intelligence
+      </Link>
       <RtvAdminEntry />
     </main>
   );

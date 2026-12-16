@@ -1,0 +1,302 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
+import MeatIntelligencePanel from "@/app/dashboard/components/MeatIntelligencePanel";
+import DossieLote from "@/app/dashboard/components/DossieLote";
+import {
+  indicadoresCarcaca, type ApuracaoCarcaca, type TipoFoto, TIPOS_FOTO,
+} from "@/app/lib/carcacas";
+
+type Lote = { id: string; lote: string | null };
+type Fotos = Partial<Record<TipoFoto, string>> & { erro?: boolean };
+type Resposta = { lotes: Lote[]; registros: ApuracaoCarcaca[]; fotos: Record<string, Fotos> };
+const API = "/api/engorda/carcacas";
+const card = "space-y-4 rounded-2xl border border-emerald-800 bg-[#173828] p-5";
+const campo = "rounded-lg border border-emerald-700 bg-[#102d21] px-3 py-2 text-sm text-emerald-50";
+const botao = "rounded-lg bg-emerald-400 px-4 py-2 text-sm font-bold text-emerald-950 disabled:opacity-50";
+const numero = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
+const campos = [
+  ["data_abate", "Data do abate", "date"],
+  ["frigorifico", "Frigorífico", "text"],
+  ["referencia", "Referência do romaneio", "text"],
+  ["fazenda_total", "Cabeças avaliadas na fazenda", "number"],
+  ["descarte_fazenda", "Cabeças descartadas na fazenda", "number"],
+  ["recebidos", "Cabeças recebidas no frigorífico", "number"],
+  ["descarte_frigorifico", "Cabeças descartadas no frigorífico", "number"],
+  ["peso_vivo_kg", "Peso vivo do grupo processado (kg)", "number"],
+  ["carcaca_kg", "Peso de carcaça quente do mesmo grupo (kg)", "number"],
+  ["valor_liquido_brl", "Valor líquido do grupo (R$, opcional)", "number"],
+] as const;
+
+const abas = ["Comparar lotes", "Dados e fotos", "Rastreabilidade", "Dossiê"] as const;
+const nomeFoto: Record<TipoFoto, string> = { carcaca: "Carcaça", carne: "Carne" };
+
+async function chamar(url: string, init?: RequestInit) {
+  const resposta = await fetch(url, { cache: "no-store", ...init });
+  const dados = await resposta.json().catch(() => null);
+  if (!resposta.ok || !dados) throw new Error(dados?.erro ?? "Meat Intelligence indisponível.");
+  return dados;
+}
+
+function converterNumero(valor: FormDataEntryValue | null) {
+  const texto = String(valor ?? "").trim();
+  return texto ? Number(texto.replace(",", ".")) : null;
+}
+
+async function prepararFoto(arquivo: File) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(arquivo.type) || arquivo.size > 12 * 1024 * 1024) {
+    throw new Error("Use JPG, PNG ou WebP de até 12 MB.");
+  }
+  const bitmap = await createImageBitmap(arquivo);
+  try {
+    const escala = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+    canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+    const contexto = canvas.getContext("2d");
+    if (!contexto) throw new Error("Não foi possível preparar a foto.");
+    contexto.fillStyle = "#fff";
+    contexto.fillRect(0, 0, canvas.width, canvas.height);
+    contexto.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob(
+      blob => blob ? resolve(blob) : reject(new Error("Não foi possível converter a foto.")), "image/jpeg", 0.8,
+    ));
+  } finally {
+    bitmap.close();
+  }
+}
+
+export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
+  const [aba, setAba] = useState<(typeof abas)[number]>("Comparar lotes");
+  const [selecao, setSelecao] = useState(["", "", ""]);
+  const [dados, setDados] = useState<Resposta | null>(null);
+  const [erro, setErro] = useState("");
+  const [mensagem, setMensagem] = useState("");
+  const [carregando, setCarregando] = useState(true);
+  const [ocupado, setOcupado] = useState(false);
+  const [loteEdicao, setLoteEdicao] = useState("");
+  const [previa, setPrevia] = useState<Record<string, string> | null>(null);
+  const [revisao, setRevisao] = useState(0);
+  const ids = selecao.filter(Boolean);
+  const query = new URLSearchParams(ids.map(id => ["lote", id])).toString();
+  const loteAtual = ids.includes(loteEdicao) ? loteEdicao : ids[0];
+  const registroAtual = dados?.registros.find(r => r.engorda_id === loteAtual);
+  const nomeLote = (id: string) => dados?.lotes.find(lote => lote.id === id)?.lote || id;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setCarregando(true);
+    setErro("");
+    chamar(API + "?" + query, { signal: controller.signal }).then((resposta: Resposta) => {
+      if (!controller.signal.aborted) setDados(resposta);
+    }).catch(cause => {
+      if (!controller.signal.aborted) {
+        setDados(null);
+        setErro(cause.message);
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted) setCarregando(false);
+    });
+    return () => controller.abort();
+  }, [query, revisao]);
+
+  async function salvar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!loteAtual || ocupado) return;
+    const form = new FormData(event.currentTarget);
+    const valores = Object.fromEntries(campos.map(([chave, , tipo]) => [
+      chave, tipo === "number" ? converterNumero(form.get(chave)) : String(form.get(chave) ?? "").trim(),
+    ]));
+    await executar(async () => {
+      await chamar(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...valores, engorda_id: loteAtual }),
+      });
+      setPrevia(null);
+    }, "Apuração salva.");
+  }
+
+  async function executar(acao: () => Promise<void>, sucesso: string, atualizar = true) {
+    setOcupado(true);
+    setErro("");
+    setMensagem("");
+    try {
+      await acao();
+      setMensagem(sucesso);
+      if (atualizar) setRevisao(n => n + 1);
+    } catch (cause) {
+      setErro(cause instanceof Error ? cause.message : "Não foi possível concluir.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function importar(arquivo: File) {
+    await executar(async () => {
+      if (!/\.(csv|xlsx|xls)$/i.test(arquivo.name) || arquivo.size > 1024 * 1024) {
+        throw new Error("Use CSV ou Excel de até 1 MB.");
+      }
+      const xlsx = await import("xlsx");
+      const livro = xlsx.read(await arquivo.arrayBuffer(), { type: "array" });
+      const linhas = xlsx.utils.sheet_to_json<Record<string, string | number>>(livro.Sheets[livro.SheetNames[0]], { raw: false });
+      if (linhas.length !== 1 || campos.some(([chave]) =>
+        chave !== "valor_liquido_brl" && !Object.hasOwn(linhas[0], chave))) {
+        throw new Error("Importe uma linha por lote e mantenha os nomes das colunas do modelo.");
+      }
+      setPrevia(Object.fromEntries(campos.map(([chave, , tipo]) => {
+        const texto = String(linhas[0][chave] ?? "").trim();
+        const valor = tipo === "number" ? texto.replace(",", ".") : texto;
+        if (tipo === "number" && valor && !/^\d+(\.\d+)?$/.test(valor)) {
+          throw new Error("Use números sem separador de milhares na coluna " + chave + ".");
+        }
+        return [chave, valor];
+      })));
+    }, "Prévia carregada. Confira os dados e salve para vincular ao lote.", false);
+  }
+
+  async function enviarFoto(tipo: TipoFoto, arquivo: File) {
+    if (!loteAtual || ocupado) return;
+    await executar(async () => {
+      const foto = await prepararFoto(arquivo);
+      const form = new FormData();
+      form.set("lote", loteAtual);
+      form.set("tipo", tipo);
+      form.set("foto", foto, tipo + ".jpg");
+      await chamar(API, { method: "POST", body: form });
+    }, "Foto vinculada ao lote.", false);
+  }
+
+  const registros = selecao.flatMap((id, i) => {
+    const registro = dados?.registros.find(item => item.engorda_id === id);
+    return registro ? [{ registro, bloco: "ABC"[i], ...indicadoresCarcaca(registro) }] : [];
+  });
+
+  return (
+    <main className="min-h-screen bg-[#102d21] p-4 text-emerald-50 sm:p-6">
+      <div className="mx-auto grid max-w-7xl gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <aside className={card + " self-start lg:sticky lg:top-5"}>
+          <Link href={"/" + lang + "/dashboard/engorda"} className="text-sm font-bold text-emerald-200 underline">Voltar à Engorda</Link>
+          <nav aria-label="Meat Intelligence" className="grid gap-1">
+            {abas.map(item => <button key={item} type="button" onClick={() => {
+              setAba(item);
+              if (item === "Comparar lotes" && aba !== item) setRevisao(n => n + 1);
+            }} aria-current={aba === item ? "page" : undefined}
+              className={"rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-emerald-900 " + (aba === item ? "bg-emerald-900" : "")}>{item}</button>)}
+          </nav>
+        </aside>
+        <div className="min-w-0 space-y-5">
+          <header className={card}><h1 className="text-3xl font-black">Meat Intelligence</h1></header>
+          {erro && <p role="alert" className="text-amber-200">{erro}</p>}
+          {mensagem && <p role="status">{mensagem}</p>}
+          {carregando && <p role="status">Consultando lotes…</p>}
+          {dados && (aba === "Comparar lotes" || aba === "Dados e fotos") && (
+            <section className={card}>
+              <h2 className="font-bold">Selecione até três lotes</h2>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {selecao.map((id, i) => <label key={i} className="grid gap-1 text-sm">
+                  Lote {"ABC"[i]}
+                  <select className={campo} value={id} disabled={ocupado} onChange={ev => {
+                    setPrevia(null);
+                    setSelecao(atual => atual.map((valor, j) => i === j ? ev.target.value : valor));
+                  }}>
+                    <option value="">Selecione</option>
+                    {dados.lotes.filter(lote => lote.id === id || !ids.includes(lote.id)).map(lote =>
+                      <option key={lote.id} value={lote.id}>{lote.lote || lote.id}</option>)}
+                  </select>
+                </label>)}
+              </div>
+              {!dados.lotes.length && <p className="text-sm">Cadastre um lote na Engorda para começar.</p>}
+            </section>
+          )}
+          {dados && !carregando && aba === "Comparar lotes" && !!ids.length && (
+            <section className={card}>
+              <h2 className="text-xl font-bold">Rendimento e descarte por lote</h2>
+              <p className="text-sm text-emerald-100">Confira as diferenças de contagem e as etapas com descarte registrado. Peso, composição do lote e critérios do frigorífico precisam ser considerados ao investigar as causas.</p>
+              {!registros.length && <p>Registre a apuração dos lotes selecionados em Dados e fotos.</p>}
+              {(["rendimento", "descarteFazendaPct", "descarteFrigorificoPct"] as const).map((chave, i) => registros.length > 0 && (
+                <div key={chave} className="space-y-2">
+                  <h3 className="font-semibold">{["Rendimento de carcaça quente", "Descarte na fazenda · sobre avaliados", "Descarte no frigorífico · sobre recebidos"][i]}</h3>
+                  {registros.map(item => <div key={item.bloco} className="grid grid-cols-[minmax(6rem,1fr)_2fr_auto] items-center gap-3 text-sm">
+                    <span className="break-words">{item.bloco} · {nomeLote(item.registro.engorda_id)}</span>
+                    <progress className="h-3 w-full accent-emerald-400" max={100} value={item[chave]} aria-label={nomeLote(item.registro.engorda_id)} />
+                    <span>{numero.format(item[chave])}%</span>
+                  </div>)}
+                </div>
+              ))}
+              <div className="grid gap-3 xl:grid-cols-3">
+                {ids.map(id => {
+                  const item = registros.find(r => r.registro.engorda_id === id);
+                  const fotos = dados.fotos[id];
+                  return <article key={id} className="space-y-2 rounded-xl border border-emerald-700 p-4 text-sm">
+                    <h3 className="font-bold">{nomeLote(id)}</h3>
+                    {item ? <>
+                      <p>{item.registro.frigorifico} · {item.registro.data_abate} · {item.registro.referencia}</p>
+                      <p>Descartados · fazenda {item.registro.descarte_fazenda} / frigorífico {item.registro.descarte_frigorifico}</p>
+                      <p>Recebidos menos enviados · {item.divergencia > 0 ? "+" : ""}{item.divergencia}</p>
+                      <p>Carcaça quente · {numero.format(item.registro.carcaca_kg)} kg · {numero.format(item.kgPorAnimal)} kg/animal</p>
+                      {item.valorPorKg !== null && <p>Líquido informado · {moeda.format(item.registro.valor_liquido_brl!)} · {moeda.format(item.valorPorKg)}/kg</p>}
+                    </> : <p>Apuração pendente.</p>}
+                    {fotos?.erro && <p>Fotos indisponíveis nesta consulta.</p>}
+                    {TIPOS_FOTO.map(tipo => fotos?.[tipo] && <figure key={tipo}>
+                      <img src={fotos[tipo]} alt={nomeFoto[tipo] + " · " + nomeLote(id)} loading="lazy" referrerPolicy="no-referrer" className="h-40 w-full rounded object-contain" />
+                      <figcaption>{nomeFoto[tipo]}</figcaption>
+                    </figure>)}
+                  </article>;
+                })}
+              </div>
+              <button type="button" onClick={() => setRevisao(n => n + 1)} className="text-sm font-bold underline">Atualizar registros e fotos</button>
+            </section>
+          )}
+          {dados && !carregando && aba === "Dados e fotos" && loteAtual && (
+            <section className={card}>
+              <h2 className="text-xl font-bold">Apuração do lote</h2>
+              <label className="grid gap-1 text-sm">Lote a editar
+                <select value={loteAtual} disabled={ocupado} className={campo} onChange={ev => {
+                  setLoteEdicao(ev.target.value); setPrevia(null);
+                }}>{ids.map(id => <option key={id} value={id}>{nomeLote(id)}</option>)}</select>
+              </label>
+              <p className="text-sm text-emerald-100">Informe descartes de cabeças inteiras, com zero quando medido. Use o mesmo conjunto de animais no peso vivo e na carcaça quente. O rendimento é peso da carcaça dividido pelo peso vivo.</p>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="grid gap-1 text-sm">Importar apuração · CSV ou Excel
+                  <input type="file" accept=".csv,.xlsx,.xls" disabled={ocupado} onChange={ev => {
+                    const arquivo = ev.target.files?.[0];
+                    if (arquivo) void importar(arquivo);
+                    ev.target.value = "";
+                  }} />
+                </label>
+                <a className="text-sm font-bold underline" download="modelo-apuracao.csv"
+                  href={"data:text/csv;charset=utf-8," + encodeURIComponent(campos.map(c => c[0]).join(";") + "\r\n")}>Baixar modelo CSV</a>
+              </div>
+              <p className="text-xs text-emerald-100">Uma linha por lote. Informe a data no formato AAAA-MM-DD.</p>
+              <form key={loteAtual + ":" + revisao + ":" + JSON.stringify(previa)} onSubmit={salvar} className="grid gap-3 sm:grid-cols-2">
+                {campos.map(([chave, rotulo, tipo]) => <label key={chave} className="grid gap-1 text-sm">
+                  {rotulo}
+                  <input name={chave} type={tipo} defaultValue={previa?.[chave] ?? registroAtual?.[chave] ?? ""}
+                    className={campo} maxLength={tipo === "text" ? 120 : undefined} min={tipo === "number" ? 0 : undefined}
+                    step={tipo === "number" ? "any" : undefined} required={chave !== "valor_liquido_brl"} />
+                </label>)}
+                <div className="sm:col-span-2"><button className={botao} disabled={ocupado}>Salvar apuração</button></div>
+              </form>
+              <div className="grid gap-4 border-t border-emerald-800 pt-4 sm:grid-cols-2">
+                {TIPOS_FOTO.map(tipo => <label key={tipo} className="grid gap-1 text-sm">
+                  {nomeFoto[tipo]} · adicionar ou substituir foto
+                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={ocupado} onChange={event => {
+                    const arquivo = event.target.files?.[0];
+                    if (arquivo) void enviarFoto(tipo, arquivo);
+                    event.target.value = "";
+                  }} />
+                </label>)}
+              </div>
+            </section>
+          )}
+          {dados && aba === "Rastreabilidade" && <MeatIntelligencePanel lang={lang} expandido />}
+          {dados && aba === "Dossiê" && <DossieLote lang={lang} lotes={dados.lotes} />}
+        </div>
+      </div>
+    </main>
+  );
+}
