@@ -44,13 +44,24 @@ jobs:
           docker cp tests/armazenamento-importacao.sql "$POSTGRES_CONTAINER:/tmp/piloto/tests/"
           docker cp supabase/migrations/20261216150000_importacao_armazenamento_piloto.sql "$POSTGRES_CONTAINER:/tmp/piloto/supabase/migrations/"
           docker exec "$POSTGRES_CONTAINER" psql -U postgres -f /tmp/piloto/tests/armazenamento-importacao.sql
+          reservar() {
+            docker exec "$POSTGRES_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -Atqc \
+              "select public.reservar_importacao_armazenamento_piloto('$1','20000000-0000-4000-8000-000000000001',2500000000,repeat('b',64))->>'status'"
+          }
+          reservar '20000000-0000-4000-8000-000000000011' > "$RUNNER_TEMP/piloto-a" &
+          processo_a=$!
+          reservar '20000000-0000-4000-8000-000000000012' > "$RUNNER_TEMP/piloto-b" &
+          processo_b=$!
+          wait "$processo_a"
+          wait "$processo_b"
+          diff -u <(printf 'cheio\ncriado\n') <(cat "$RUNNER_TEMP/piloto-a" "$RUNNER_TEMP/piloto-b" | sort)
       - name: Iniciar servidor compatível com S3 isolado
         run: |
           docker run --rm --detach --name pecuaria-s3-teste \
             --publish 127.0.0.1:9000:9000 \
             --env MINIO_ROOT_USER=teste-piloto \
             --env MINIO_ROOT_PASSWORD=teste-piloto-sem-producao \
-            minio/minio:RELEASE.2025-04-22T22-12-26Z server /data
+            ghcr.io/coollabsio/minio:RELEASE.2025-04-22T22-12-26Z server /data
           curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:9000/minio/health/ready
       - name: Testar arquivo sintético de 2,5 GB, retomada e SHA-256
         env:

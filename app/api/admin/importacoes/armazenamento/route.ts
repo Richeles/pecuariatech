@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 import { carregarArmazenamentoB2 } from "@/app/services/importacao/armazenamento/b2";
 import {
-  bytesDaParte, DURACAO_ENVIO_MS, MAX_BYTES, partesParaConcluir, partesValidas,
+  bytesDaParte, DURACAO_CONCILIACAO_MS, DURACAO_ENVIO_MS, MAX_BYTES, partesParaConcluir, partesValidas,
 } from "@/app/services/importacao/armazenamento/partes";
 
 export const runtime = "nodejs";
@@ -140,6 +140,7 @@ export async function POST(req: NextRequest) {
       }
       case "concluir": {
         if (sessao.fase === "enviando") {
+          if (idade >= DURACAO_ENVIO_MS) throw new Falha("O envio expirou. Descarte a cópia temporária.", 409);
           const partes = partesParaConcluir(sessao.bytes, await b2.partes(key, sessao.upload_id!));
           if (!partes) throw new Falha("Algumas partes ainda precisam ser enviadas.", 409);
           sessao = await mudar(sessao, "finalizando");
@@ -147,6 +148,7 @@ export async function POST(req: NextRequest) {
         if (sessao.fase === "finalizando") {
           let objeto = await b2.objeto(key);
           if (!objeto) {
+            if (idade >= DURACAO_ENVIO_MS) throw new Falha("A finalização expirou. Após um minuto, descarte a cópia.", 409);
             const partes = partesParaConcluir(sessao.bytes, await b2.partes(key, sessao.upload_id!));
             if (!partes) throw new Falha("O armazenamento ainda não confirmou todas as partes.", 409);
             await b2.concluir(key, sessao.upload_id!, partes);
@@ -166,7 +168,7 @@ export async function POST(req: NextRequest) {
         if (sessao.fase === "reservado" && idade < TEMPO_PARA_CONCILIAR_RESERVA) {
           throw new Falha("A abertura do envio ainda pode estar em andamento. Volte em 15 minutos.", 409);
         }
-        if (sessao.fase === "finalizando" && idade >= DURACAO_ENVIO_MS) {
+        if (sessao.fase === "finalizando" && idade >= DURACAO_CONCILIACAO_MS) {
           const objeto = await b2.objeto(key);
           sessao = objeto
             ? await mudar(sessao, "excluindo", { versao: objeto.versao })

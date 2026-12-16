@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
-import { BYTES_POR_PARTE, DURACAO_ENVIO_MS, MAX_BYTES } from "@/app/services/importacao/armazenamento/partes";
+import { BYTES_POR_PARTE, DURACAO_CONCILIACAO_MS, MAX_BYTES } from "@/app/services/importacao/armazenamento/partes";
 
 const ROTA = "/api/admin/importacoes/armazenamento";
 const fases: Record<string, string> = {
@@ -178,7 +178,7 @@ export default function PilotoArmazenamento() {
                     setMensagem("Integridade confirmada. O SHA-256 da cópia é igual ao do original.");
                   })}>Conferir SHA-256</button>
                 )}
-                {(sessao.fase !== "finalizando" || Date.now() - Date.parse(sessao.criado_em) >= DURACAO_ENVIO_MS) && (
+                {(sessao.fase !== "finalizando" || Date.now() - Date.parse(sessao.criado_em) >= DURACAO_CONCILIACAO_MS) && (
                   <button type="button" disabled={ocupado} className="underline" onClick={() => {
                     if (window.confirm("Descartar esta cópia temporária do piloto?")) {
                       void executar(async () => {

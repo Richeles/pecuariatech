@@ -1,6 +1,7 @@
 export const MAX_BYTES = 3_000_000_000;
 export const BYTES_POR_PARTE = 16 * 1024 * 1024;
 export const DURACAO_ENVIO_MS = 24 * 60 * 60 * 1000;
+export const DURACAO_CONCILIACAO_MS = DURACAO_ENVIO_MS + 60 * 1000;
 
 export type ParteGuardada = {
   numero: number;
