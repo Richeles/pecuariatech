@@ -34,3 +34,18 @@ export function retornoInterno(next: string | null) {
   if (url.origin !== base || url.pathname.startsWith("//")) return null;
   return url.pathname + url.search + url.hash;
 }
+
+type ContextoEntrada = {
+  ativo?: boolean;
+  is_admin?: boolean;
+  gestor_cooperativa?: boolean;
+};
+
+export function destinoAposLogin(status: ContextoEntrada | null, rtv: boolean) {
+  if (status?.is_admin === true) return "dashboard";
+  if (rtv) return "dashboard/rtv";
+  if (status?.gestor_cooperativa === true) {
+    return status.ativo === true ? "escolher-painel" : "cooperativa";
+  }
+  return status?.ativo ? "dashboard" : "planos";
+}

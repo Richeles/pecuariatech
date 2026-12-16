@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { conviteCooperativaPath, descontoSugerido, lerReais, lerReaisExatos, painelCooperativaPath, TAMANHOS } from "@/app/lib/cooperativas/pacotes";
 
@@ -181,9 +182,14 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
           <h1 className="text-3xl font-black">{admin ? "Convênios com cooperativas" : "Painel da cooperativa"}</h1>
           {!admin && <p className="mt-2 text-sm text-emerald-100/80">Acompanhe seus pacotes Dominus 360° e gerencie os convites dos cooperados.</p>}
         </div>
-        <button type="button" className={botao} onClick={() => { setErro(""); setAtualizacao(v => v + 1); }}>
-          Atualizar
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          {!admin && <Link href={`/${lang}/dashboard`} prefetch={false} className="text-sm font-bold text-emerald-100 underline underline-offset-4">
+            {lang === "es" ? "Panel del productor" : "Painel do produtor"}
+          </Link>}
+          <button type="button" className={botao} onClick={() => { setErro(""); setAtualizacao(v => v + 1); }}>
+            Atualizar
+          </button>
+        </div>
       </header>
 
       {!admin && pacote && (
@@ -199,7 +205,7 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
 
       {admin && (
         <form onSubmit={criarPacote} className="grid gap-3 rounded-xl border border-emerald-800 p-4 sm:grid-cols-2">
-          <p className="text-sm text-emerald-100/80 sm:col-span-2">Use o e-mail confirmado da conta do responsável. Ao criar o pacote, já é possível copiar o acesso ao painel da cooperativa.</p>
+          <p className="text-sm text-emerald-100/80 sm:col-span-2">Use o e-mail confirmado da conta do responsável. Após o cadastro do pacote, o responsável pode entrar pelo login da PecuariaTech.</p>
           <label>Cooperativa <input className={campo} name="nome" required minLength={2} maxLength={120} /></label>
           <label>E-mail do responsável <input className={campo} name="email" type="email" required maxLength={254} /></label>
           <label className="flex items-center gap-2">

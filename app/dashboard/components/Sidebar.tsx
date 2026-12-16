@@ -15,6 +15,7 @@ const pecuariaTheme = {
 
 const allItems = [
   { labelPT: "Dashboard", labelES: "Panel", href: "", icon: "🏠" },
+  { labelPT: "Cooperativa", labelES: "Cooperativa", href: "/cooperativa", icon: "🤝" },
   { labelPT: "Financeiro", labelES: "Finanzas", href: "/financeiro", icon: "💰" },
   { labelPT: "Rebanho", labelES: "Ganado", href: "/rebanho", icon: "🐄" },
   { labelPT: "Pastagem", labelES: "Pastura", href: "/pastagem", icon: "🌱" },
@@ -37,6 +38,7 @@ export default function Sidebar({
 }) {
   const pathname = usePathname();
   const [plano, setPlano] = useState<string | null>(null);
+  const [gestorCooperativa, setGestorCooperativa] = useState(false);
   // Os papéis já foram validados no layout servidor.
   // Não repetir /api/admin/me e /api/rtv/me no navegador.
   const isAdmin = initialIsAdmin;
@@ -49,13 +51,15 @@ export default function Sidebar({
 
     async function fetchPlano() {
       try {
-        const res = await fetch("/api/assinaturas/status");
+        const res = await fetch("/api/assinaturas/status?incluir_cooperativa=1");
         const data = await res.json();
         console.log("[Sidebar] Plano via API:", data?.plano);
         setPlano(data?.plano || "basico");
+        setGestorCooperativa(data?.gestor_cooperativa === true);
       } catch (e) {
         console.error("[Sidebar] Erro ao buscar plano:", e);
         setPlano("basico");
+        setGestorCooperativa(false);
       }
       setLoading(false);
     }
@@ -71,6 +75,7 @@ export default function Sidebar({
   const filteredItems = isRtv && !isAdmin
     ? []
     : allItems.filter((item) => {
+        if (item.href === "/cooperativa") return gestorCooperativa;
         // Regra comercial original preservada para produtores.
         if (item.href === "" || item.href === "/assinatura/plano") return true;
         return allowedModules.includes(item.href);
@@ -121,7 +126,7 @@ export default function Sidebar({
               </div>
               <nav aria-label={lang === "es" ? "Navegación principal" : "Navegação principal"} className="space-y-2">
                 {filteredItems.map((item) => {
-                  const fullHref = `/${lang}/dashboard${item.href}`;
+                  const fullHref = item.href === "/cooperativa" ? `/${lang}/cooperativa` : `/${lang}/dashboard${item.href}`;
                   const active = pathname === fullHref;
                   return (
                     <Link
@@ -240,7 +245,7 @@ export default function Sidebar({
         <nav className="flex-1 px-4 py-6">
           <div className="space-y-2">
             {filteredItems.map((item) => {
-              const fullHref = `/${lang}/dashboard${item.href}`;
+              const fullHref = item.href === "/cooperativa" ? `/${lang}/cooperativa` : `/${lang}/dashboard${item.href}`;
               const active = pathname === fullHref;
               return (
                 <Link

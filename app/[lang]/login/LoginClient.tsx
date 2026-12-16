@@ -5,7 +5,7 @@ import { useState } from "react";
 import Link from "next/link";
 
 import Image from "next/image";
-import { retornoInterno } from "@/app/lib/planos/fluxo-compra";
+import { destinoAposLogin, retornoInterno } from "@/app/lib/planos/fluxo-compra";
 
 import {
   usePathname,
@@ -42,10 +42,15 @@ export default function LoginClient() {
   const [error, setError] =
     useState("");
 
+  const [escolherPainel, setEscolherPainel] = useState(false);
+
   const texts = {
     pt: {
       subtitle:
         "Inteligência operacional pecuária",
+      escolherPainel: "Qual painel você quer acessar?",
+      painelProdutor: "Painel do produtor",
+      painelCooperativa: "Painel da cooperativa",
 
       email:
         "E-mail",
@@ -81,6 +86,9 @@ export default function LoginClient() {
     es: {
       subtitle:
         "Inteligencia operacional ganadera",
+      escolherPainel: "¿A qué panel quieres acceder?",
+      painelProdutor: "Panel del productor",
+      painelCooperativa: "Panel de la cooperativa",
 
       email:
         "Correo",
@@ -181,7 +189,7 @@ export default function LoginClient() {
 
       const statusRes =
         await fetch(
-          `/api/assinaturas/status?ts=${Date.now()}`,
+          `/api/assinaturas/status?incluir_cooperativa=1&ts=${Date.now()}`,
           {
             credentials:
               "include",
@@ -191,16 +199,6 @@ export default function LoginClient() {
       const status =
         await statusRes.json();
 
-      console.log(
-        "[LOGIN_STATUS]",
-        status
-      );
-
-      /* =========================================
-         USUÁRIO COM ASSINATURA ATIVA
-      ========================================= */
-
-// ESR_RTV_ROLE_CHECK
       // Colaborador RTV ativo não depende de assinatura de produtor.
       let rtvAuthorized = false;
 
@@ -223,7 +221,12 @@ export default function LoginClient() {
         );
       }
 
-      const destino = rtvAuthorized ? "dashboard/rtv" : status?.ativo ? "dashboard" : "planos";
+      const destino = destinoAposLogin(status, rtvAuthorized);
+      if (destino === "escolher-painel") {
+        setPassword("");
+        setEscolherPainel(true);
+        return;
+      }
       window.location.replace(`/${locale === "es" ? "es" : "pt"}/${destino}`);
     } catch (err) {
       console.error(
@@ -311,14 +314,26 @@ export default function LoginClient() {
 
         {/* FORM */}
 
-        {confirmacao && (
+        {confirmacao && !escolherPainel && (
           <p role="status" className="mt-5 rounded-lg bg-green-50 p-3 text-sm text-green-900">
             {locale === "es"
               ? "Si recibiste un correo de confirmación, confirma tu dirección antes de entrar."
               : "Se recebeu um e-mail de confirmação, confirme seu endereço antes de entrar."}
           </p>
         )}
-        <form
+        {escolherPainel ? (
+          <nav aria-label={t.escolherPainel} className="mt-8 space-y-3 text-center">
+            <p className="text-sm font-semibold text-neutral-700">{t.escolherPainel}</p>
+            <Link href={`/${locale}/dashboard`} prefetch={false}
+              className="block rounded-2xl border border-green-700 px-4 py-3 font-bold text-green-800 hover:bg-green-50">
+              {t.painelProdutor}
+            </Link>
+            <Link href={`/${locale}/cooperativa`} prefetch={false}
+              className="block rounded-2xl bg-green-800 px-4 py-3 font-bold text-white hover:bg-green-900">
+              {t.painelCooperativa}
+            </Link>
+          </nav>
+        ) : <form
           onSubmit={handleLogin}
           className="mt-10 space-y-5"
         >
@@ -505,7 +520,7 @@ export default function LoginClient() {
 
           </div>
 
-        </form>
+        </form>}
 
       </div>
 
