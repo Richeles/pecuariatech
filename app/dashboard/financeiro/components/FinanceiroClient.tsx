@@ -26,20 +26,20 @@ export default function FinanceiroClient() {
   const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
   const risco = data?.risco_estrutural?.trim();
   const metricas = [
-    { titulo: "ROI", valor: leitura(data?.roi, valor => percentual.format(valor / 100)) },
+    { titulo: "Resultado/receita", valor: leitura(data?.roi, valor => percentual.format(valor / 100)) },
     { titulo: "Margem", valor: leitura(data?.margem, valor => percentual.format(valor / 100)) },
     { titulo: "EBITDA", valor: leitura(data?.ebitda, valor => moeda.format(valor)) },
     { titulo: "Score π", valor: leitura(data?.score_pi, valor => decimal.format(valor)) },
     { titulo: "Capital Score", valor: leitura(data?.capital_score, valor => decimal.format(valor)) },
     {
       titulo: "Risco estrutural",
-      valor: risco && !["indeterminado", "n/d", "sem_dados", "sem dados", "unknown"].includes(risco.toLowerCase())
+      valor: risco && !["indeterminado", "indisponivel", "indisponível", "n/d", "sem_dados", "sem dados", "unknown"].includes(risco.toLowerCase())
         ? risco.replaceAll("_", " ")
         : null,
     },
   ];
   const radarData = [
-    { pilar: "ROI", valor: leitura(data?.roi, valor => Math.min(valor / 10, 100)) },
+    { pilar: "Resultado/receita", valor: leitura(data?.roi, valor => Math.min(valor / 10, 100)) },
     { pilar: "Margem", valor: leitura(data?.margem, valor => Math.min(valor, 100)) },
     { pilar: "Score π", valor: leitura(data?.score_pi, valor => valor) },
     { pilar: "Capital Score", valor: leitura(data?.capital_score, valor => valor) },

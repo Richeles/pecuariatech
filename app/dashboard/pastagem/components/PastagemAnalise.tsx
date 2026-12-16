@@ -50,7 +50,7 @@ export default function PastagemAnalise({
 
   const areaHa = Number(area);
   const unidadesAnimais = Number(unidades);
-  const lotacao = areaHa > 0 && unidades !== "" && unidadesAnimais >= 0
+  const lotacao = Number.isFinite(areaHa) && areaHa > 0 && unidades !== "" && unidadesAnimais >= 0
     ? unidadesAnimais / areaHa
     : null;
   const cenarioValido = lotacao !== null && Number.isFinite(lotacao);

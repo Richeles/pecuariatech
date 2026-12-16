@@ -646,7 +646,7 @@ test("o painel da cooperativa exibe apenas a carteira vinculada à sessão", asy
 });
 
 test("o Financeiro mantém zero registrado e não exibe classificações ou tendências sem série", () => {
-  let data = null;
+  let data = { risco_estrutural: "indisponivel" };
   const render = (type, props) => ({ type, props });
   const Componente = () => null;
   const { default: Financeiro } = loadTypeScript("../app/dashboard/financeiro/components/FinanceiroClient.tsx", {
@@ -660,6 +660,7 @@ test("o Financeiro mantém zero registrado e não exibe classificações ou tend
   });
   const vazio = JSON.stringify(Financeiro());
   assert.match(vazio, /Indicador indisponível/);
+  assert.match(vazio, /Resultado\/receita/);
   assert.match(vazio, /Aguardando dados dos pilares/);
   assert.doesNotMatch(vazio, /CAIXA SAUDÁVEL|RETORNO MODERADO|CRÍTICO|\+5%/);
 
