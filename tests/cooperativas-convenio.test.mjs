@@ -677,14 +677,19 @@ test("a rota de rastreabilidade verifica plano, perfil e titular antes de ler os
   let acesso = { allowed: true, actor: "non_rtv", userId: "produtor" };
   let status = { ativo: true, plano: "premium_dominus" };
   let consultas = 0;
+  let filtroLote = null;
   const db = { from(table) {
     assert.equal(table, "engorda_animais");
     consultas++;
     return {
       select() { return this; },
       eq(campo, valor) {
-        assert.equal(campo, "user_id");
-        assert.equal(valor, acesso.userId);
+        if (campo === "engorda_id") {
+          filtroLote = valor;
+        } else {
+          assert.equal(campo, "user_id");
+          assert.equal(valor, acesso.userId);
+        }
         return this;
       },
       order() { return this; },
@@ -701,7 +706,7 @@ test("a rota de rastreabilidade verifica plano, perfil e titular antes de ler os
     "@/app/lib/getStatusPlanoSSR": { getStatusPlanoSSR: async () => status },
     "@supabase/supabase-js": { createClient: () => db },
   }, envTeste);
-  const consultar = () => rota.GET({ nextUrl: new URL("https://pecuariatech.example/api/engorda/animais?visao=meat-intelligence") });
+  const consultar = (query = "") => rota.GET({ nextUrl: new URL("https://pecuariatech.example/api/engorda/animais?visao=meat-intelligence" + query) });
 
   for (const plano of ["basico", "profissional", "ultra", "empresarial"]) {
     status = { ativo: true, plano };
@@ -716,17 +721,21 @@ test("a rota de rastreabilidade verifica plano, perfil e titular antes de ler os
   status = { ativo: true, plano: "premium_dominus", origem: "patrocinio_cooperativa" };
   acesso = { allowed: true, actor: "non_rtv", userId: "produtor" };
   assert.deepEqual(await (await consultar()).json(), { ok: true, associations: [], proximo_cursor: null });
+  assert.equal(filtroLote, null);
+  assert.equal((await consultar("&lote_id=invalido")).status, 400);
+  assert.equal((await consultar("&lote_id=" + pacote)).status, 200);
+  assert.equal(filtroLote, pacote);
   acesso = { allowed: true, actor: "admin_master", userId: "admin" };
   status = { ativo: false };
   assert.equal((await consultar()).status, 200);
-  assert.equal(consultas, 2);
+  assert.equal(consultas, 3);
 });
 
 test("a simulação de Pastagem trabalha com a área e as UA informadas", () => {
   const render = (type, props) => ({ type, props });
   let proximoEstado = 0;
   const estados = [];
-  const { default: Pastagem } = loadTypeScript("../app/dashboard/pastagem/components/PastagemAnalise.tsx", {
+  const { default: Pastagem, calcularAutonomiaForrageira } = loadTypeScript("../app/dashboard/pastagem/components/PastagemAnalise.tsx", {
     "react/jsx-runtime": { jsx: render, jsxs: render },
     react: {
       useEffect() {},
@@ -747,6 +756,12 @@ test("a simulação de Pastagem trabalha com a área e as UA informadas", () => 
     return Pastagem({ onVoltar() {} });
   }
 
+  assert.deepEqual(calcularAutonomiaForrageira(6, 1000, 700, 450), { estoqueUtil: 1800, dias: 4 });
+  assert.deepEqual(calcularAutonomiaForrageira(6, 500, 700, 450), { estoqueUtil: 0, dias: 0 });
+  assert.equal(calcularAutonomiaForrageira(6, 1000, 700, 0), null);
+  assert.equal(calcularAutonomiaForrageira(6, Number.NaN, 700, 450), null);
+  assert.equal(calcularAutonomiaForrageira(6, 1000, -1, 450), null);
+
   const inicial = tela();
   assert.match(procurar(inicial, "output")[0].props.children, /Preencha/);
   const [area, unidades] = procurar(inicial, "input");
@@ -757,4 +772,30 @@ test("a simulação de Pastagem trabalha com a área e as UA informadas", () => 
   assert.equal(procurar(tela(), "output")[0].props.children, "0 UA/ha");
   area.props.onChange({ target: { value: "0" } });
   assert.match(procurar(tela(), "output")[0].props.children, /Preencha/);
+});
+
+test("a cobertura do lote conta animais únicos e mantém pendências do histórico", () => {
+  const { montarDossieLote, csvDossieLote } = loadTypeScript("../app/lib/rastreabilidade-lote.ts");
+  const registro = {
+    id: "vinculo-1", animal_id: "animal-1", animal: "Brinco 1", lote: "Lote 1",
+    origem: 'Pasto "Norte", 1', data_entrada: "2026-11-01", data_saida: null,
+  };
+  const dossie = montarDossieLote([
+    registro,
+    { ...registro, id: "vinculo-2", animal_id: "animal-2", animal: "+ Brinco 2" },
+    { ...registro, id: "vinculo-3", animal_id: "animal-2", animal: "+ Brinco 2", origem: null },
+    { ...registro, id: "vinculo-4", animal_id: "animal-3", animal: " ", data_entrada: "" },
+  ]);
+
+  assert.equal(dossie.total, 3);
+  assert.equal(dossie.completos, 1);
+  assert.deepEqual(dossie.pendentes.map(animal => animal.id), ["animal-2", "animal-3"]);
+  assert.equal(dossie.vinculos.length, 4);
+  assert.deepEqual(montarDossieLote([]), { vinculos: [], pendentes: [], total: 0, completos: 0 });
+  const csv = csvDossieLote(dossie, "2026-12-16T15:00:00Z");
+  assert.match(csv, /Origem registrada \/ Recorded origin/);
+  assert.match(csv, /"Pasto ""Norte"", 1"/);
+  assert.ok(csv.includes('"\'+' + ' Brinco 2"'));
+  assert.match(csv, /Origem ausente \/ Missing origin/);
+  assert.match(csv, /Entrada ausente \/ Missing entry date/);
 });

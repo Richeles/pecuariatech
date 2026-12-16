@@ -15,6 +15,29 @@ const formatar = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 const painel = "scroll-mt-20 rounded-2xl border border-emerald-800 bg-[#173828] p-5 sm:p-6";
 const campo = "mt-1 w-full rounded-lg border border-emerald-700 bg-[#102d21] px-3 py-2 text-white";
 
+export function calcularAutonomiaForrageira(
+  areaHa: number,
+  massaKgHa: number,
+  residuoKgHa: number,
+  consumoKgDia: number,
+) {
+  if (![areaHa, massaKgHa, residuoKgHa, consumoKgDia].every(Number.isFinite) ||
+      areaHa <= 0 || massaKgHa < 0 || residuoKgHa < 0 || consumoKgDia <= 0) {
+    return null;
+  }
+
+  const estoqueUtil = Math.max(0, massaKgHa - residuoKgHa) * areaHa;
+  const dias = estoqueUtil / consumoKgDia;
+  return Number.isFinite(dias) ? { estoqueUtil, dias } : null;
+}
+
+const camposAutonomia = [
+  ["area", "Área útil do piquete (ha)"],
+  ["massa", "Massa medida (kg de MS/ha)"],
+  ["residuo", "Resíduo a preservar (kg de MS/ha)"],
+  ["consumo", "Consumo diário de pasto do lote (kg de MS/dia)"],
+] as const;
+
 export default function PastagemAnalise({
   onVoltar,
   children,
@@ -27,6 +50,7 @@ export default function PastagemAnalise({
   const [revisao, setRevisao] = useState(0);
   const [area, setArea] = useState("");
   const [unidades, setUnidades] = useState("");
+  const [medicao, setMedicao] = useState({ area: "", massa: "", residuo: "", consumo: "", data: "" });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -54,6 +78,10 @@ export default function PastagemAnalise({
     ? unidadesAnimais / areaHa
     : null;
   const cenarioValido = lotacao !== null && Number.isFinite(lotacao);
+  const hoje = new Date().toISOString().slice(0, 10);
+  const autonomia = medicao.data && medicao.data <= hoje && camposAutonomia.every(([chave]) => medicao[chave] !== "")
+    ? calcularAutonomiaForrageira(Number(medicao.area), Number(medicao.massa), Number(medicao.residuo), Number(medicao.consumo))
+    : null;
   const diagnostico = leitura?.analysis_status === "available" ? leitura.diagnostico : null;
   const score = diagnostico?.score_estrutural;
   const orientacoes = leitura?.advisory ?? [];
@@ -69,6 +97,7 @@ export default function PastagemAnalise({
           <a href="#pastagem-diagnostico" className="rounded-lg px-3 py-2 hover:bg-emerald-900">Diagnóstico</a>
           <a href="#pastagem-forragem" className="rounded-lg px-3 py-2 hover:bg-emerald-900">Clima e forrageiras</a>
           <a href="#pastagem-lotacao" className="rounded-lg px-3 py-2 hover:bg-emerald-900">Simulação de lotação</a>
+          <a href="#pastagem-autonomia" className="rounded-lg px-3 py-2 hover:bg-emerald-900">Autonomia forrageira</a>
           <a href="#pastagem-suplementacao" className="rounded-lg px-3 py-2 hover:bg-emerald-900">Suplementação</a>
         </nav>
       </aside>
@@ -124,6 +153,32 @@ export default function PastagemAnalise({
           </div>
           <output aria-live="polite" className="mt-3 block text-lg font-bold">
             {cenarioValido ? formatar.format(lotacao) + " UA/ha" : "Preencha a área útil e as unidades animais."}
+          </output>
+        </section>
+
+        <section id="pastagem-autonomia" className={painel}>
+          <h2 className="text-xl font-bold text-white">Autonomia forrageira</h2>
+          <p className="mt-2 text-sm text-emerald-100/80">
+            Informe a medição de matéria seca (MS) e o consumo estimado de pasto do lote. O cálculo desconta o resíduo e considera o estoque medido na data informada, sem projeção de rebrota.
+          </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="text-sm font-semibold">
+              Data da medição
+              <input className={campo} type="date" max={hoje} value={medicao.data}
+                onChange={event => setMedicao({ ...medicao, data: event.target.value })} />
+            </label>
+            {camposAutonomia.map(([chave, rotulo]) => (
+              <label key={chave} className="text-sm font-semibold">
+                {rotulo}
+                <input className={campo} type="number" min="0" step="any" value={medicao[chave]}
+                  onChange={event => setMedicao({ ...medicao, [chave]: event.target.value })} />
+              </label>
+            ))}
+          </div>
+          <output aria-live="polite" className="mt-4 block font-bold">
+            {autonomia
+              ? `${formatar.format(autonomia.dias)} dia(s) estimado(s) · ${formatar.format(autonomia.estoqueUtil)} kg de MS utilizável`
+              : "Informe a data, a massa, o resíduo, a área útil e um consumo diário positivo."}
           </output>
         </section>
 
