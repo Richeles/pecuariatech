@@ -54,3 +54,24 @@ jobs:
       - run: npm exec -- next typegen
       - run: npm exec -- tsc --noEmit
       - run: npm run build
+      - name: Medir o impacto dos painéis no build
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REV: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REV"
+          if git diff --quiet "$BASE_REV" -- \
+            app/dashboard/components/DossieLote.tsx \
+            app/dashboard/pastagem/components/PastagemAnalise.tsx; then
+            exit 0
+          fi
+
+          candidate_bytes=$(du -sb .next/server .next/static | awk '{ total += $1 } END { print total }')
+          mv .next "$RUNNER_TEMP/candidate.next"
+          git checkout --detach "$BASE_REV"
+          npm run build
+          base_bytes=$(du -sb .next/server .next/static | awk '{ total += $1 } END { print total }')
+          printf 'Build base: %s bytes\nBuild PR: %s bytes\nDiferença: %s bytes\n' \
+            "$base_bytes" "$candidate_bytes" "$((candidate_bytes - base_bytes))" >> "$GITHUB_STEP_SUMMARY"
+          printf 'base=%s candidate=%s delta=%s bytes\n' \
+            "$base_bytes" "$candidate_bytes" "$((candidate_bytes - base_bytes))"

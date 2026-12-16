@@ -227,6 +227,7 @@ export async function GET(request: NextRequest) {
   try {
     const meatIntelligence = request.nextUrl.searchParams.get("visao") === "meat-intelligence";
     const cursor = meatIntelligence ? request.nextUrl.searchParams.get("cursor") : null;
+    const loteId = meatIntelligence ? request.nextUrl.searchParams.get("lote_id") : null;
     const context = await getContext(request, meatIntelligence);
     if (!context.ok) return context.response;
 
@@ -234,9 +235,14 @@ export async function GET(request: NextRequest) {
       return responseError("Cursor de rastreabilidade inválido.", 400);
     }
 
+    if (loteId !== null && !UUID_PATTERN.test(loteId)) {
+      return responseError("Lote de rastreabilidade inválido.", 400);
+    }
+
     const listAssociations = (fields: string) => {
       const scoped = context.db.from("engorda_animais").select(fields)
         .eq("user_id", context.user.id);
+      if (loteId !== null) scoped.eq("engorda_id", loteId);
       if (cursor !== null) scoped.gt("id", cursor);
       const ordered = meatIntelligence
         ? scoped.order("id").limit(MEAT_PAGE_SIZE + 1)
@@ -264,6 +270,7 @@ export async function GET(request: NextRequest) {
         ok: true,
         associations: associations.map((row) => ({
           id: row.id,
+          ...(loteId !== null && { animal_id: row.animal_id }),
           animal: row.animal?.brinco ?? null,
           lote: row.engorda?.lote ?? null,
           origem: row.piquete_origem?.nome ?? row.pastagem_origem?.nome ?? null,

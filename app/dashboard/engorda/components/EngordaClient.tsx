@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import DossieLote from "@/app/dashboard/components/DossieLote";
 import MeatIntelligencePanel from "@/app/dashboard/components/MeatIntelligencePanel";
 import { useEffect, useState } from "react";
 import EngordaAnimalAssociationPanel from "./EngordaAnimalAssociationPanel";
@@ -151,6 +152,7 @@ export default function EngordaClient() {
     const t = es ? {
       volver: "Volver al engorde",
       origen: "Origen y trazabilidad",
+      dossie: "Dossier del lote",
       datos: "Datos necesarios",
       descripcion: "Sigue el origen registrado de los animales y su paso por los lotes de engorde.",
       rebanho: "Abrir ganado",
@@ -162,6 +164,7 @@ export default function EngordaClient() {
     } : {
       volver: "Voltar à Engorda",
       origen: "Origem e rastreabilidade",
+      dossie: "Dossiê do lote",
       datos: "Dados necessários",
       descripcion: "Acompanhe a origem registrada dos animais e sua passagem pelos lotes de engorda.",
       rebanho: "Abrir Rebanho",
@@ -181,6 +184,7 @@ export default function EngordaClient() {
           </button>
           <nav aria-label="Meat Intelligence" className="mt-3 grid gap-1 text-sm font-semibold text-emerald-100">
             <a href="#meat-origem" className="rounded-lg px-3 py-2 hover:bg-emerald-900">{t.origen}</a>
+            <a href="#meat-dossie" className="rounded-lg px-3 py-2 hover:bg-emerald-900">{t.dossie}</a>
             <a href="#meat-dados" className="rounded-lg px-3 py-2 hover:bg-emerald-900">{t.datos}</a>
           </nav>
         </aside>
@@ -192,6 +196,7 @@ export default function EngordaClient() {
           <div id="meat-origem" className="scroll-mt-20">
             <MeatIntelligencePanel lang={es ? "es" : "pt"} expandido />
           </div>
+          <DossieLote lang={es ? "es" : "pt"} lotes={lotes} />
           <section id="meat-dados" className="scroll-mt-20 space-y-4 rounded-2xl border border-emerald-800 bg-[#173828] p-6">
             <h2 className="text-xl font-bold text-white">{t.datos}</h2>
             <ol className="list-decimal space-y-2 pl-5 text-sm text-emerald-100">
