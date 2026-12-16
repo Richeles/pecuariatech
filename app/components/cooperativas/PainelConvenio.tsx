@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { conviteCooperativaPath, descontoSugerido, lerReais, lerReaisExatos, painelCooperativaPath, TAMANHOS } from "@/app/lib/cooperativas/pacotes";
 
+import { checklistCooperado, demonstrativoCooperados } from "@/app/lib/cooperativas/checklist";
+
 type Pacote = {
   id: string;
   nome: string;
@@ -20,7 +22,7 @@ type Pacote = {
   suspenso_em: string | null;
   checkout_url: string | null;
 };
-type Convite = { id: string; email: string; resgatado_em: string | null };
+type Convite = { id: string; email: string; criado_em?: string | null; resgatado_em: string | null };
 const faixasManejo = {
   abaixo_25: "Menos de 25%",
   de_25_a_49: "De 25% a 49%",
@@ -33,6 +35,11 @@ type Resposta = { acompanhamento?: Acompanhamento; erro?: string; mensagem?: str
 
 const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const inteiro = new Intl.NumberFormat("pt-BR");
+const dataChecklist = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" });
+
+function formatarDataChecklist(data: string | null | undefined) {
+  return data ? dataChecklist.format(new Date(data)) : "Sem registro";
+}
 
 function moedaExata(valor: string) {
   const centavos = BigInt(valor);
@@ -74,8 +81,9 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
   const pacoteId = pacote?.id;
   const carteira = detalhes?.id === pacoteId && detalhes?.pagina === pagina ? detalhes : null;
   const convites = carteira?.convites;
+  const agora = Date.now();
   const ativo = Boolean(pacote?.expira_em && !pacote.suspenso_em &&
-    Date.parse(pacote.expira_em) > Date.now());
+    Date.parse(pacote.expira_em) > agora);
   const pacoteGratuito = pacote?.meio_pagamento === "gratuidade";
 
   useEffect(() => {
@@ -386,6 +394,19 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
             </div>
           )}
 
+          {!admin && !!convites?.length && (
+            <button type="button" className="rounded-lg border border-emerald-700 px-3 py-2 text-sm font-semibold hover:bg-emerald-900"
+              onClick={() => {
+                const csv = demonstrativoCooperados(convites, pacote, Date.now());
+                const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+                const link = document.createElement("a");
+                link.href = url;
+                link.download = `pecuariatech-cooperados-pagina-${pagina + 1}.csv`;
+                link.click();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }}>Baixar demonstrativo desta página</button>
+          )}
+
           {!!convites?.length && (
             <div className="max-h-96 overflow-auto rounded-xl border border-emerald-800">
               <table className="w-full min-w-[420px] text-left text-sm">
@@ -393,13 +414,26 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
                   <tr><th scope="col" className="p-3">Cooperado</th><th scope="col" className="p-3">Situação</th><th scope="col" className="p-3">Ações</th></tr>
                 </thead>
                 <tbody>
-                  {convites.map(convite => (
+                  {convites.map(convite => {
+                    const checklist = checklistCooperado(convite, pacote, agora);
+                    return (
                     <tr key={convite.id} className="border-t border-emerald-800/70">
                       <td className="break-all p-3">{convite.email}</td>
                       <td className="p-3">
-                        <span className={`rounded-full px-2 py-1 text-xs font-bold ${convite.resgatado_em ? "bg-emerald-500/20 text-emerald-200" : "bg-amber-400/15 text-amber-200"}`}>
-                          {convite.resgatado_em ? "Ativado" : "Pendente"}
+                        <span className={`rounded-full px-2 py-1 text-xs font-bold ${convite.resgatado_em && (admin || ativo) ? "bg-emerald-500/20 text-emerald-200" : "bg-amber-400/15 text-amber-200"}`}>
+                          {admin ? (convite.resgatado_em ? "Ativado" : "Pendente") : checklist.situacao}
                         </span>
+                        {!admin && (
+                          <details className="mt-2 min-w-40 text-xs text-emerald-50">
+                            <summary className="cursor-pointer text-emerald-200 underline">Ver checklist</summary>
+                            <ul className="mt-2 space-y-1">
+                              <li>Convite gerado · {formatarDataChecklist(convite.criado_em)}</li>
+                              <li>{checklist.resgatado ? "Convite resgatado · " + formatarDataChecklist(convite.resgatado_em) : "Sem resgate registrado"}</li>
+                              {pacote.expira_em && <li>Vigência do pacote até {formatarDataChecklist(pacote.expira_em)}</li>}
+                              <li className="font-semibold">{checklist.proximo}</li>
+                            </ul>
+                          </details>
+                        )}
                       </td>
                       <td className="p-3">
                         {ativo && !admin && !convite.resgatado_em ? (
@@ -414,7 +448,8 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
                         ) : <span aria-hidden="true">—</span>}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
