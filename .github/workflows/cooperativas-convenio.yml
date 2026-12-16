@@ -12,6 +12,7 @@ on:
       - 'supabase/migrations/20261215180319_convenios_cooperativas.sql'
       - 'tests/cooperativas-convenio.*'
       - 'tests/meat-carcacas.sql'
+      - 'app/dashboard/components/FilaImportacao.tsx'
       - 'supabase/migrations/*apuracao_carcacas.sql'
   workflow_dispatch:
 
@@ -71,6 +72,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_REV"
           if git diff --quiet "$BASE_REV" -- \
             app/dashboard/components/DossieLote.tsx \
+            app/dashboard/components/FilaImportacao.tsx \
             app/dashboard/engorda/components/MeatWorkspace.tsx \
             app/dashboard/pastagem/components/PastagemAnalise.tsx; then
             exit 0
