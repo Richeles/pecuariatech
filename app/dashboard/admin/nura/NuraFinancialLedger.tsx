@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import type { ReceitaComercial } from "@/app/services/admin/nura/getReceitaComercial";
 import dynamic from "next/dynamic";
 
 const UploadPlanilha = dynamic(() => import("../../components/UploadPlanilha"));
@@ -30,6 +31,8 @@ type SourceAudit = {
 };
 
 type Report = {
+  receitaComercial?: ReceitaComercial;
+  cooperativeCheckout?: { totalCentavos: string | null; confirmedPackages: number | null };
   competencia?: { mes: string; receitas: number | null; despesas: number | null; resultado: number | null };
   authorized: true;
   generatedAt: string;
@@ -85,6 +88,12 @@ const money = (value: number | null | undefined) =>
   value === null || value === undefined
     ? "Não consolidado"
     : value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+const moneyCentavos = (value: string | number | null | undefined) => {
+  if (value == null || !/^\d+$/.test(String(value))) return "Não consolidado";
+  const centavos = BigInt(value);
+  return "R$ " + (centavos / 100n).toLocaleString("pt-BR") + "," + String(centavos % 100n).padStart(2, "0");
+};
 
 const dateText = (value: string | null | undefined) =>
   value
@@ -313,7 +322,7 @@ export default function NuraFinancialLedger() {
             </div>
             {showAdminRows && (
               <label className="flex flex-col gap-1 text-xs font-bold text-[#405d48]">
-                Competência do Admin Master
+                Mês de referência
                 <input type="month" value={competencia}
                   className="rounded-xl border border-[#b8cbb8] bg-[#e6eee5] px-3 py-2 text-sm text-[#173b27]"
                   onChange={event => { setCompetencia(event.target.value); setPage(1); }} />
@@ -336,6 +345,24 @@ export default function NuraFinancialLedger() {
               </select>
             </label>
           </div>
+
+          {report.receitaComercial && showAdminRows && (
+            <section className="space-y-3 rounded-2xl border border-[#b8cbb8] bg-[#e3ece2] p-5">
+              <h4 className="font-black text-[#173b27]">Receita comercial · {report.competencia?.mes}</h4>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Metric label="Assinaturas validadas · bruto" value={moneyCentavos(report.receitaComercial.assinaturas?.centavos)} />
+                <Metric label="Migrações validadas · diferença paga" value={moneyCentavos(report.receitaComercial.migracoes?.centavos)} />
+                <Metric label="Convênios via checkout · bruto" value={moneyCentavos(report.cooperativeCheckout?.totalCentavos)} />
+                <Metric label="Convênios · recebimentos diretos confirmados" value={moneyCentavos(report.receitaComercial.direto?.centavos)} />
+                <Metric label="Gratuidades liberadas · sem cobrança" value={countText(report.receitaComercial.gratuidades)} />
+                <Metric label="Aprovações pendentes de validação" value={countText(report.receitaComercial.emRevisao)} />
+              </div>
+              <p className="text-xs text-[#405d48]">
+                Assinaturas e migrações usam a data do registro no gateway. Convênios usam a confirmação registrada no pacote.
+                Os valores comerciais ficam separados do razão importado. O líquido do checkout aguarda dados de liquidação, taxas e estornos.
+              </p>
+            </section>
+          )}
 
           {report.competencia && showAdminRows && (
             <div className="grid gap-3 sm:grid-cols-3">
