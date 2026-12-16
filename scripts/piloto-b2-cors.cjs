@@ -3,13 +3,14 @@ const S=require('@aws-sdk/client-s3'), e=process.env, fs=require('fs');
 const Bucket=e.PILOTO_B2_BUCKET,region=e.PILOTO_B2_REGION,host=e.VERCEL_BRANCH_URL||e.VERCEL_URL;
 if(e.VERCEL_ENV!=='preview'||e.VERCEL_GIT_COMMIT_REF!=='feat/piloto-armazenamento-importacao'||!/^pecuariatech-[a-z0-9-]+\.vercel\.app$/.test(host)||Bucket!=='pecuariatech-importacoes'||region!=='us-east-005'||!e.PILOTO_B2_KEY_ID||!e.PILOTO_B2_APP_KEY)throw Error('escopo');
 const Origin='https://'+host,client=new S.S3Client({region,endpoint:'https://s3.us-east-005.backblazeb2.com',credentials:{accessKeyId:e.PILOTO_B2_KEY_ID,secretAccessKey:e.PILOTO_B2_APP_KEY},forcePathStyle:true,maxAttempts:1,requestChecksumCalculation:'WHEN_REQUIRED'});
-const read=async()=>{try{return (await client.send(new S.GetBucketCorsCommand({Bucket}))).CORSRules||[]}catch(x){if(x.name==='NoSuchCORSConfiguration')return [];throw x}};
+const read=async()=>{try{return (await client.send(new S.GetBucketCorsCommand({Bucket}))).CORSRules||[]}catch(x){if(/^NoSuchCorsConfiguration$/i.test(x.name))return [];throw x}};
 const rules=await read(), ID='PecuariaTechPreview99',rule={ID,AllowedOrigins:[Origin],AllowedMethods:['GET','PUT'],AllowedHeaders:['content-type'],ExposeHeaders:['ETag'],MaxAgeSeconds:300};
 if(!rules.some(r=>r.ID===ID)){
  if(rules.length)throw Error('regras-existentes');
  await client.send(new S.PutBucketCorsCommand({Bucket,CORSConfiguration:{CORSRules:[rule]}}));
 }
-const match=(await read()).find(r=>r.ID===ID);
+const saved=await read();
+const match=saved.find(r=>r.ID===ID || r.AllowedOrigins?.includes(Origin));
 if(!match||match.AllowedOrigins.length!==1||match.AllowedOrigins[0]!==Origin||match.AllowedMethods.slice().sort().join()!=='GET,PUT')throw Error('divergencia');
 for(const method of ['PUT','GET']){
 const res=await fetch('https://s3.us-east-005.backblazeb2.com/'+Bucket+'/piloto-importacao/preflight',{method:'OPTIONS',headers:{Origin,'Access-Control-Request-Method':method,'Access-Control-Request-Headers':'content-type'}});
