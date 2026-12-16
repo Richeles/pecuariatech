@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
+import { loginPath } from "@/app/lib/planos/fluxo-compra";
 import { isRtvRestricted } from "@/app/lib/rtv-membership";
 
 /* =========================================================
@@ -54,7 +55,7 @@ export async function proxy(request: NextRequest) {
   }
 
   // Idiomas existentes.
-  const locales = ["pt", "es"];
+  const locales = ["pt", "es"] as const;
 
   const locale =
     locales.find((l) => pathname === `/${l}` || pathname.startsWith(`/${l}/`)) || "pt";
@@ -83,6 +84,10 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  const rotaLogin = pathnameWithoutLocale.replace(/\/$/, "") === "/dashboard/admin/cooperativas"
+    ? loginPath(locale, `/${locale}/dashboard/admin/cooperativas`)
+    : `/${locale}/login`;
+
   // EQUAÇÃO Z — verificar presença do cookie.
   const cookies = request.cookies.getAll();
 
@@ -98,7 +103,7 @@ export async function proxy(request: NextRequest) {
     console.log("🚨 NO AUTH COOKIE");
 
     return NextResponse.redirect(
-      new URL(`/${locale}/login`, request.url)
+      new URL(rotaLogin, request.url)
     );
   }
 
@@ -160,7 +165,7 @@ export async function proxy(request: NextRequest) {
     );
 
     const loginResponse = NextResponse.redirect(
-      new URL(`/${locale}/login`, request.url)
+      new URL(rotaLogin, request.url)
     );
 
     // Transferir cookies renovados ou removidos para o redirect.

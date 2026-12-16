@@ -7,7 +7,7 @@ import ts from "typescript";
 function loadTypeScript(path, dependencies = {}, env = {}) {
   const code = readFileSync(new URL(path, import.meta.url), "utf8");
   const js = ts.transpileModule(code, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
   new Function("exports", "require", "process", js)(exports, dependency => {
@@ -453,4 +453,47 @@ test("somente o titular identificado pela sessão pode autorizar ou retirar a pa
   assert.deepEqual(chamadas, [true, false].map(p_autorizar => ["cooperativa_autorizar_acompanhamento", {
     p_codigo: pacote, p_usuario: "titular", p_autorizar,
   }]));
+});
+
+test("a tela de cooperativas abre apenas para Master e orienta os demais perfis", async () => {
+  const PainelConvenio = () => null;
+  const render = (type, props) => ({ type, props });
+  const LoginLink = () => null;
+  let acesso = { authorized: true, status: 200, userId: "master-sessao" };
+  const { default: page } = loadTypeScript("../app/[lang]/dashboard/admin/cooperativas/page.tsx", {
+    "react/jsx-runtime": { jsx: render, jsxs: render },
+    "next/link": LoginLink,
+    "next/navigation": { redirect(destino) { throw new Error(destino); } },
+    "@/app/components/cooperativas/PainelConvenio": PainelConvenio,
+    "@/app/lib/planos/fluxo-compra": loadTypeScript("../app/lib/planos/fluxo-compra.ts"),
+    "@/app/services/admin/requireAdminMaster": { requireAdminMaster: async () => acesso },
+  });
+  const abrir = (lang = "pt") => page({ params: Promise.resolve({ lang }) });
+
+  assert.deepEqual(await abrir(), { type: PainelConvenio, props: { admin: true, lang: "pt" } });
+  acesso = { authorized: false, status: 403 };
+  const bloqueio = await abrir("es");
+  assert.match(bloqueio.props.children[0].props.children, /Acesso restrito/);
+  assert.equal(bloqueio.props.children[2].type, LoginLink);
+  assert.equal(bloqueio.props.children[2].props.href, "/es/login?next=%2Fes%2Fdashboard%2Fadmin%2Fcooperativas");
+  acesso = { authorized: false, status: 401 };
+  await assert.rejects(abrir(), /\/pt\/login\?next=%2Fpt%2Fdashboard%2Fadmin%2Fcooperativas/);
+  acesso = { authorized: false, status: 500 };
+  await assert.rejects(abrir(), /verificar o acesso/);
+});
+
+test("o proxy preserva o destino ao pedir login para o painel de cooperativas", async () => {
+  const { proxy } = loadTypeScript("../proxy.ts", {
+    "next/server": { NextResponse: { redirect: url => url.pathname + url.search } },
+    "@supabase/ssr": {},
+    "@/app/lib/planos/fluxo-compra": loadTypeScript("../app/lib/planos/fluxo-compra.ts"),
+    "@/app/lib/rtv-membership": {},
+  });
+  const abrir = pathname => proxy({
+    method: "GET", url: "https://pecuariatech.example" + pathname, nextUrl: { pathname },
+    cookies: { getAll: () => [] },
+  });
+  assert.equal(await abrir("/pt/dashboard/admin/cooperativas"), "/pt/login?next=%2Fpt%2Fdashboard%2Fadmin%2Fcooperativas");
+  assert.equal(await abrir("/es/dashboard/admin/cooperativas/"), "/es/login?next=%2Fes%2Fdashboard%2Fadmin%2Fcooperativas");
+  assert.equal(await abrir("/pt/dashboard/admin"), "/pt/login");
 });
