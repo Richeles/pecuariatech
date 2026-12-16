@@ -11,7 +11,7 @@ create table public.engorda (id uuid not null, user_id uuid not null, unique(id,
 insert into public.engorda values ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001');
 insert into public.engorda_apuracao_carcacas values
   ('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001',
-   current_date,'Unidade 1','ROM-1',50,2,47,2,22500,11250,null,now());
+   current_date,'Unidade 1','ROM-1',50,2,47,2,null,null,22500,11250,null,now());
 
 do $test$
 begin

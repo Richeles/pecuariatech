@@ -834,6 +834,7 @@ test("a apuração distingue os descartes, divergência e rendimento em peso", (
   const base = {
     engorda_id: pacote, data_abate: "2026-12-16", frigorifico: "Unidade A", referencia: "ROM-1",
     fazenda_total: 50, descarte_fazenda: 2, recebidos: 47, descarte_frigorifico: 2,
+    peso_saida_fazenda_kg: 24000, peso_recepcao_kg: 23750,
     peso_vivo_kg: 22500, carcaca_kg: 11250, valor_liquido_brl: null,
   };
   assert.equal(validarApuracao(base), true);
@@ -842,6 +843,7 @@ test("a apuração distingue os descartes, divergência e rendimento em peso", (
   assert.equal(resultado.descarteFazendaPct, 4);
   assert.equal(resultado.descarteFrigorificoPct, 2 / 47 * 100);
   assert.equal(resultado.divergencia, -1);
+  assert.equal(resultado.diferencaPesoTransporte, -250);
   assert.equal(resultado.kgPorAnimal, 250);
   assert.equal(resultado.valorPorKg, null);
   assert.equal(indicadoresCarcaca({ ...base, valor_liquido_brl: 225000 }).valorPorKg, 20);

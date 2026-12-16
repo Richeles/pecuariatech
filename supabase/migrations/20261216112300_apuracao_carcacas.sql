@@ -8,6 +8,8 @@ create table if not exists public.engorda_apuracao_carcacas (
   descarte_fazenda integer not null check (descarte_fazenda between 0 and fazenda_total),
   recebidos integer not null check (recebidos between 1 and 1000000),
   descarte_frigorifico integer not null check (descarte_frigorifico >= 0 and descarte_frigorifico < recebidos),
+  peso_saida_fazenda_kg numeric(12,3) check (peso_saida_fazenda_kg > 0 and peso_saida_fazenda_kg < 1000000000),
+  peso_recepcao_kg numeric(12,3) check (peso_recepcao_kg > 0 and peso_recepcao_kg < 1000000000),
   peso_vivo_kg numeric(12,3) not null check (peso_vivo_kg > 0 and peso_vivo_kg < 1000000000),
   carcaca_kg numeric(12,3) not null check (carcaca_kg > 0 and carcaca_kg <= peso_vivo_kg),
   valor_liquido_brl numeric(11,2) check (valor_liquido_brl >= 0 and valor_liquido_brl < 1000000000),

@@ -26,11 +26,14 @@ const campos = [
   ["descarte_fazenda", "Cabeças descartadas na fazenda", "number"],
   ["recebidos", "Cabeças recebidas no frigorífico", "number"],
   ["descarte_frigorifico", "Cabeças descartadas no frigorífico", "number"],
+  ["peso_saida_fazenda_kg", "Peso do grupo na saída da fazenda (kg, opcional)", "number"],
+  ["peso_recepcao_kg", "Peso do mesmo grupo na recepção (kg, opcional)", "number"],
   ["peso_vivo_kg", "Peso vivo do grupo processado (kg)", "number"],
   ["carcaca_kg", "Peso de carcaça quente do mesmo grupo (kg)", "number"],
   ["valor_liquido_brl", "Valor líquido do grupo (R$, opcional)", "number"],
 ] as const;
 
+const opcionais = ["valor_liquido_brl", "peso_saida_fazenda_kg", "peso_recepcao_kg"];
 const abas = ["Comparar lotes", "Dados e fotos", "Rastreabilidade", "Dossiê"] as const;
 const nomeFoto: Record<TipoFoto, string> = { carcaca: "Carcaça", carne: "Carne" };
 
@@ -144,7 +147,7 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
       const livro = xlsx.read(await arquivo.arrayBuffer(), { type: "array" });
       const linhas = xlsx.utils.sheet_to_json<Record<string, string | number>>(livro.Sheets[livro.SheetNames[0]], { raw: false });
       if (linhas.length !== 1 || campos.some(([chave]) =>
-        chave !== "valor_liquido_brl" && !Object.hasOwn(linhas[0], chave))) {
+        !opcionais.includes(chave) && !Object.hasOwn(linhas[0], chave))) {
         throw new Error("Importe uma linha por lote e mantenha os nomes das colunas do modelo.");
       }
       setPrevia(Object.fromEntries(campos.map(([chave, , tipo]) => {
@@ -237,6 +240,7 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
                       <p>{item.registro.frigorifico} · {item.registro.data_abate} · {item.registro.referencia}</p>
                       <p>Descartados · fazenda {item.registro.descarte_fazenda} / frigorífico {item.registro.descarte_frigorifico}</p>
                       <p>Recebidos menos enviados · {item.divergencia > 0 ? "+" : ""}{item.divergencia}</p>
+                      {item.diferencaPesoTransporte !== null && <p>Recepção menos saída da fazenda · {item.diferencaPesoTransporte > 0 ? "+" : ""}{numero.format(item.diferencaPesoTransporte)} kg</p>}
                       <p>Carcaça quente · {numero.format(item.registro.carcaca_kg)} kg · {numero.format(item.kgPorAnimal)} kg/animal</p>
                       {item.valorPorKg !== null && <p>Líquido informado · {moeda.format(item.registro.valor_liquido_brl!)} · {moeda.format(item.valorPorKg)}/kg</p>}
                     </> : <p>Apuração pendente.</p>}
@@ -277,7 +281,7 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
                   {rotulo}
                   <input name={chave} type={tipo} defaultValue={previa?.[chave] ?? registroAtual?.[chave] ?? ""}
                     className={campo} maxLength={tipo === "text" ? 120 : undefined} min={tipo === "number" ? 0 : undefined}
-                    step={tipo === "number" ? "any" : undefined} required={chave !== "valor_liquido_brl"} />
+                    step={tipo === "number" ? "any" : undefined} required={!opcionais.includes(chave)} />
                 </label>)}
                 <div className="sm:col-span-2"><button className={botao} disabled={ocupado}>Salvar apuração</button></div>
               </form>
