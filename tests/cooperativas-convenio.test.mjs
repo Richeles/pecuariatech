@@ -362,8 +362,10 @@ test("Admin Master pode registrar dinheiro ou liberar gratuidade com operações
 
 test("o acesso patrocinado tem os mesmos benefícios operacionais do Dominus pago", async () => {
   const vigencia = "2035-02-10";
-  const userId = "cooperado-sessao";
+  let userId = "cooperado-sessao";
   let patrocinado = true;
+  let assinatura = "premium_dominus";
+  let consultasVinculo = 0;
   const db = {
     rpc: async (name, args) => {
       assert.equal(name, "cooperativa_vigencia");
@@ -371,17 +373,33 @@ test("o acesso patrocinado tem os mesmos benefícios operacionais do Dominus pag
       return { data: patrocinado ? vigencia : null };
     },
     from(table) {
+      if (table === "cooperativa_pacotes") {
+        consultasVinculo++;
+        return {
+          select(coluna) { assert.equal(coluna, "id"); return this; },
+          eq(coluna, valor) {
+            assert.equal(coluna, "operador_id");
+            assert.equal(valor, userId);
+            return this;
+          },
+          limit(quantidade) { assert.equal(quantidade, 1); return this; },
+          async maybeSingle() { return { data: userId === "responsavel-sessao" ? { id: pacote } : null }; },
+        };
+      }
       const query = {
         select() { return this; }, eq() { return this; }, in() { return this; },
         lte() { return this; }, gte() { return this; }, gt() { return this; },
         order() { return this; }, limit() { return this; },
         async maybeSingle() {
-          return { data: table === "assinaturas" && !patrocinado
-            ? { plano: "premium_dominus", data_fim: vigencia, valor_pago: 989.97 } : null };
+          return { data: table === "assinaturas" && !patrocinado && assinatura
+            ? { plano: assinatura, data_fim: vigencia, valor_pago: 47.49 } : null };
         },
         then(resolve) {
           assert.equal(table, "planos");
-          return resolve({ data: [{ codigo: "premium_dominus", nivel_ordem: 5 }] });
+          return resolve({ data: [
+            { codigo: "premium_dominus", nivel_ordem: 5 },
+            { codigo: "basico", nivel_ordem: 1 },
+          ] });
         },
       };
       return query;
@@ -407,6 +425,43 @@ test("o acesso patrocinado tem os mesmos benefícios operacionais do Dominus pag
   assert.deepEqual(convenio.beneficios, pago.beneficios);
   assert.equal(pago.assinatura_paga_ativa, true);
   assert.equal(convenio.assinatura_paga_ativa, false);
+  assert.equal(consultasVinculo, 0);
+  assert.equal("gestor_cooperativa" in convenio, false);
+
+  const entrada = new Request("https://pecuariatech.example/api/assinaturas/status?incluir_cooperativa=1");
+  patrocinado = true;
+  const cooperado = await (await rota.GET(entrada)).json();
+  assert.equal(cooperado.gestor_cooperativa, false);
+  assert.equal(cooperado.plano, "premium_dominus");
+
+  userId = "responsavel-sessao";
+  patrocinado = false;
+  assinatura = "basico";
+  const responsavel = await (await rota.GET(entrada)).json();
+  assert.equal(responsavel.gestor_cooperativa, true);
+  assert.equal(responsavel.ativo, true);
+  assert.equal(responsavel.plano, "basico");
+  assert.equal(responsavel.assinatura_paga_ativa, true);
+  assert.equal(responsavel.beneficios.engorda_ultra, false);
+
+  assinatura = null;
+  const semPlano = await (await rota.GET(entrada)).json();
+  assert.equal(semPlano.gestor_cooperativa, true);
+  assert.equal(semPlano.ativo, false);
+  assert.equal(semPlano.assinatura_paga_ativa, false);
+});
+
+test("o login comum oferece os dois painéis ao responsável que também tem plano", () => {
+  const { destinoAposLogin, retornoInterno } = loadTypeScript("../app/lib/planos/fluxo-compra.ts");
+  const doisPaineis = { ativo: true, gestor_cooperativa: true };
+
+  assert.equal(destinoAposLogin(doisPaineis, false), "escolher-painel");
+  assert.equal(destinoAposLogin({ ativo: false, gestor_cooperativa: true }, false), "cooperativa");
+  assert.equal(destinoAposLogin({ ativo: true, gestor_cooperativa: false }, false), "dashboard");
+  assert.equal(destinoAposLogin({ ativo: false }, false), "planos");
+  assert.equal(destinoAposLogin(doisPaineis, true), "dashboard/rtv");
+  assert.equal(destinoAposLogin({ ...doisPaineis, is_admin: true }, true), "dashboard");
+  assert.equal(retornoInterno("/pt/cooperativa/resgatar?convite=teste"), "/pt/cooperativa/resgatar?convite=teste");
 });
 
 test("quantidades e recebimentos elevados preservam os centavos e rejeitam frações de vagas", () => {

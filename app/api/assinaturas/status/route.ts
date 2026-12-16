@@ -110,7 +110,7 @@ function beneficiosDoNivel(nivel: number) {
   };
 }
 
-function respostaInativa(reason: string, status = 200) {
+function respostaInativa(reason: string, status = 200, gestorCooperativa?: boolean) {
   return NextResponse.json(
     {
       ativo: false,
@@ -137,6 +137,7 @@ function respostaInativa(reason: string, status = 200) {
       assinatura_paga_ativa: false,
       origem: null,
       desconto_percentual: 0,
+      ...(gestorCooperativa !== undefined && { gestor_cooperativa: gestorCooperativa }),
       reason,
     },
     { status, headers: CACHE_HEADERS }
@@ -147,7 +148,8 @@ function respostaAtiva(
   plano: string,
   nivel: number,
   entitlement: Entitlement,
-  planoPago: string | null
+  planoPago: string | null,
+  gestorCooperativa?: boolean
 ) {
   return NextResponse.json(
     {
@@ -162,6 +164,7 @@ function respostaAtiva(
       dias_restantes: diasRestantes(entitlement.expires_at),
       origem: entitlement.origem,
       desconto_percentual: entitlement.desconto_percentual,
+      ...(gestorCooperativa !== undefined && { gestor_cooperativa: gestorCooperativa }),
       reason: entitlement.origem,
     },
     { status: 200, headers: CACHE_HEADERS }
@@ -202,7 +205,7 @@ function criarClienteLeituraPrivilegiada() {
   });
 }
 
-export async function GET() {
+export async function GET(request?: Request) {
   try {
     // Z: a sessão é sempre validada antes de qualquer consulta privilegiada.
     const authClient = await createSupabaseServer();
@@ -250,11 +253,12 @@ export async function GET() {
 
     const agora = new Date().toISOString();
     const hoje = dataLocalBrasil();
+    const incluirCooperativa = request && new URL(request.url).searchParams.get("incluir_cooperativa") === "1";
 
     // Y: essas tabelas não possuem políticas SELECT para authenticated.
     // A Service Role fica exclusivamente no servidor e cada leitura é
     // limitada ao user.id que acabou de ser validado pelo Supabase Auth.
-    const [concessaoResult, assinaturaResult, trialResult, patrocinioResult] = await Promise.all([
+    const [concessaoResult, assinaturaResult, trialResult, patrocinioResult, operadorResult] = await Promise.all([
       service
         .from("promocoes_concessoes")
         .select("plano,desconto,data_inicio,data_fim,ativo")
@@ -289,7 +293,16 @@ export async function GET() {
         .maybeSingle(),
 
       service.rpc("cooperativa_vigencia", { p_usuario: user.id }),
+
+      incluirCooperativa
+        ? service.from("cooperativa_pacotes").select("id").eq("operador_id", user.id).limit(1).maybeSingle()
+        : null,
     ]);
+
+    if (operadorResult?.error) {
+      console.error("[PLAN_STATUS][OPERADOR_COOPERATIVA]", operadorResult.error.code);
+    }
+    const gestorCooperativa = operadorResult === null ? undefined : !operadorResult.error && !!operadorResult.data;
 
     const sourceError =
       concessaoResult.error ??
@@ -301,7 +314,7 @@ export async function GET() {
         code: sourceError.code,
         message: sourceError.message,
       });
-      return respostaInativa("subscription_source_unavailable", 503);
+      return respostaInativa("subscription_source_unavailable", 503, gestorCooperativa);
     }
 
     const entitlements: Entitlement[] = [];
@@ -348,7 +361,7 @@ export async function GET() {
     }
 
     if (entitlements.length === 0) {
-      return respostaInativa("no_active_entitlement");
+      return respostaInativa("no_active_entitlement", 200, gestorCooperativa);
     }
 
     const planCodes = Array.from(
@@ -363,7 +376,7 @@ export async function GET() {
 
     if (catalogError) {
       console.error("[PLAN_STATUS][CATALOG]", catalogError.code);
-      return respostaInativa("plan_catalog_unavailable", 503);
+      return respostaInativa("plan_catalog_unavailable", 503, gestorCooperativa);
     }
 
     const levels = new Map<string, number>();
@@ -381,7 +394,7 @@ export async function GET() {
 
     if (validEntitlements.length !== entitlements.length) {
       console.error("[PLAN_STATUS][CATALOG]", "active_plan_missing_from_catalog");
-      return respostaInativa("plan_catalog_entry_missing", 503);
+      return respostaInativa("plan_catalog_entry_missing", 503, gestorCooperativa);
     }
 
     // Não reduz um plano pago quando existe uma concessão simultânea
@@ -417,7 +430,8 @@ export async function GET() {
       selected,
       assinaturaResult.data && Number(assinaturaResult.data.valor_pago) > 0
         ? normalizarPlano(assinaturaResult.data.plano)
-        : null
+        : null,
+      gestorCooperativa
     );
   } catch (error) {
     console.error(
