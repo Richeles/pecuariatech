@@ -1,5 +1,7 @@
 "use client";
 
+import CopiaTemporaria from "@/app/dashboard/components/CopiaTemporaria";
+
 import { useEffect, useRef, useState } from "react";
 import { lerPartesCsv } from "@/app/lib/csv-em-partes";
 import { LIMITE_LINHAS_IMPORTACAO } from "@/app/lib/importacao-operacional";
@@ -193,6 +195,9 @@ export default function ImportacaoOperacional(props: Props) {
           }} />
         </label>
       </div>
+      <CopiaTemporaria formatos={FORMATOS.split(",").map(ext => ext.slice(1))} limiteMB={2} csvGrande
+        bloqueado={ocupado || emPartes || linhas.length > 0}
+        revisar={file => file.name.toLowerCase().endsWith(".csv") ? iniciarCsvEmPartes(file) : lerArquivo(file)} />
       <p className="text-xs">Leitura individual de CSV, Excel, ODS, TSV, TXT, MD, PDF pesquisável ou DOCX · até 2 MB</p>
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 p-3">
         <label className="text-xs font-medium">Separador do CSV{" "}

@@ -1,3 +1,4 @@
+import { ambientePilotoPermitido } from "@/app/services/importacao/armazenamento/acesso";
 import { notFound } from "next/navigation";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 import PilotoArmazenamento from "@/app/dashboard/admin/armazenamento-importacao/PilotoArmazenamento";
@@ -5,7 +6,7 @@ import PilotoArmazenamento from "@/app/dashboard/admin/armazenamento-importacao/
 export const dynamic = "force-dynamic";
 
 export default async function ArmazenamentoImportacaoPage() {
-  if (process.env.PILOTO_B2_ENABLED !== "1") notFound();
+  if (!ambientePilotoPermitido()) notFound();
   const acesso = await requireAdminMaster();
   if (acesso.authorized === false) notFound();
   return (

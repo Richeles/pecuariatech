@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
     }
     const id: string = body.id;
     const key = `piloto-importacao/${id}`;
-    if (ator === "non_rtv" && ["iniciar", "assinar_partes", "concluir"].includes(body.acao)) {
+    if (ator === "non_rtv" && ["iniciar", "assinar_partes", "concluir", "verificar"].includes(body.acao)) {
       const plano = await getStatusPlanoSSR(req);
       if (plano.degraded) throw new Falha("Não foi possível consultar os benefícios do plano.", 503);
       if (!plano.ativo) throw new Falha("Assinatura, concessão ou trial ativo necessário.", 403);

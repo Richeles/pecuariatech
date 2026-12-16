@@ -45,6 +45,16 @@ test("piloto de produtores exige autorização operacional e inclusão explícit
   assert.equal(acessos, 0);
   env.PILOTO_B2_ENABLED = "1";
   assert.equal((await autorizarPilotoArmazenamento()).status, 404);
+  assert.equal(acessos, 0);
+  env.PILOTO_B2_SUPABASE_TEST_REF = "a".repeat(20);
+  env.NEXT_PUBLIC_SUPABASE_URL = "https://" + "b".repeat(20) + ".supabase.co";
+  assert.equal((await autorizarPilotoArmazenamento()).status, 404);
+  env.NEXT_PUBLIC_SUPABASE_URL = "https://" + env.PILOTO_B2_SUPABASE_TEST_REF + ".supabase.co";
+  env.VERCEL_ENV = "production";
+  assert.equal((await autorizarPilotoArmazenamento()).status, 404);
+  assert.equal(acessos, 0);
+  env.VERCEL_ENV = "preview";
+  assert.equal((await autorizarPilotoArmazenamento()).status, 404);
   env.PILOTO_B2_PRODUTORES_ENABLED = "1";
   env.PILOTO_B2_TITULARES = outro + ", " + dono;
   assert.equal((await autorizarPilotoArmazenamento()).userId, dono);
@@ -100,6 +110,8 @@ test("API preserva o titular da sessão e bloqueia leitura ou assinatura fora do
   assert.equal(chamadas.length, 0);
   titular = dono;
   assert.equal((await post({ acao: "verificar" })).status, 200);
+  planoAtivo = false;
+  assert.equal((await post({ acao: "verificar" })).status, 403);
   estado = "enviando";
   planoAtivo = false;
   assert.equal((await post({ acao: "assinar_partes", numeros: [1, 2] })).status, 403);
@@ -205,4 +217,21 @@ test("S3 privado recebe o arquivo por partes, retoma e preserva SHA-256", { skip
     await s3.send(new DeleteBucketCommand({ Bucket }));
     s3.destroy();
   }
+});
+
+test("leitura compartilhada verifica tamanho e SHA antes da revisão e reaproveita o CSV local", async () => {
+  const { conferirEntrada } = require("../app/services/importacao/armazenamento/leitura.ts");
+  const csv = "lote;kg\nA;100\n";
+  const copia = { id, fase: "armazenado", bytes: csv.length, sha256: createHash("sha256").update(csv).digest("hex") };
+  const local = new File([csv], "lote.csv");
+  assert.equal(await conferirEntrada(copia, local, "csv"), local);
+  const remoto = await conferirEntrada(copia, new Response(csv), "csv");
+  assert.equal(await remoto.text(), csv);
+  assert.ok(remoto.name.endsWith(".csv"));
+  for (const invalido of [csv + "x", csv.slice(1), csv.replace("A", "B")]) {
+    await assert.rejects(conferirEntrada(copia, new Response(invalido), "csv"));
+  }
+  await assert.rejects(conferirEntrada({ ...copia, fase: "enviando" }, local, "csv"));
+  await assert.rejects(conferirEntrada({ ...copia, bytes: 5000000 }, new Response(csv), "csv"));
+  await assert.rejects(conferirEntrada(copia, new File([csv], "lote.pdf"), "csv"));
 });

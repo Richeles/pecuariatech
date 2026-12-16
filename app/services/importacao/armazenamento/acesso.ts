@@ -1,7 +1,15 @@
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 
+export function ambientePilotoPermitido() {
+  if (process.env.PILOTO_B2_ENABLED !== "1" || process.env.VERCEL_ENV === "production") return false;
+  const ref = process.env.PILOTO_B2_SUPABASE_TEST_REF;
+  return !!ref && /^[a-z0-9]{20}$/.test(ref)
+    && process.env.NEXT_PUBLIC_SUPABASE_URL === `https://${ref}.supabase.co`
+    && (!process.env.SUPABASE_URL || process.env.SUPABASE_URL === process.env.NEXT_PUBLIC_SUPABASE_URL);
+}
+
 export async function autorizarPilotoArmazenamento() {
-  if (process.env.PILOTO_B2_ENABLED !== "1") {
+  if (!ambientePilotoPermitido()) {
     return { allowed: false, status: 404 } as const;
   }
   const acesso = await requireNonRtvOperationalAccess();

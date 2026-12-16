@@ -1,5 +1,7 @@
 "use client";
 
+import CopiaTemporaria from "@/app/dashboard/components/CopiaTemporaria";
+
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import MeatIntelligencePanel from "@/app/dashboard/components/MeatIntelligencePanel";
@@ -275,6 +277,8 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
                 <a className="text-sm font-bold underline" download="modelo-apuracao.csv"
                   href={"data:text/csv;charset=utf-8," + encodeURIComponent(campos.map(c => c[0]).join(";") + "\r\n")}>Baixar modelo CSV</a>
               </div>
+              <CopiaTemporaria key={loteAtual} formatos={["csv", "xlsx", "xls"]} limiteMB={1}
+                bloqueado={ocupado || !!previa} revisar={importar} />
               <p className="text-xs text-emerald-100">Uma linha por lote. Informe a data no formato AAAA-MM-DD.</p>
               <form key={loteAtual + ":" + revisao + ":" + JSON.stringify(previa)} onSubmit={salvar} className="grid gap-3 sm:grid-cols-2">
                 {campos.map(([chave, rotulo, tipo]) => <label key={chave} className="grid gap-1 text-sm">
