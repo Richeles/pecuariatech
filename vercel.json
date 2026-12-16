@@ -17,7 +17,8 @@
     "deploymentEnabled": {
       "feat/nura-importacao-operacional": false,
       "fix/nura-formatos-importacao": false,
-      "feat/convenios-cooperativas": false
+      "feat/convenios-cooperativas": false,
+      "fix/acesso-admin-cooperativas": false
     }
   }
 }
