@@ -51,9 +51,13 @@ const texto = {
   },
 } as const;
 
-export default function MeatIntelligencePanel({ lang = "pt" }: { lang?: "pt" | "es" }) {
+export default function MeatIntelligencePanel({ lang = "pt", expandido = false }: {
+  lang?: "pt" | "es";
+  expandido?: boolean;
+}) {
   const labels = texto[lang];
-  const [aberto, setAberto] = useState(false);
+  const [abertoLocalmente, setAberto] = useState(false);
+  const aberto = expandido || abertoLocalmente;
   const [cursores, setCursores] = useState<(string | null)[]>([null]);
   const [dados, setDados] = useState<Pagina | null>(null);
   const [erro, setErro] = useState("");
@@ -103,9 +107,11 @@ export default function MeatIntelligencePanel({ lang = "pt" }: { lang?: "pt" | "
           <p className="mt-1 font-semibold text-emerald-200">{labels.titulo}</p>
           <p className="mt-2 text-sm text-emerald-100/80">{labels.descricao}</p>
         </div>
-        <button type="button" aria-expanded={aberto} className={botao} onClick={() => setAberto(!aberto)}>
-          {aberto ? labels.fechar : labels.abrir}
-        </button>
+        {!expandido && (
+          <button type="button" aria-expanded={aberto} className={botao} onClick={() => setAberto((atual) => !atual)}>
+            {aberto ? labels.fechar : labels.abrir}
+          </button>
+        )}
       </div>
       {aberto && (
         <div className="mt-5 space-y-4 border-t border-emerald-400/20 pt-4">
