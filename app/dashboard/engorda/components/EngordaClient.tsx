@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useParams } from "next/navigation";
+import MeatIntelligencePanel from "@/app/dashboard/components/MeatIntelligencePanel";
 import { useEffect, useState } from "react";
 import EngordaAnimalAssociationPanel from "./EngordaAnimalAssociationPanel";
 import EngordaLotesTable from "./EngordaLotesTable";
@@ -68,6 +70,9 @@ function asNumber(value: unknown): number | null {
 }
 
 export default function EngordaClient() {
+  const { lang } = useParams<{ lang?: string }>();
+  const [meatDisponivel, setMeatDisponivel] = useState(false);
+  const [meatAberto, setMeatAberto] = useState(false);
   const [lotes, setLotes] = useState<EngordaLote[]>([]);
   const [summary, setSummary] = useState<EngordaSummary | null>(null);
   const [cognitive, setCognitive] = useState<EngordaCognitive | null>(null);
@@ -96,6 +101,7 @@ export default function EngordaClient() {
         }
 
         if (!active) return;
+        setMeatDisponivel(payload.meat_intelligence_disponivel === true);
         setLotes(Array.isArray(payload.rows) ? payload.rows : []);
         setSummary(payload.summary && typeof payload.summary === "object" ? payload.summary : null);
         setCognitive(payload.cognitive && typeof payload.cognitive === "object" ? payload.cognitive : null);
@@ -171,9 +177,26 @@ export default function EngordaClient() {
               >
                 🌾 Nutrição + NURA
               </Link>
+              {meatDisponivel && (
+                <button
+                  type="button"
+                  aria-controls="meat-intelligence"
+                  aria-expanded={meatAberto}
+                  className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 font-bold text-emerald-100 transition hover:bg-emerald-500/20"
+                  onClick={() => setMeatAberto((aberto) => !aberto)}
+                >
+                  Meat Intelligence
+                </button>
+              )}
             </div>
           </div>
         </header>
+
+        {meatDisponivel && (
+          <div id="meat-intelligence" hidden={!meatAberto}>
+            {meatAberto && <MeatIntelligencePanel lang={lang === "es" ? "es" : "pt"} expandido />}
+          </div>
+        )}
 
         {loadError ? (
           <div className="rounded-xl border border-red-400/20 bg-red-400/5 p-4 text-sm text-red-200">

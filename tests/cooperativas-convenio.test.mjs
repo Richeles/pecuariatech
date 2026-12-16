@@ -4,16 +4,16 @@ import { readFileSync } from "node:fs";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import ts from "typescript";
 
-function loadTypeScript(path, dependencies = {}, env = {}) {
+function loadTypeScript(path, dependencies = {}, env = {}, httpFetch = fetch) {
   const code = readFileSync(new URL(path, import.meta.url), "utf8");
   const js = ts.transpileModule(code, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
-  new Function("exports", "require", "process", js)(exports, dependency => {
+  new Function("exports", "require", "process", "fetch", js)(exports, dependency => {
     if (dependency in dependencies) return dependencies[dependency];
     throw new Error("Dependência inesperada: " + dependency);
-  }, { env });
+  }, { env }, httpFetch);
   return exports;
 }
 
@@ -496,4 +496,96 @@ test("o proxy preserva o destino ao pedir login para o painel de cooperativas", 
   assert.equal(await abrir("/pt/dashboard/admin/cooperativas"), "/pt/login?next=%2Fpt%2Fdashboard%2Fadmin%2Fcooperativas");
   assert.equal(await abrir("/es/dashboard/admin/cooperativas/"), "/es/login?next=%2Fes%2Fdashboard%2Fadmin%2Fcooperativas");
   assert.equal(await abrir("/pt/dashboard/admin"), "/pt/login");
+});
+
+test("a Engorda anuncia Meat Intelligence apenas ao Dominus e ao Admin Master", async () => {
+  let actor = "non_rtv";
+  let plano = "premium_dominus";
+  const db = { from(table) {
+    return {
+      select() { return this; },
+      eq(field, value) {
+        assert.equal(field, "user_id");
+        assert.equal(value, "titular");
+        return this;
+      },
+      order() { assert.equal(table, "engorda"); return Promise.resolve({ data: [] }); },
+      async maybeSingle() { assert.equal(table, "vw_engorda"); return { data: null }; },
+    };
+  } };
+  const engorda = loadTypeScript("../app/api/engorda/route.ts", {
+    "next/server": { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    "@/app/api/_lib/requireNonRtvOperationalAccess": {
+      requireNonRtvOperationalAccess: async () => ({ allowed: true, actor, userId: "titular" }),
+    },
+    "@supabase/supabase-js": { createClient: () => db },
+    "../../lib/supabase-server": { createSupabaseServer: async () => ({
+      auth: { getUser: async () => ({ data: { user: { id: "titular" } } }) },
+    }) },
+    "../../lib/getStatusPlanoSSR": { requireBenefitSSR: async benefit => {
+      assert.equal(benefit, "engorda_base");
+      return { allowed: true, status: { plano } };
+    } },
+  }, envTeste, async () => Response.json([]));
+
+  for (const perfil of [
+    { actor: "non_rtv", plano: "premium_dominus", permitido: true },
+    { actor: "non_rtv", plano: "empresarial", permitido: false },
+    { actor: "non_rtv", plano: "ultra", permitido: false },
+    { actor: "admin_master", plano: "master", permitido: true },
+  ]) {
+    ({ actor, plano } = perfil);
+    const resposta = await engorda.GET(new Request("https://pecuariatech.example/api/engorda"));
+    assert.equal(resposta.status, 200);
+    const dados = await resposta.json();
+    assert.deepEqual(dados.rows, []);
+    assert.equal(dados.meat_intelligence_disponivel, perfil.permitido);
+  }
+});
+
+test("o painel da cooperativa exibe apenas a carteira vinculada à sessão", async () => {
+  const outro = "d4c92b15-aa85-4604-9cec-cf3f39271b87";
+  const registros = [
+    { id: pacote, operador_id: "operador-A" },
+    { id: outro, operador_id: "operador-B" },
+  ];
+  let operador = "operador-A";
+  const db = {
+    from(table) {
+      assert.equal(table, "cooperativa_pacotes");
+      let linhas = registros;
+      return {
+        select() { return this; },
+        eq(coluna, valor) { linhas = linhas.filter(linha => linha[coluna] === valor); return this; },
+        order() { return this; },
+        async limit() { return { data: linhas }; },
+        async maybeSingle() { return { data: linhas[0] ?? null }; },
+      };
+    },
+    async rpc(nome, parametros) {
+      assert.equal(nome, "cooperativa_acompanhamento");
+      assert.deepEqual(parametros, { p_pacote: pacote, p_operador: "operador-A" });
+      return { data: "de_25_a_49" };
+    },
+  };
+  const portal = loadTypeScript("../app/api/cooperativas/route.ts", {
+    "@/app/api/_lib/requireNonRtvOperationalAccess": {
+      requireNonRtvOperationalAccess: async () => ({ allowed: true, actor: "non_rtv", userId: operador }),
+    },
+    "@/app/lib/cooperativas/pacotes": lib,
+    "@/app/services/cooperativas/contexto": {
+      bancoCooperativa: () => db,
+      convenioJson: (body, status = 200) => Response.json(body, { status }),
+      listarConvites: async (_db, id) => {
+        assert.equal(id, pacote);
+        return { convites: [], total: 0, ativadas: 0 };
+      },
+    },
+  });
+  const consultar = (query = "") => portal.GET({ nextUrl: new URL("https://pecuariatech.example/api/cooperativas" + query) });
+  assert.deepEqual((await (await consultar()).json()).pacotes.map(item => item.id), [pacote]);
+  assert.equal((await consultar("?pacote=" + outro)).status, 404);
+  assert.equal((await (await consultar("?pacote=" + pacote)).json()).acompanhamento, "de_25_a_49");
+  operador = "sem-convenio";
+  assert.equal((await consultar()).status, 403);
 });

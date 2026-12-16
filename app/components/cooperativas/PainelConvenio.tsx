@@ -155,20 +155,51 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
     return caminho ? new URL(caminho, window.location.origin).href : "";
   }
 
+  const resumoVagas = carteira && pacote && (
+    <dl className="grid gap-3 sm:grid-cols-3" aria-label="Resumo de vagas">
+      <div className="rounded-2xl border border-emerald-800 bg-[#173828] p-4">
+        <dt className="text-sm text-emerald-100/80">Vagas ativadas</dt>
+        <dd className="mt-1 text-2xl font-black">{inteiro.format(carteira.ativadas)}</dd>
+      </div>
+      <div className="rounded-2xl border border-emerald-800 bg-[#173828] p-4">
+        <dt className="text-sm text-emerald-100/80">Convites pendentes</dt>
+        <dd className="mt-1 text-2xl font-black">{inteiro.format(carteira.total - carteira.ativadas)}</dd>
+      </div>
+      <div className="rounded-2xl border border-emerald-800 bg-[#173828] p-4">
+        <dt className="text-sm text-emerald-100/80">{ativo ? "Vagas disponíveis" : "Vagas contratadas"}</dt>
+        <dd className="mt-1 break-words text-2xl font-black">{pacote.vagas === null
+          ? "Sem limite"
+          : inteiro.format(BigInt(pacote.vagas) - (ativo ? BigInt(carteira.total) : 0n))}</dd>
+      </div>
+    </dl>
+  );
+
   return (
-    <main className="mx-auto max-w-5xl space-y-5 p-5 text-emerald-50">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-black">{admin ? "Convênios com cooperativas" : "Painel da cooperativa"}</h1>
+    <main className={`mx-auto space-y-5 p-5 text-emerald-50 ${admin ? "max-w-5xl" : "max-w-7xl sm:p-8"}`}>
+      <header className={`flex flex-wrap items-center justify-between gap-4 ${admin ? "" : "rounded-3xl border border-emerald-800 bg-gradient-to-r from-[#173222] via-[#204631] to-[#28553b] p-6 sm:p-8"}`}>
+        <div>
+          <h1 className="text-3xl font-black">{admin ? "Convênios com cooperativas" : "Painel da cooperativa"}</h1>
+          {!admin && <p className="mt-2 text-sm text-emerald-100/80">Acompanhe seus pacotes Dominus 360° e gerencie os convites dos cooperados.</p>}
+        </div>
         <button type="button" className={botao} onClick={() => { setErro(""); setAtualizacao(v => v + 1); }}>
           Atualizar
         </button>
       </header>
+
+      {!admin && pacote && (
+        <nav aria-label="Seções da cooperativa" className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold text-emerald-200">
+          <a className="underline underline-offset-4" href="#pacote">Pacote e pagamento</a>
+          <a className="underline underline-offset-4" href="#carteira">Carteira e convites</a>
+          {ativo && carteira?.acompanhamento && <a className="underline underline-offset-4" href="#acompanhamento">Acompanhamento</a>}
+        </nav>
+      )}
 
       {erro && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-950 p-3">{erro}</p>}
       {mensagem && <p role="status" className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-emerald-950 p-3">{mensagem}</p>}
 
       {admin && (
         <form onSubmit={criarPacote} className="grid gap-3 rounded-xl border border-emerald-800 p-4 sm:grid-cols-2">
+          <p className="text-sm text-emerald-100/80 sm:col-span-2">Use o e-mail confirmado da conta do responsável. Ao criar o pacote, já é possível copiar o acesso ao painel da cooperativa.</p>
           <label>Cooperativa <input className={campo} name="nome" required minLength={2} maxLength={120} /></label>
           <label>E-mail do responsável <input className={campo} name="email" type="email" required maxLength={254} /></label>
           <label className="flex items-center gap-2">
@@ -220,8 +251,12 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
         </div>
       )}
 
+      {!admin && resumoVagas}
+
       {pacote && (
-        <section className="space-y-4 rounded-xl border border-emerald-800 p-4">
+        <>
+        <section id="pacote" className="scroll-mt-6 space-y-4 rounded-2xl border border-emerald-800 p-4 sm:p-6">
+          {!admin && <h2 className="text-lg font-bold">Pacote e pagamento</h2>}
           <label className="block">Pacote
             <select className={campo} value={pacote.id}
               onChange={event => { setId(event.target.value); setPagina(0); setErro(""); setMensagem(""); }}>
@@ -240,9 +275,9 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
           {pacote.pagamento_direto_forma && <p>Recebimento registrado em {formasDiretas[pacote.pagamento_direto_forma].toLowerCase()}.</p>}
           {pacote.expira_em && <p>Vigência até {new Date(pacote.expira_em).toLocaleDateString("pt-BR")}</p>}
           {admin && <button type="button" className="underline" onClick={() => {
-            const caminho = painelCooperativaPath(lang, pacote.id);
+            const caminho = painelCooperativaPath(lang, null);
             void copiar(new URL(caminho, window.location.origin).href);
-          }}>Copiar acesso da cooperativa a este pacote</button>}
+          }}>Copiar acesso ao painel da cooperativa</button>}
 
           {!pacote.expira_em && !pacote.suspenso_em && (
             pacote.meio_pagamento === "mercadopago" ? (
@@ -300,24 +335,16 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
             ) : <p>Combine o pagamento direto com a PecuariaTech. Os convites aparecem após a confirmação do recebimento.</p>
           )}
 
-          {carteira && <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-lg bg-emerald-950 p-3"><dt>Vagas ativadas</dt><dd className="text-2xl font-black">{carteira.ativadas}</dd></div>
-            <div className="rounded-lg bg-emerald-950 p-3"><dt>Convites pendentes</dt><dd className="text-2xl font-black">{carteira.total - carteira.ativadas}</dd></div>
-            <div className="rounded-lg bg-emerald-950 p-3"><dt>{ativo ? "Vagas disponíveis" : "Vagas contratadas"}</dt>
-              <dd className="text-2xl font-black">{pacote.vagas === null
-                ? "Sem limite"
-                : inteiro.format(BigInt(pacote.vagas) - (ativo ? BigInt(carteira.total) : 0n))}</dd></div>
-          </dl>}
+          {admin && resumoVagas}
 
-          {ativo && !admin && carteira?.acompanhamento && (
-            <section className="rounded-lg bg-emerald-950 p-3">
-              <h2 className="font-bold">Movimentação de manejo no mês anterior</h2>
-              <p>{carteira.acompanhamento === "insuficiente"
-                ? "O indicador aparece quando pelo menos cinco cooperados autorizam e completam um mês de acompanhamento."
-                : carteira.acompanhamento === "indisponivel"
-                  ? "Indicador temporariamente indisponível."
-                  : `${faixasManejo[carteira.acompanhamento]} dos cooperados participantes registraram entrada ou saída de piquete.`}</p>
-            </section>
+        </section>
+
+        <section id="carteira" className="scroll-mt-6 space-y-4 rounded-2xl border border-emerald-800 p-4 sm:p-6">
+          <h2 className="text-lg font-bold">Carteira e convites</h2>
+          {carteira && !convites?.length && (
+            <p className="text-sm text-emerald-100/80">
+              {ativo ? "Nenhum convite gerado para este pacote." : "A emissão de convites fica disponível durante a vigência do pacote."}
+            </p>
           )}
 
           {ativo && !admin && (
@@ -354,25 +381,51 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
           )}
 
           {!!convites?.length && (
-            <ul className="max-h-96 space-y-2 overflow-auto">
-              {convites.map(convite => (
-                <li key={convite.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-emerald-950 p-3">
-                  <span className="break-all">{convite.email}</span>
-                  <span>{convite.resgatado_em ? "Ativado" : "Pendente"}</span>
-                  {ativo && !admin && !convite.resgatado_em && <>
-                    <button type="button" className="underline" onClick={() => void copiar(linkConvite(convite.id))}>
-                      Copiar link
-                    </button>
-                    <button type="button" className="underline" disabled={ocupado}
-                      onClick={() => void enviar({ acao: "cancelar", codigo: convite.id }, "Convite cancelado. Vaga disponível.")}>
-                      Cancelar convite
-                    </button>
-                  </>}
-                </li>
-              ))}
-            </ul>
+            <div className="max-h-96 overflow-auto rounded-xl border border-emerald-800">
+              <table className="w-full min-w-[420px] text-left text-sm">
+                <thead className="sticky top-0 bg-[#173828] text-emerald-200">
+                  <tr><th scope="col" className="p-3">Cooperado</th><th scope="col" className="p-3">Situação</th><th scope="col" className="p-3">Ações</th></tr>
+                </thead>
+                <tbody>
+                  {convites.map(convite => (
+                    <tr key={convite.id} className="border-t border-emerald-800/70">
+                      <td className="break-all p-3">{convite.email}</td>
+                      <td className="p-3">
+                        <span className={`rounded-full px-2 py-1 text-xs font-bold ${convite.resgatado_em ? "bg-emerald-500/20 text-emerald-200" : "bg-amber-400/15 text-amber-200"}`}>
+                          {convite.resgatado_em ? "Ativado" : "Pendente"}
+                        </span>
+                      </td>
+                      <td className="p-3">
+                        {ativo && !admin && !convite.resgatado_em ? (
+                          <div className="flex flex-wrap gap-3">
+                            <button type="button" className="underline" onClick={() => void copiar(linkConvite(convite.id))}>
+                              Copiar link
+                            </button>
+                            <button type="button" className="underline" disabled={ocupado} onClick={() => void enviar({ acao: "cancelar", codigo: convite.id }, "Convite cancelado. Vaga disponível.")}>
+                              Cancelar convite
+                            </button>
+                          </div>
+                        ) : <span aria-hidden="true">—</span>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
+
+          {ativo && !admin && carteira?.acompanhamento && (
+            <section id="acompanhamento" className="scroll-mt-6 space-y-2 rounded-2xl border border-emerald-800 p-4 sm:p-6">
+              <h2 className="font-bold">Movimentação de manejo no mês anterior</h2>
+              <p>{carteira.acompanhamento === "insuficiente"
+                ? "O indicador aparece quando pelo menos cinco cooperados autorizam e completam um mês de acompanhamento."
+                : carteira.acompanhamento === "indisponivel"
+                  ? "Indicador temporariamente indisponível."
+                  : `${faixasManejo[carteira.acompanhamento]} dos cooperados participantes registraram entrada ou saída de piquete.`}</p>
+            </section>
+          )}
+        </>
       )}
     </main>
   );

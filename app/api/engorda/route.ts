@@ -575,6 +575,8 @@ export async function GET(request: NextRequest) {
           },
         },
         market_reference: marketReference,
+        meat_intelligence_disponivel:
+          operationalAccess.actor === "admin_master" || gate.status.plano === "premium_dominus",
         generated_at: new Date().toISOString(),
       },
       { headers: { "Cache-Control": "private, no-store" } }

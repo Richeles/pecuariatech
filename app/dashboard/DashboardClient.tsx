@@ -29,7 +29,6 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import ExportPDF from "./components/ExportPDF";
-import MeatIntelligencePanel from "./components/MeatIntelligencePanel";
 
 export default function DashboardClient({ lang }: { lang: "pt" | "es" }) {
   return <DashboardContent lang={lang} />;
@@ -79,7 +78,6 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
   }, []);
 
   const allowedModules = planLoading ? [] : getModulesForPlan(plano);
-  const meatIntelligence = !planLoading && (plano === "premium_dominus" || plano === "master");
 
   if (loading) {
     return (
@@ -100,7 +98,7 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
           <h2 className="text-xl font-bold text-white">Erro ao carregar dados</h2>
           <p className="text-red-300/70 mt-2">{error.message}</p>
         </div>
-        {meatIntelligence && <MeatIntelligencePanel lang={lang} />}
+
       </div>
     );
   }
@@ -111,7 +109,7 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
         <div className="bg-[#1A3F2A]/60 border border-[#34D399]/20 rounded-2xl p-8 max-w-2xl text-center">
           <p className="text-[#A7F3D0]/60">Nenhum dado disponível no momento.</p>
         </div>
-        {meatIntelligence && <MeatIntelligencePanel lang={lang} />}
+
       </div>
     );
   }
@@ -231,7 +229,6 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
           </div>
         </header>
 
-        {meatIntelligence && <MeatIntelligencePanel lang={lang} />}
 
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="rounded-3xl border border-[#34D399]/10 bg-[#1A3F2A]/60 backdrop-blur-sm p-6 shadow-xl">
