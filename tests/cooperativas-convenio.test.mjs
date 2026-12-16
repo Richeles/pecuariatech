@@ -644,3 +644,117 @@ test("o painel da cooperativa exibe apenas a carteira vinculada à sessão", asy
   operador = "sem-convenio";
   assert.equal((await consultar()).status, 403);
 });
+
+test("o Financeiro mantém zero registrado e não exibe classificações ou tendências sem série", () => {
+  let data = { risco_estrutural: "indisponivel" };
+  const render = (type, props) => ({ type, props });
+  const Componente = () => null;
+  const { default: Financeiro } = loadTypeScript("../app/dashboard/financeiro/components/FinanceiroClient.tsx", {
+    "react/jsx-runtime": { jsx: render, jsxs: render },
+    "next/link": Componente,
+    "../../DashboardContext": { useDashboard: () => ({ data, loading: false, dashboardRefreshKey: 0 }) },
+    "../../components/UploadPlanilha": Componente,
+    recharts: Object.fromEntries([
+      "RadarChart", "PolarGrid", "PolarAngleAxis", "PolarRadiusAxis", "Radar", "ResponsiveContainer", "Tooltip",
+    ].map(nome => [nome, Componente])),
+  });
+  const vazio = JSON.stringify(Financeiro());
+  assert.match(vazio, /Indicador indisponível/);
+  assert.match(vazio, /Resultado\/receita/);
+  assert.match(vazio, /Aguardando dados dos pilares/);
+  assert.doesNotMatch(vazio, /CAIXA SAUDÁVEL|RETORNO MODERADO|CRÍTICO|\+5%/);
+
+  data = { roi: 0, margem: 14.3, ebitda: 2100, risco_estrutural: "baixo" };
+  const comDados = JSON.stringify(Financeiro());
+  assert.match(comDados, /"0%"/);
+  assert.match(comDados, /14,3%/);
+  assert.match(comDados, /2\.100,00/);
+  assert.match(comDados, /"baixo"/);
+  assert.doesNotMatch(comDados, /\+5%/);
+});
+
+test("a rota de rastreabilidade verifica plano, perfil e titular antes de ler os vínculos", async () => {
+  let acesso = { allowed: true, actor: "non_rtv", userId: "produtor" };
+  let status = { ativo: true, plano: "premium_dominus" };
+  let consultas = 0;
+  const db = { from(table) {
+    assert.equal(table, "engorda_animais");
+    consultas++;
+    return {
+      select() { return this; },
+      eq(campo, valor) {
+        assert.equal(campo, "user_id");
+        assert.equal(valor, acesso.userId);
+        return this;
+      },
+      order() { return this; },
+      limit() { return this; },
+      async overrideTypes() { return { data: [] }; },
+    };
+  } };
+  const rota = loadTypeScript("../app/api/engorda/animais/route.ts", {
+    "next/server": { NextResponse: { json: (body, options) => Response.json(body, options) } },
+    "@/app/api/_lib/requireNonRtvOperationalAccess": { requireNonRtvOperationalAccess: async () => acesso },
+    "@/app/lib/supabase-server": {
+      createSupabaseServer: async () => ({ auth: { getUser: async () => ({ data: { user: { id: acesso.userId } } }) } }),
+    },
+    "@/app/lib/getStatusPlanoSSR": { getStatusPlanoSSR: async () => status },
+    "@supabase/supabase-js": { createClient: () => db },
+  }, envTeste);
+  const consultar = () => rota.GET({ nextUrl: new URL("https://pecuariatech.example/api/engorda/animais?visao=meat-intelligence") });
+
+  for (const plano of ["basico", "profissional", "ultra", "empresarial"]) {
+    status = { ativo: true, plano };
+    assert.equal((await consultar()).status, 403);
+  }
+  status = { ativo: false, plano: "premium_dominus" };
+  assert.equal((await consultar()).status, 403);
+  acesso = { allowed: false, status: 403, reason: "rtv_access_denied" };
+  assert.equal((await consultar()).status, 403);
+  assert.equal(consultas, 0);
+
+  status = { ativo: true, plano: "premium_dominus", origem: "patrocinio_cooperativa" };
+  acesso = { allowed: true, actor: "non_rtv", userId: "produtor" };
+  assert.deepEqual(await (await consultar()).json(), { ok: true, associations: [], proximo_cursor: null });
+  acesso = { allowed: true, actor: "admin_master", userId: "admin" };
+  status = { ativo: false };
+  assert.equal((await consultar()).status, 200);
+  assert.equal(consultas, 2);
+});
+
+test("a simulação de Pastagem trabalha com a área e as UA informadas", () => {
+  const render = (type, props) => ({ type, props });
+  let proximoEstado = 0;
+  const estados = [];
+  const { default: Pastagem } = loadTypeScript("../app/dashboard/pastagem/components/PastagemAnalise.tsx", {
+    "react/jsx-runtime": { jsx: render, jsxs: render },
+    react: {
+      useEffect() {},
+      useState(inicial) {
+        const indice = proximoEstado++;
+        if (!(indice in estados)) estados[indice] = inicial;
+        return [estados[indice], valor => { estados[indice] = valor; }];
+      },
+    },
+  });
+  function procurar(elemento, tipo) {
+    if (Array.isArray(elemento)) return elemento.flatMap(filho => procurar(filho, tipo));
+    if (!elemento?.props) return [];
+    return elemento.type === tipo ? [elemento] : procurar(elemento.props.children, tipo);
+  }
+  function tela() {
+    proximoEstado = 0;
+    return Pastagem({ onVoltar() {} });
+  }
+
+  const inicial = tela();
+  assert.match(procurar(inicial, "output")[0].props.children, /Preencha/);
+  const [area, unidades] = procurar(inicial, "input");
+  area.props.onChange({ target: { value: "50" } });
+  unidades.props.onChange({ target: { value: "75" } });
+  assert.equal(procurar(tela(), "output")[0].props.children, "1,5 UA/ha");
+  unidades.props.onChange({ target: { value: "0" } });
+  assert.equal(procurar(tela(), "output")[0].props.children, "0 UA/ha");
+  area.props.onChange({ target: { value: "0" } });
+  assert.match(procurar(tela(), "output")[0].props.children, /Preencha/);
+});

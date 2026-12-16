@@ -13,47 +13,38 @@ import {
   Tooltip,
 } from "recharts";
 
+function leitura<T>(valor: number | null | undefined, formatar: (valor: number) => T): T | null {
+  return typeof valor === "number" && Number.isFinite(valor) ? formatar(valor) : null;
+}
+
 export default function FinanceiroClient() {
   // ✅ Agora inclui dashboardRefreshKey para reagir a uploads de qualquer módulo
   const { data, loading, dashboardRefreshKey } = useDashboard();
 
-  // Dados reais do DTO
-  const roi = data?.roi ?? 0;
-  const margem = data?.margem ?? 0;
-  const ebitda = data?.ebitda ?? 0;
-  const scorePi = data?.score_pi ?? 0;
-  const capitalScore = data?.capital_score ?? 0;
-  const gmd = data?.gmd ?? 0;
-  const lotacao = data?.lotacao ?? 0;
-  const risco = data?.risco_estrutural?.toUpperCase() ?? "N/D";
-
-  // ============================================================
-  // INTERPRETAÇÕES EXECUTIVAS
-  // ============================================================
-  const interpretacaoROI = roi > 100 ? "RETORNO EXCEPCIONAL" : roi > 50 ? "BOM RETORNO" : "RETORNO MODERADO";
-  const interpretacaoMargem = margem > 50 ? "MARGEM SÓLIDA" : margem > 30 ? "MARGEM OPERACIONAL" : "ATENÇÃO";
-  const interpretacaoScore = scorePi > 80 ? "EXCELENTE" : scorePi > 60 ? "BOM" : "ATENÇÃO";
-  const interpretacaoCapital = capitalScore > 80 ? "MATURIDADE ELEVADA" : capitalScore > 60 ? "MATURIDADE INTERMEDIÁRIA" : "ATENÇÃO";
-  const interpretacaoRisco = risco === "BAIXO" ? "RISCO CONTROLADO" : risco === "MODERADO" ? "ATENÇÃO" : "CRÍTICO";
-
-  // ============================================================
-  // TENDÊNCIAS (simuladas)
-  // ============================================================
-  const tendenciaROI = roi > 500 ? "↑ +12%" : roi > 300 ? "↑ +8%" : "→ Estável";
-  const tendenciaMargem = margem > 80 ? "↑ +5%" : margem > 50 ? "↑ +3%" : "→ Estável";
-  const tendenciaScore = scorePi > 90 ? "↑ +2%" : scorePi > 70 ? "↑ +1%" : "→ Estável";
-  const tendenciaCapital = capitalScore > 80 ? "↑ +3%" : capitalScore > 60 ? "↑ +1%" : "→ Estável";
-
-  // ============================================================
-  // RADAR FINANCEIRO
-  // ============================================================
+  const percentual = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1, style: "percent" });
+  const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+  const moeda = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+  const risco = data?.risco_estrutural?.trim();
+  const metricas = [
+    { titulo: "Resultado/receita", valor: leitura(data?.roi, valor => percentual.format(valor / 100)) },
+    { titulo: "Margem", valor: leitura(data?.margem, valor => percentual.format(valor / 100)) },
+    { titulo: "EBITDA", valor: leitura(data?.ebitda, valor => moeda.format(valor)) },
+    { titulo: "Score π", valor: leitura(data?.score_pi, valor => decimal.format(valor)) },
+    { titulo: "Capital Score", valor: leitura(data?.capital_score, valor => decimal.format(valor)) },
+    {
+      titulo: "Risco estrutural",
+      valor: risco && !["indeterminado", "indisponivel", "indisponível", "n/d", "sem_dados", "sem dados", "unknown"].includes(risco.toLowerCase())
+        ? risco.replaceAll("_", " ")
+        : null,
+    },
+  ];
   const radarData = [
-    { pilar: "ROI", valor: Math.min(roi / 10, 100) },
-    { pilar: "Margem", valor: Math.min(margem, 100) },
-    { pilar: "Score π", valor: scorePi },
-    { pilar: "Capital Score", valor: capitalScore },
-    { pilar: "GMD", valor: Math.min(gmd * 80, 100) },
-    { pilar: "Lotação", valor: Math.min(lotacao * 200, 100) },
+    { pilar: "Resultado/receita", valor: leitura(data?.roi, valor => Math.min(valor / 10, 100)) },
+    { pilar: "Margem", valor: leitura(data?.margem, valor => Math.min(valor, 100)) },
+    { pilar: "Score π", valor: leitura(data?.score_pi, valor => valor) },
+    { pilar: "Capital Score", valor: leitura(data?.capital_score, valor => valor) },
+    { pilar: "GMD", valor: leitura(data?.gmd, valor => Math.min(valor * 80, 100)) },
+    { pilar: "Lotação", valor: leitura(data?.lotacao, valor => Math.min(valor * 200, 100)) },
   ];
 
   // ============================================================
@@ -125,88 +116,21 @@ export default function FinanceiroClient() {
       {/* IMPORTAÇÃO DE DADOS – AGORA COM DETECÇÃO AUTOMÁTICA DE TIPO */}
       <UploadPlanilha tipo="auto" />
 
-      {/* KPI GRID COM BADGES E TENDÊNCIAS */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* ROI */}
-        <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500">ROI</span>
-            <span className="text-xs font-bold text-emerald-600">{interpretacaoROI}</span>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+        {metricas.map(({ titulo, valor }) => (
+          <div key={titulo} className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm">
+            <h2 className="text-sm font-semibold text-slate-600">{titulo}</h2>
+            <p className="mt-1 break-words text-2xl font-black text-slate-900">{valor ?? "—"}</p>
+            {valor === null && <p className="mt-1 text-xs text-slate-600">Indicador indisponível</p>}
           </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{roi.toFixed(1)}%</div>
-          <div className="text-xs text-emerald-500 mt-1">{tendenciaROI}</div>
-        </div>
-
-        {/* Margem */}
-        <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500">Margem</span>
-            <span className="text-xs font-bold text-emerald-600">{interpretacaoMargem}</span>
-          </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{margem.toFixed(1)}%</div>
-          <div className="text-xs text-emerald-500 mt-1">{tendenciaMargem}</div>
-        </div>
-
-        {/* EBITDA */}
-        <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500">EBITDA</span>
-            <span className="text-xs font-bold text-emerald-600">CAIXA SAUDÁVEL</span>
-          </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">R$ {ebitda.toLocaleString()}</div>
-          <div className="text-xs text-emerald-500 mt-1">↑ +5%</div>
-        </div>
-
-        {/* Score π */}
-        <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500">Score π</span>
-            <span className="text-xs font-bold text-emerald-600">{interpretacaoScore}</span>
-          </div>
-          <div className="text-3xl font-black text-slate-900 mt-1">{scorePi.toFixed(1)}</div>
-          <div className="text-xs text-emerald-500 mt-1">{tendenciaScore}</div>
-        </div>
-
-        {/* Capital Score */}
-        <div className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm transition-all duration-200 hover:scale-[1.02]">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500">Capital Score</span>
-            <span className="text-xs font-bold text-emerald-600">{interpretacaoCapital}</span>
-          </div>
-          <div className="text-3xl font-black text-emerald-700 mt-1">{capitalScore.toFixed(1)}</div>
-          <div className="text-xs text-emerald-500 mt-1">{tendenciaCapital}</div>
-        </div>
-
-        {/* Risco */}
-        <div
-          className={`rounded-3xl border p-6 shadow-sm transition-all duration-200 hover:scale-[1.02] ${
-            risco === "BAIXO"
-              ? "border-green-200 bg-green-50"
-              : risco === "MODERADO"
-              ? "border-yellow-200 bg-yellow-50"
-              : "border-red-200 bg-red-50"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-slate-500">Risco</span>
-            <span className="text-xs font-bold text-emerald-600">{interpretacaoRisco}</span>
-          </div>
-          <div
-            className={`text-3xl font-black mt-1 ${
-              risco === "BAIXO" ? "text-green-600" : risco === "MODERADO" ? "text-yellow-600" : "text-red-600"
-            }`}
-          >
-            {risco}
-          </div>
-          <div className="text-xs text-emerald-500 mt-1">→ Estável</div>
-        </div>
+        ))}
       </div>
 
       {/* RADAR FINANCEIRO 360° */}
       <div className="rounded-3xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-8 shadow-xl">
         <h3 className="text-sm font-black tracking-[0.25em] text-[#34D399]">📊 Radar Financeiro 360°</h3>
         <p className="mt-1 text-xs text-[#A7F3D0]/40">Visão integrada dos pilares financeiros e operacionais</p>
-        <div className="h-64 mt-4">
+        {radarData.every(({ valor }) => valor !== null) ? <div className="h-64 mt-4">
           <ResponsiveContainer width="100%" height="100%">
             <RadarChart data={radarData}>
               <PolarGrid stroke="#2A5A3A" />
@@ -223,7 +147,7 @@ export default function FinanceiroClient() {
               />
             </RadarChart>
           </ResponsiveContainer>
-        </div>
+        </div> : <p className="mt-4 text-sm text-emerald-100/80">Aguardando dados dos pilares para montar o radar.</p>}
       </div>
 
       {/* BOTÕES DE EXPORTAÇÃO E CONTAS */}
