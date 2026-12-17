@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/importacoes/armazenamento?limpeza=1",
+      "schedule": "35 5 * * *"
+    },
+    {
       "path": "/api/cfo/ultra/monitorar",
       "schedule": "0 6 * * *"
     },
@@ -15,6 +19,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/b2-dominus-nura-educadora": false,
       "feat/nura-importacao-operacional": false,
       "fix/nura-formatos-importacao": false,
       "feat/convenios-cooperativas": false,

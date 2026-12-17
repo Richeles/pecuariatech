@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getStatusPlanoSSR } from "@/app/lib/getStatusPlanoSSR";
-import { autorizarPilotoArmazenamento } from "@/app/services/importacao/armazenamento/acesso";
+import { isCronRequestAuthorized } from "@/app/api/_lib/isCronRequestAuthorized";
+import { ambientePilotoPermitido, autorizarPilotoArmazenamento } from "@/app/services/importacao/armazenamento/acesso";
 import { carregarArmazenamentoB2 } from "@/app/services/importacao/armazenamento/b2";
 import {
   DURACAO_CONCILIACAO_MS, DURACAO_ENVIO_MS, MAX_BYTES, partesParaConcluir, partesValidas, pedidoDePartes,
@@ -49,12 +50,19 @@ async function contexto() {
     throw new Falha(auth.status === 404 ? "Piloto indisponível." : "Acesso operacional indisponível.", auth.status);
   }
 
+  return { ...recursos(), ator: auth.actor, titular: auth.userId };
+}
+
+function recursos() {
   const b2 = carregarArmazenamentoB2();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!b2 || !url || !chave) throw new Falha("O armazenamento do piloto aguarda configuração.", 503);
   const db = createClient(url, chave, { auth: { persistSession: false, autoRefreshToken: false } });
-  const titular = auth.userId;
+  return { b2, db };
+}
+
+function operacoes(db: ReturnType<typeof recursos>["db"], titular: string) {
 
   async function ler(id: string) {
     const { data, error } = await db.from(TABELA).select(CAMPOS).eq("titular", titular).eq("id", id).maybeSingle();
@@ -72,7 +80,7 @@ async function contexto() {
     return data as Sessao;
   }
 
-  return { b2, db, titular, ator: auth.actor, ler, mudar };
+  return { ler, mudar };
 }
 
 function respostaDeErro(erro: unknown) {
@@ -81,8 +89,67 @@ function respostaDeErro(erro: unknown) {
   return json({ erro: "A operação não foi confirmada. Consulte a sessão antes de tentar novamente." }, 503);
 }
 
-export async function GET() {
+async function descartar(sessao: Sessao, idade: number, b2: ReturnType<typeof recursos>["b2"],
+  key: string, mudar: ReturnType<typeof operacoes>["mudar"]) {
+  if (sessao.fase === "reservado" && idade < TEMPO_PARA_CONCILIAR_RESERVA) {
+    throw new Falha("A abertura do envio ainda pode estar em andamento. Volte em 15 minutos.", 409);
+  }
+  if (sessao.fase === "finalizando" && idade >= DURACAO_CONCILIACAO_MS) {
+    const objeto = await b2.objeto(key);
+    sessao = objeto
+      ? await mudar(sessao, "excluindo", { versao: objeto.versao })
+      : await mudar(sessao, "cancelando");
+  }
+  if (sessao.fase === "reservado" || sessao.fase === "enviando") sessao = await mudar(sessao, "cancelando");
+  if (sessao.fase === "armazenado") sessao = await mudar(sessao, "excluindo");
+  if (sessao.fase === "cancelando") {
+    const pendentes = sessao.upload_id ? [sessao.upload_id] : await b2.pendentes(key);
+    for (const envio of pendentes) await b2.abortar(key, envio);
+    if ((await b2.pendentes(key)).length || await b2.objeto(key)) {
+      throw new Error("O descarte não foi confirmado pelo armazenamento.");
+    }
+    sessao = await mudar(sessao, "liberado", { upload_id: null });
+  }
+  if (sessao.fase === "excluindo") {
+    await b2.excluir(key, sessao.versao!);
+    sessao = await mudar(sessao, "liberado", { upload_id: null, versao: null });
+  }
+  if (sessao.fase !== "liberado") throw new Falha("Aguarde a conclusão para descartar o arquivo.", 409);
+  return sessao;
+}
+
+// Varredura diária somente de reservas expiradas dos titulares do piloto.
+// Nunca usar o corpo da requisição para definir o titular ou a chave S3.
+async function limpar() {
+  if (process.env.VERCEL_ENV !== "production" || !ambientePilotoPermitido()
+    || process.env.PILOTO_B2_LIBERAR_PROD !== "1") return json({}, 404);
+  const ids = process.env.PILOTO_B2_TITULARES?.split(",").map(v => v.trim()).filter(v => ID.test(v));
+  if (!ids?.length) return json({}, 404);
+  const { db, b2 } = recursos();
+  const corte = Date.now() - DURACAO_ENVIO_MS - 10 * 60_000;
+  const { data, error } = await db.from(TABELA).select(CAMPOS + ",titular")
+    .in("titular", ids).neq("fase", "liberado").lt("criado_em", new Date(corte).toISOString()).limit(12);
+  if (error) throw error;
+  let liberadas = 0;
+  let falhas = 0;
+  for (const item of (data ?? []) as unknown as (Sessao & { titular: string })[]) {
+    if (!ids.includes(item.titular) || !ID.test(item.id) || !(Date.parse(item.criado_em) < corte)) continue;
+    try {
+      const { mudar } = operacoes(db, item.titular);
+      await descartar(item, Date.now() - Date.parse(item.criado_em), b2,
+        `validacao-producao/${item.titular}/${item.id}`, mudar);
+      liberadas++;
+    } catch { falhas++; }
+  }
+  return json({ liberadas, falhas }, falhas ? 503 : 200);
+}
+
+export async function GET(req: NextRequest) {
   try {
+    if (req.nextUrl.searchParams.get("limpeza") === "1") {
+      if (!isCronRequestAuthorized(req)) return json({}, 401);
+      return await limpar();
+    }
     const { db, titular } = await contexto();
     const { data, error } = await db.from(TABELA).select(CAMPOS).eq("titular", titular)
       .neq("fase", "liberado").order("criado_em", { ascending: false }).limit(12);
@@ -95,7 +162,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const { b2, db, titular, ator, ler, mudar } = await contexto();
+    const { b2, db, titular, ator } = await contexto();
+    const { ler, mudar } = operacoes(db, titular);
     const body = await req.json().catch(() => null);
     if (!body || typeof body.id !== "string" || !ID.test(body.id)) {
       throw new Falha("Identificador de envio inválido.", 400);
@@ -173,34 +241,12 @@ export async function POST(req: NextRequest) {
         return json({ sessao: sessaoPublica(sessao) });
       }
       case "verificar": {
+        if (ator === "non_rtv" && idade >= DURACAO_ENVIO_MS) throw new Falha("Cópia expirada. Descarte e reenvie.", 410);
         if (sessao.fase !== "armazenado") throw new Falha("Aguarde a confirmação do arquivo.", 409);
         return json({ url: await b2.leitura(key, sessao.versao!) });
       }
       case "descartar": {
-        if (sessao.fase === "reservado" && idade < TEMPO_PARA_CONCILIAR_RESERVA) {
-          throw new Falha("A abertura do envio ainda pode estar em andamento. Volte em 15 minutos.", 409);
-        }
-        if (sessao.fase === "finalizando" && idade >= DURACAO_CONCILIACAO_MS) {
-          const objeto = await b2.objeto(key);
-          sessao = objeto
-            ? await mudar(sessao, "excluindo", { versao: objeto.versao })
-            : await mudar(sessao, "cancelando");
-        }
-        if (sessao.fase === "reservado" || sessao.fase === "enviando") sessao = await mudar(sessao, "cancelando");
-        if (sessao.fase === "armazenado") sessao = await mudar(sessao, "excluindo");
-        if (sessao.fase === "cancelando") {
-          const pendentes = sessao.upload_id ? [sessao.upload_id] : await b2.pendentes(key);
-          for (const envio of pendentes) await b2.abortar(key, envio);
-          if ((await b2.pendentes(key)).length || await b2.objeto(key)) {
-            throw new Error("O descarte não foi confirmado pelo armazenamento.");
-          }
-          sessao = await mudar(sessao, "liberado", { upload_id: null });
-        }
-        if (sessao.fase === "excluindo") {
-          await b2.excluir(key, sessao.versao!);
-          sessao = await mudar(sessao, "liberado", { upload_id: null, versao: null });
-        }
-        if (sessao.fase !== "liberado") throw new Falha("Aguarde a conclusão para descartar o arquivo.", 409);
+        sessao = await descartar(sessao, idade, b2, key, mudar);
         return json({ sessao: sessaoPublica(sessao) });
       }
       default:

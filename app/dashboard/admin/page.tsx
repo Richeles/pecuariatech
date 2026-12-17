@@ -1,3 +1,4 @@
+import { PainelCampanha } from "@/app/dashboard/educadora/Painel";
 import Link from "next/link";
 import RtvAdminEntry from "@/app/dashboard/admin/rtv/RtvAdminEntry";
 import { getAdminSession } from "@/app/services/admin/getAdminSession";
@@ -110,6 +111,7 @@ export default async function AdminPage() {
         Abrir Meat Intelligence
       </Link>
       <RtvAdminEntry />
+      {process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <PainelCampanha />}
     </main>
   );
 }

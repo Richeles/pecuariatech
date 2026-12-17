@@ -21,7 +21,10 @@ export async function autorizarPilotoArmazenamento() {
   if (acesso.allowed === false) return acesso;
   if (acesso.actor === "admin_master") return acesso;
 
-  if (process.env.VERCEL_ENV === "production") return { allowed: false, status: 404 } as const;
+  // Não reutilizar uma lista de Preview na implantação pública.
+  if (process.env.VERCEL_ENV === "production" && process.env.PILOTO_B2_LIBERAR_PROD !== "1") {
+    return { allowed: false, status: 404 } as const;
+  }
   const titulares = process.env.PILOTO_B2_TITULARES?.split(",").map(id => id.trim().toLowerCase());
   if (process.env.PILOTO_B2_PRODUTORES_ENABLED !== "1" || !titulares?.includes(acesso.userId.toLowerCase())) {
     return { allowed: false, status: 404 } as const;

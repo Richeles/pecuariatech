@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getModulesForPlan } from "@/app/lib/planos";
 
+import { Aula } from "@/app/dashboard/educadora/Painel";
+
 const pecuariaTheme = {
   sidebar: {
     background: "bg-[#0F2A1A]",
@@ -81,6 +83,11 @@ export default function Sidebar({
         return allowedModules.includes(item.href);
       });
 
+  const aulas = process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <>
+    {(isAdmin || isRtv || allowedModules.length > 0 && plano && plano !== "starter") &&
+      <Aula perfil={isAdmin ? "master" : isRtv ? "rtv" : "plano"} es={lang === "es"} />}
+    {gestorCooperativa && <Aula perfil="cooperativa" es={lang === "es"} />}
+  </>;
   const isDominus = plano === "dominus";
 
   return (
@@ -194,6 +201,7 @@ export default function Sidebar({
                     <span className="font-medium">Equipe RTV</span>
                   </Link>
                 )}
+                {aulas}
               </nav>
               {!isDominus && !isAdmin && !isRtv && plano !== "master" && !loading && (
                 <Link
@@ -309,6 +317,7 @@ export default function Sidebar({
                 <span className="font-medium">Equipe RTV</span>
               </Link>
             )}
+            {aulas}
           </div>
         </nav>
 
