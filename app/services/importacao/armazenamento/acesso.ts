@@ -9,7 +9,8 @@ export function ambientePilotoPermitido() {
   if (!producao && ref === "kpzzekflqpoeccnqfkng") return false;
   return !!ref && /^[a-z0-9]{20}$/.test(ref)
     && process.env.NEXT_PUBLIC_SUPABASE_URL === `https://${ref}.supabase.co`
-    && (!process.env.SUPABASE_URL || process.env.SUPABASE_URL === process.env.NEXT_PUBLIC_SUPABASE_URL);
+    // SSR, Admin Master e a API de reservas usam NEXT_PUBLIC_SUPABASE_URL.
+    && (producao || !process.env.SUPABASE_URL || process.env.SUPABASE_URL === process.env.NEXT_PUBLIC_SUPABASE_URL);
 }
 
 export async function autorizarPilotoArmazenamento() {

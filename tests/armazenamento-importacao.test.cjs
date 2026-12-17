@@ -53,6 +53,18 @@ test("piloto de produtores exige autorização operacional e inclusão explícit
   env.VERCEL_ENV = "production";
   assert.equal((await autorizarPilotoArmazenamento()).status, 404);
   assert.equal(acessos, 0);
+  const prod = { ...env, PILOTO_B2_PROD_REF: "kpzzekflqpoeccnqfkng", PILOTO_B2_BUCKET: "pecuariatech-importacoes",
+    PILOTO_B2_REGION: "us-east-005", NEXT_PUBLIC_SUPABASE_URL: "https://kpzzekflqpoeccnqfkng.supabase.co",
+    SUPABASE_URL: "https://kpzzekflqpoeccnqfkng.supabase.co/", PILOTO_B2_PRODUTORES_ENABLED: "1", PILOTO_B2_TITULARES: dono };
+  const apiProd = carregar("services/importacao/armazenamento/acesso.ts", {
+    "@/app/api/_lib/requireNonRtvOperationalAccess": { requireNonRtvOperationalAccess: async () => perfil },
+  }, prod);
+  assert.equal((await apiProd.autorizarPilotoArmazenamento()).status, 404);
+  perfil = { allowed: true, actor: "admin_master", userId: outro };
+  assert.equal((await apiProd.autorizarPilotoArmazenamento()).userId, outro);
+  prod.NEXT_PUBLIC_SUPABASE_URL = env.NEXT_PUBLIC_SUPABASE_URL;
+  assert.equal((await apiProd.autorizarPilotoArmazenamento()).status, 404);
+  perfil = { allowed: true, actor: "non_rtv", userId: dono };
   env.VERCEL_ENV = "preview";
   assert.equal((await autorizarPilotoArmazenamento()).status, 404);
   env.PILOTO_B2_PRODUTORES_ENABLED = "1";
