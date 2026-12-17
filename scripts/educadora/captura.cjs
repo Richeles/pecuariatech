@@ -50,10 +50,11 @@ async function capture(){
       shots.push({x,y,width,height,text});
     }
     const button=name=>page.getByRole('button',{name});
-    await step(button(/Novo Animal/),'Eu sou a Nura. Aqui no Rebanho, vamos cadastrar um animal. Clique em Novo Animal.');
+    await step(button(/Novo Animal/),'Oi, eu sou a Nura! Vamos cadastrar a primeira novilha? Em Rebanho, clique em Novo Animal.');
     await button(/Novo Animal/).click();
     const brinco=page.getByPlaceholder('Brinco *');
     await brinco.fill('A17');
+    await page.locator('select').first().selectOption('F');
     await step(brinco,'Confira a identificação na orelha. Neste exemplo, o brinco é A dezessete.');
     const peso=page.getByPlaceholder('Peso Inicial (kg)');
     await peso.fill('285');

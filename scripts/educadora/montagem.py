@@ -39,7 +39,7 @@ sf.write("nura.wav",np.concatenate(parts),rate)
 Path("aula.vtt").write_text("\n".join(subs))
 font=ImageFont.truetype("DejaVuSans.ttf",30)
 bold=ImageFont.truetype("DejaVuSans-Bold.ttf",23)
-proc=subprocess.Popen(["ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","rgb24","-s","1440x1080","-r",str(fps),"-i","-","-i","nura.wav","-c:v","libx264","-preset","veryfast","-crf","19","-pix_fmt","yuv420p","-af","loudnorm=I=-16:TP=-1.5:LRA=9","-c:a","aac","-movflags","+faststart","aula.mp4"],stdin=subprocess.PIPE)
+proc=subprocess.Popen(["ffmpeg","-loglevel","error","-f","rawvideo","-pix_fmt","rgb24","-s","1280x960","-r",str(fps),"-i","-","-i","nura.wav","-c:v","libx264","-preset","veryfast","-crf","24","-pix_fmt","yuv420p","-af","loudnorm=I=-16:TP=-1.5:LRA=9","-c:a","aac","-b:a","80k","-movflags","+faststart","aula.mp4"],stdin=subprocess.PIPE)
 px,py=70,120
 for i,s in enumerate(steps):
     base=Image.new("RGB",(1440,1080),"#092d25")
@@ -61,7 +61,7 @@ for i,s in enumerate(steps):
             draw.ellipse((a-r,b-r,a+r,b+r),outline="#ffdf76",width=3)
         draw.polygon([(a,b),(a+4,b+33),(a+12,b+24),(a+21,b+40),(a+28,b+36),(a+19,b+20),(a+31,b+18)],fill="white",outline="black",width=2)
         draw.rectangle((0,1072,1440*(i+j/s["frames"])/len(steps),1080),fill="#66ebbe")
-        proc.stdin.write(frame.tobytes())
+        proc.stdin.write(frame.resize((1280,960),Image.Resampling.BILINEAR).tobytes())
     px,py=tx,ty
 proc.stdin.close()
 assert proc.wait()==0
