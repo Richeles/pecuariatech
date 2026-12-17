@@ -1,0 +1,60 @@
+name: NURA · piloto privado
+on:
+  push:
+    branches: [feat/nura-educadora-oficina-20261217]
+    paths: ['scripts/educadora/**', '.github/workflows/nura-piloto.yml']
+permissions:
+  contents: read
+jobs:
+  piloto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Capturar componentes em memória sem acessar a produção
+        run: |
+          mkdir frames
+          npm install --prefix "$RUNNER_TEMP/pilot" --no-audit --no-fund react@18.2.0 react-dom@18.2.0 esbuild@0.25.12 playwright@1.56.1 tailwindcss@3.4.18 typescript@5.8.3
+          ln -s "$RUNNER_TEMP/pilot/node_modules" node_modules
+          node --test tests/nura-educadora.test.cjs
+          node_modules/.bin/playwright install chromium --only-shell
+          echo '@tailwind base; @tailwind utilities;' > input.css
+          echo 'module.exports={}' > pilot.config.cjs
+          node_modules/.bin/tailwindcss -c pilot.config.cjs --content 'app/dashboard/{components,rebanho/components}/*.tsx' -i input.css -o style.css
+          node scripts/educadora/captura.cjs
+      - name: Narrar e montar
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg espeak-ng fonts-dejavu-core
+          pip install -q kokoro-onnx soundfile misaki-fork pillow cryptography
+          for file in kokoro-v1.0.onnx voices-v1.0.bin; do
+            curl -fsSL --retry 2 "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/$file" -o "$file"
+          done
+          python scripts/educadora/montagem.py
+          ffprobe -v error -show_entries stream=codec_name,duration aula.mp4
+      - name: Proteger prévia para revisão privada
+        run: |
+          python - <<'PY'
+          from cryptography.hazmat.primitives import hashes,serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          from pathlib import Path
+          import os,zipfile
+          public=serialization.load_pem_public_key(Path('scripts/educadora/revisao.pem').read_bytes())
+          with zipfile.ZipFile('review.zip','w') as z:
+              for name in ('aula.mp4','aula.vtt'): z.write(name)
+          key=os.urandom(32)
+          nonce=os.urandom(12)
+          sealed=public.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+          Path('review.enc').write_bytes(sealed+nonce+AESGCM(key).encrypt(nonce,Path('review.zip').read_bytes(),None))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nura-revisao
+          path: review.enc
+          retention-days: 1
