@@ -17,13 +17,13 @@ Os arquivos enviados durante a homologação são sintéticos. O piloto termina 
 
 ## Piloto restrito por conta titular
 
-Depois da homologação com o Admin Master, habilite `PILOTO_B2_PRODUTORES_ENABLED=1` apenas no ambiente de teste e configure `PILOTO_B2_TITULARES` com os IDs do Supabase das contas de teste, separados por vírgula. As contas incluídas podem abrir `/pt/dashboard/importacoes/armazenamento`. A API identifica o titular com o mesmo login do importador atual, exclui perfis RTV e verifica assinatura, concessão ou trial para iniciar, enviar e concluir. Uma conta ainda incluída pode descartar suas cópias quando o plano expirar.
+Depois da homologação com o Admin Master, habilite `PILOTO_B2_PRODUTORES_ENABLED=1` no ambiente selecionado e configure `PILOTO_B2_TITULARES` com os IDs do Supabase das contas de teste, separados por vírgula. As contas incluídas podem abrir `/pt/dashboard/importacoes/armazenamento`. A API identifica o titular com o mesmo login do importador atual, exclui perfis RTV e verifica assinatura, concessão ou trial para iniciar, enviar e concluir. Uma conta ainda incluída pode descartar suas cópias quando o plano expirar.
 
 As reservas e as permissões continuam limitadas à conta titular, conforme o modelo de propriedade usado pelo importador existente. Teste duas contas distintas e confira que uma não pode consultar, retomar nem excluir arquivos da outra. Descarte as cópias antes de retirar uma conta da lista do piloto.
 
 ## Revisão nos importadores (somente homologação)
 
-Configure PILOTO_B2_SUPABASE_TEST_REF com a referência do projeto Supabase descartável de teste. Confirme que as URLs, as chaves e a autenticação são desse projeto antes de aplicar a migração. Nunca aponte a referência para a base real. A API recusa produção Vercel, referência ausente ou URL divergente. Mantenha os limites de consumo e substitua credenciais expostas antes do teste real.
+Configure PILOTO_B2_SUPABASE_TEST_REF com a referência do projeto Supabase descartável de teste. Confirme que as URLs, as chaves e a autenticação são desse projeto antes de aplicar a migração. Nunca aponte a referência para a base real. O Preview recusa a base de produção, referência ausente ou URL divergente. Mantenha os limites de consumo e substitua credenciais expostas antes do teste real.
 
 No Preview restrito à branch, NEXT_PUBLIC_PILOTO_B2_IMPORTADORES=1 habilita a interface. O servidor mantém os controles de titularidade, permissão e plano. Sem a variável, os importadores não consultam o piloto. Use apenas arquivos sintéticos. Após armazenar, reabra o importador, selecione o formato original (o nome não fica no banco) e confira a prévia antes de gravar. Um mesmo titular só tem uma cópia ativa. A revisão não descarta essa cópia. Após confirmar o resultado, use Gerenciar cópia temporária e descarte somente a versão de teste.
 
@@ -36,4 +36,6 @@ O limite para guardar não amplia os limites do processamento. A conferência re
 
 ## Validação em produção
 
-Somente Admin Master. Use dados sintéticos e descarte a cópia após a conferência. A ativação exige PILOTO_B2_ENABLED=1, PILOTO_B2_PROD_REF do projeto oficial e bucket/região verificados. O prefixo validacao-producao é separado do Preview. A interface dos importadores e o acesso dos produtores permanecem desabilitados em produção. Para suspender, desative PILOTO_B2_ENABLED e reimplante. Não promova o relatório do Preview.
+O painel administrativo continua exclusivo do Master. Use dados sintéticos e descarte a cópia após a conferência. A ativação exige PILOTO_B2_ENABLED=1, PILOTO_B2_PROD_REF do projeto oficial e bucket/região verificados. O prefixo validacao-producao é separado do Preview. O acesso do produtor exige simultaneamente PILOTO_B2_LIBERAR_PROD=1, PILOTO_B2_PRODUTORES_ENABLED=1 e inclusão do UUID verificado em PILOTO_B2_TITULARES. NEXT_PUBLIC_PILOTO_B2_IMPORTADORES=1 habilita a consulta à API nos importadores. A sessão e as permissões continuam no servidor.
+
+O produtor pode ler por até 24 h desde a reserva. O cron diário de 05h35 UTC usa CRON_SECRET na API existente e recolhe apenas as reservas dos titulares listados com mais de 24 h e 10 minutos. A remoção física pode levar até o próximo ciclo ou mais em caso de falha. Verificar respostas 503. O Master fora da lista mantém descarte manual. Descartar antes de retirar IDs da lista. Para suspender, desative PILOTO_B2_ENABLED e reimplante. Não promova o relatório do Preview.

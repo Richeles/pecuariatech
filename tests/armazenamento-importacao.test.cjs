@@ -60,6 +60,10 @@ test("piloto de produtores exige autorização operacional e inclusão explícit
     "@/app/api/_lib/requireNonRtvOperationalAccess": { requireNonRtvOperationalAccess: async () => perfil },
   }, prod);
   assert.equal((await apiProd.autorizarPilotoArmazenamento()).status, 404);
+  prod.PILOTO_B2_LIBERAR_PROD = "1";
+  assert.equal((await apiProd.autorizarPilotoArmazenamento()).userId, dono);
+  prod.PILOTO_B2_TITULARES = outro;
+  assert.equal((await apiProd.autorizarPilotoArmazenamento()).status, 404);
   perfil = { allowed: true, actor: "admin_master", userId: outro };
   assert.equal((await apiProd.autorizarPilotoArmazenamento()).userId, outro);
   prod.NEXT_PUBLIC_SUPABASE_URL = env.NEXT_PUBLIC_SUPABASE_URL;
@@ -103,6 +107,7 @@ test("API preserva o titular da sessão e bloqueia leitura ou assinatura fora do
     },
   };
   const rota = carregar("api/importacoes/armazenamento/route.ts", {
+    "@/app/api/_lib/isCronRequestAuthorized": { isCronRequestAuthorized: () => false },
     "next/server": { NextResponse: { json: Response.json.bind(Response) } },
     "@supabase/supabase-js": { createClient: () => db },
     "@/app/lib/getStatusPlanoSSR": { getStatusPlanoSSR: async () => ({ ativo: planoAtivo }) },
@@ -115,6 +120,7 @@ test("API preserva o titular da sessão e bloqueia leitura ou assinatura fora do
   const post = body => rota.POST(new Request("https://test.invalid/api/importacoes/armazenamento", {
     method: "POST", body: JSON.stringify({ id, titular: dono, ...body }),
   }));
+  assert.equal((await rota.GET({ nextUrl: new URL("https://test.invalid/?limpeza=1") })).status, 401);
   titular = outro;
   assert.equal((await post({ acao: "verificar" })).status, 404);
   assert.equal((await post({ acao: "descartar" })).status, 404);
@@ -246,4 +252,37 @@ test("leitura compartilhada verifica tamanho e SHA antes da revisão e reaprovei
   await assert.rejects(conferirEntrada({ ...copia, fase: "enviando" }, local, "csv"));
   await assert.rejects(conferirEntrada({ ...copia, bytes: 5000000 }, new Response(csv), "csv"));
   await assert.rejects(conferirEntrada(copia, new File([csv], "lote.pdf"), "csv"));
+});
+
+test("limpeza diária exige cron e só libera a reserva após confirmar o descarte da versão vencida", async () => {
+  let falhar = true;
+  const removidas = [], liberadas = [];
+  const vencida = { titular: dono, id, criado_em: new Date(Date.now()-26*3600000).toISOString(), fase: "armazenado", versao: "v1" };
+  const db = { from() {
+    const query = {
+      select:()=>query, in:()=>query, neq:()=>query, lt:()=>query,
+      limit:()=>({data:[vencida,{...vencida,titular:outro},{...vencida,criado_em:new Date().toISOString()}]}),
+      update(v){query.patch=v;return query},eq:()=>query,
+      maybeSingle(){if(query.patch.fase==="liberado") liberadas.push(id);return {data:{...vencida,...query.patch}}}
+    }; return query;
+  }};
+  const rota = carregar("api/importacoes/armazenamento/route.ts", {
+    "@/app/api/_lib/isCronRequestAuthorized": { isCronRequestAuthorized: () => true },
+    "next/server": { NextResponse: { json: Response.json.bind(Response) } },
+    "@supabase/supabase-js": { createClient: () => db },
+    "@/app/lib/getStatusPlanoSSR": {},
+    "@/app/services/importacao/armazenamento/acesso": { ambientePilotoPermitido: () => true },
+    "@/app/services/importacao/armazenamento/b2": { carregarArmazenamentoB2: () => ({
+      excluir:async (key,v)=>{if(falhar) throw Error(); removidas.push([key,v])}
+    }) },
+    "@/app/services/importacao/armazenamento/partes": require("../app/services/importacao/armazenamento/partes.ts"),
+  }, { VERCEL_ENV:"production",PILOTO_B2_LIBERAR_PROD:"1", PILOTO_B2_TITULARES:dono,
+    NEXT_PUBLIC_SUPABASE_URL:"https://test.invalid",SUPABASE_SERVICE_ROLE_KEY:"teste" });
+  const req = {nextUrl:new URL("https://test.invalid/?limpeza=1")};
+  assert.equal((await rota.GET(req)).status,503);
+  assert.deepEqual(liberadas,[]);
+  falhar=false;
+  assert.equal((await rota.GET(req)).status,200);
+  assert.deepEqual(removidas,[["validacao-producao/"+dono+"/"+id,"v1"]]);
+  assert.deepEqual(liberadas,[id]);
 });
