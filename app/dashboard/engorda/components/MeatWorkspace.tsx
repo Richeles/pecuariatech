@@ -1,5 +1,6 @@
 "use client";
 
+import Qualidade from "./Qualidade";
 import CopiaTemporaria from "@/app/dashboard/components/CopiaTemporaria";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -36,7 +37,7 @@ const campos = [
 ] as const;
 
 const opcionais = ["valor_liquido_brl", "peso_saida_fazenda_kg", "peso_recepcao_kg"];
-const abas = ["Comparar lotes", "Dados e fotos", "Rastreabilidade", "Dossiê"] as const;
+const abas = ["Comparar lotes", "Dados e fotos", "Qualidade", "Rastreabilidade", "Dossiê"] as const;
 const nomeFoto: Record<TipoFoto, string> = { carcaca: "Carcaça", carne: "Carne" };
 
 async function chamar(url: string, init?: RequestInit) {
@@ -198,7 +199,7 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
           {erro && <p role="alert" className="text-amber-200">{erro}</p>}
           {mensagem && <p role="status">{mensagem}</p>}
           {carregando && <p role="status">Consultando lotes…</p>}
-          {dados && (aba === "Comparar lotes" || aba === "Dados e fotos") && (
+          {dados && (aba === "Comparar lotes" || aba === "Dados e fotos" || aba === "Qualidade") && (
             <section className={card}>
               <h2 className="font-bold">Selecione até três lotes</h2>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -301,6 +302,9 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
               </div>
             </section>
           )}
+          {dados && <div hidden={aba !== "Qualidade" || carregando}>
+            <Qualidade registros={registros.map(t=>t.registro)} nome={nomeLote}/>
+          </div>}
           {dados && aba === "Rastreabilidade" && <MeatIntelligencePanel lang={lang} expandido />}
           {dados && aba === "Dossiê" && <DossieLote lang={lang} lotes={dados.lotes} />}
         </div>

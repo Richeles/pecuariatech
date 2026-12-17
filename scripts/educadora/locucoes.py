@@ -30,14 +30,14 @@ engine=None
 # Reutiliza os roteiros da biblioteca do servidor. A amostra de revisão fica cifrada.
 src=Path("app/dashboard/educadora/acoes.ts").read_text()
 rows=[json.loads(line.strip().rstrip(",")) for line in src.splitlines() if line.startswith("  [") and line[3].isdigit()]
-assert len(rows)==21
+assert len(rows)==23
 Path("estudio").mkdir(exist_ok=True)
 for n,(nivel,titulo,*frases) in enumerate(rows,1):
-    if n not in [8,13,17,18,19,20,21]: continue
+    if n not in [22,23]: continue
     audio=[]
     captions=["WEBVTT",""]
     for i,frase in enumerate(frases):
-        fala=frase.replace("Meat Intelligence","Mít Intélidjens").replace("π","pi").replace("CSV","cê ésse vê").replace("CFO","cê éfe ó").replace("RTV","érre tê vê").replace("NURA","Nura").replace("Dashboard","painel").replace("285","duzentos e oitenta e cinco").replace("300","trezentos").replace("30 dias","trinta dias")
+        fala=frase.replace("pH","pê agá").replace("Meat Intelligence","Mít Intélidjens").replace("π","pi").replace("CSV","cê ésse vê").replace("CFO","cê éfe ó").replace("RTV","érre tê vê").replace("NURA","Nura").replace("Dashboard","painel").replace("285","duzentos e oitenta e cinco").replace("300","trezentos").replace("30 dias","trinta dias")
         voz=narrar(100+n*3+i,fala)
         t=sum(map(len,audio))/rate
         audio.append(np.pad(voz,(3600,14400)))

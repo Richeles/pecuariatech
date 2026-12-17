@@ -35,11 +35,12 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
     assert.equal(scope,String(i+2));
     assert.equal(sig,createHmac("sha256",secret).update(scope+"."+exp).digest("hex"));
   }
-  for(const [plano,n] of Object.entries({basico:7,profissional:8,ultra:14,empresarial:15,premium_dominus:17})){
+  for(const [plano,n] of Object.entries({basico:7,profissional:8,ultra:14,empresarial:15,premium_dominus:19})){
     perfil={ativo:true,plano,origem:"assinatura"};
     const ids=(await biblioteca("plano")).map(a=>a.id);
     assert.equal(ids.length,n);
     assert.equal(ids.includes(13),plano==="premium_dominus");
+    for(const n of [22,23])assert.equal(ids.includes(n),plano==="premium_dominus");
     assert.equal(ids.includes(20),plano==="premium_dominus");
     assert.equal(ids.includes(8),["ultra","empresarial","premium_dominus"].includes(plano));
     assert.ok(ids.includes(17)&&ids.includes(18)&&!ids.includes(19));
@@ -58,7 +59,7 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   master=true;
   assert.match(await abrir("master"),/#master\./);
   assert.deepEqual((await biblioteca("master")).map(a=>a.id),[16,19]);
-  assert.equal((await biblioteca("master",6)).length,17);
+  assert.equal((await biblioteca("master",6)).length,19);
   assert.deepEqual(await biblioteca("master",10),[]);
   assert.equal(await campanha("publicar"),null);
   novaCentral=true;

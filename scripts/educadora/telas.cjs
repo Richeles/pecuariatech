@@ -58,6 +58,28 @@ async function run(){
    await shot('compara','Comparar lotes');
    await p.getByText('Dados e fotos',{exact:true}).click();
    await shot('fotos','Dados e fotos');await shot('peso',/Peso vivo do grupo/);await shot('carne',/Carne · adicionar/);await shot('carcaca',/Carcaça · adicionar/);
+   await p.getByText('Qualidade',{exact:true}).click();
+   await shot('qual','Qualidade');await shot('rom',/Lote do laudo/);
+   for(const [k,v] of Object.entries({escala:'Exemplo A',nota:'3',gordura:'5',area:'75',acabamento:'Mediano',ph:'5.6',dieta:'Dieta A',raca:'Nelore',bonus:'300',penal:'100',custo:'8000'}))await p.locator('input[name='+k+']').fill(v);
+   await shot('escala',null,'input[name=escala]');await shot('gordura',null,'input[name=gordura]');await shot('dieta',null,'input[name=dieta]');await shot('bonus',null,'input[name=bonus]');await shot('custo',null,'input[name=custo]');
+   await shot('saldo',/CFO · Resultado/);await shot('baixar','Baixar ficha');await shot('abrir','Abrir ficha');
+   const assert=require('node:assert/strict');
+   assert.match(await p.locator('article').last().innerText(),/2\.000,00.*25\.0%/);
+   const link=p.getByText('Baixar ficha',{exact:true});
+   const json=JSON.parse(decodeURIComponent((await link.getAttribute('href')).split(',')[1]));
+   await p.locator('input[name=custo]').fill('0.001');
+   assert.equal(await link.count(),0);
+   await p.locator('input[name=custo]').fill('8000');
+   await p.locator('input[name=escala]').fill('');
+   assert.equal(await link.count(),0);
+   await p.locator('input[name=escala]').fill('Exemplo A');
+   await p.locator('input[accept=".json"]').setInputFiles({name:'teste.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...json,lote:'outro'}))});
+   await p.getByText(/A ficha não foi aberta/).waitFor();
+   await p.getByText(/Foto do corte/).first().click();await shot('fotoLocal',/Imagem local/);
+   const pixels=await p.evaluate(()=>{let c=document.createElement('canvas');c.width=c.height=240;let ctx=c.getContext('2d');ctx.fillStyle='#912222';ctx.fillRect(0,0,120,240);ctx.fillStyle='#ffffff';ctx.fillRect(120,0,120,240);return c.toDataURL().split(',')[1]});
+   await p.locator('input[accept*="webp"]').setInputFiles({name:'cor.png',mimeType:'image/png',buffer:Buffer.from(pixels,'base64')});
+   await p.locator('canvas').click();await p.getByText(/50,0% de pixels/).waitFor();
+   console.log("OK laudo, cálculo, isolamento, foto");
  }
  await open('cfo','ultra');await shot('cfo','CFO Inteligente');await shot('radar',/Radar Financeiro/);await shot('recomenda',/Recomendação Executiva/);
  await open('timeline','ultra');await shot('tempo','Linha do Tempo Operacional');await shot('evento','Pesagem · A17');await shot('eventos','Eventos e alterações registradas');
@@ -78,6 +100,7 @@ async function run(){
  await open('director');await shot('audit','Auditoria das fontes');await shot('controle','Controladoria financeira');await shot('chat','Consultoria NURA');
  if(await p.locator('textarea').count())await p.locator('textarea').first().fill('Quais registros ainda preciso conferir antes de fechar o mês?');
  await shot('chatbox',null,'textarea');
+ for(const file of fs.readdirSync('estudio'))if(!['qual','rom','escala','gordura','dieta','bonus','custo','saldo','baixar','abrir','fotoLocal'].includes(file.split('.')[0]))fs.unlinkSync('estudio/'+file);
  fs.writeFileSync('estudio/telas.json',JSON.stringify(screens));
  }finally{await browser.close()}
 }
