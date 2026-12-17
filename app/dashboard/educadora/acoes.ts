@@ -10,16 +10,21 @@ const porPlano = new Map([["basico",2],["profissional",3],["ultra",4],["empresar
 
 export async function campanha(modo: "consultar" | "publicar" | "privar") {
   const segredo = process.env.NURA_CAMPAIGN_SECRET;
-  if (!segredo || !["consultar","privar"].includes(modo)) return null;
+  if (!segredo || !["consultar","publicar","privar"].includes(modo)) return null;
   try {
     if (!(await requireAdminMaster()).authorized) return null;
-    const res = await fetch(central + "/campanha", {
-      method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000),
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ segredo, publica: modo === "consultar" ? undefined : false }),
-    });
-    if (!res.ok) return null;
-    const dados = await res.json();
+    async function enviar(publica?:boolean) {
+      const res = await fetch(central + "/campanha", {
+        method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000),
+        headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ segredo, escopo:"institucional", publica }),
+      });
+      if (!res.ok) throw new Error("Central indisponível");
+      return await res.json();
+    }
+    // A versão anterior abria toda a biblioteca. Exigir confirmação do novo contrato.
+    if (modo === "publicar" && (await enviar()).escopo !== "institucional") return null;
+    const dados = await enviar(modo === "consultar" ? undefined : modo === "publicar");
     return typeof dados.publica === "boolean" ? dados.publica as boolean : null;
   } catch { return null; }
 }

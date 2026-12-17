@@ -3,17 +3,22 @@
 import { useEffect, useState } from "react";
 import { abrirEducadora, campanha, biblioteca } from "./acoes";
 
-function Central({ perfil, es = false }: { perfil: Parameters<typeof abrirEducadora>[0]; es?: boolean }) {
+function Central({ perfil, es = false, id }: { perfil: Parameters<typeof abrirEducadora>[0]; es?: boolean; id:number }) {
   const [ocupado,aguarde] = useState(false);
   const [falha,erro] = useState(false);
-  const texto = perfil === "cooperativa" ? "NURA · Cooperativa" : perfil === "master" ? "Revisar vídeos anteriores" : "Vídeos anteriores";
+  const texto = perfil === "cooperativa" ? "NURA · Cooperativa" : perfil === "master" ? "Abrir central completa" : "Ouvir ou assistir na central";
   return <div>
     <button type="button" disabled={ocupado} className="flex min-h-12 w-full items-center gap-3 rounded-xl px-4 py-3 text-left font-semibold text-emerald-200 hover:bg-[#214734]"
       onClick={async () => {
         aguarde(true); erro(false);
         try {
           const url = await abrirEducadora(perfil);
-          if (url) { window.location.assign(url); return; }
+          if (url) {
+            const destino=new URL(url);
+            destino.searchParams.set("aula",String(id+100));
+            window.location.assign(destino.toString());
+            return;
+          }
           erro(true);
         } catch { erro(true); } finally { aguarde(false); }
       }}>{ocupado ? "…" : "▷"} {texto}{es ? " (PT)" : ""}</button>
@@ -40,9 +45,9 @@ function Biblioteca({perfil, es=false}: {perfil:Perfil; es?:boolean}) {
     return ()=>{atual=false};
   },[perfil,previa]);
   const aula=aulas?.[indice];
-  const campo="block mt-1 w-full rounded-lg bg-[#f3f8f2] text-[#102d1e] p-2";
+  const campo="block min-w-0 mt-1 w-full rounded-lg bg-[#f3f8f2] text-[#102d1e] p-2";
   const botao="rounded-lg border border-emerald-200/50 px-3 py-2 text-sm disabled:opacity-40";
-  return <div className="mt-4 space-y-3 rounded-xl bg-[#092d23] p-4 text-white" lang="pt-BR">
+  return <div className="mt-4 min-w-0 break-words space-y-3 rounded-xl bg-[#092d23] p-4 text-white" lang="pt-BR">
     {perfil==="master" && <label className="block">Prévia por perfil
       <select className={campo} value={previa} onChange={e=>{mudar(+e.target.value);selecionar(0);avancar(0);}}>
         {perfis.map((nome,i)=><option key={nome} value={i+2}>{nome}</option>)}
@@ -67,7 +72,7 @@ function Biblioteca({perfil, es=false}: {perfil:Perfil; es?:boolean}) {
           </button>
         </div>
         {perfil==="master" && <p className="text-xs text-emerald-100">Roteiro v{aula.versao} · Atualização por revisão no GitHub</p>}
-        <Central perfil={perfil} es={es}/>
+        <Central perfil={perfil} id={aula.id} es={es}/>
       </>}
   </div>;
 }
@@ -122,9 +127,10 @@ export function PainelCampanha(){
     campanha("consultar").then(v=>{if(vivo)estado(v)}).catch(()=>{}).finally(()=>{if(vivo)aguarde(false)});
     return ()=>{vivo=false};
   },[]);
-  async function atualizar(){
+  async function atualizar(publicar=false){
+    if(publicar && !window.confirm("Publicar somente o vídeo institucional para quem tiver o link?")) return;
     aguarde(true);
-    try {estado(await campanha(publica?"privar":"consultar"))} catch {estado(null)} finally {aguarde(false)}
+    try {estado(await campanha(publicar?"publicar":publica?"privar":"consultar"))} catch {estado(null)} finally {aguarde(false)}
   }
   return <section className="rounded-2xl border border-emerald-700 bg-[#103729] p-5 text-white">
     <h2 className="text-xl font-bold">NURA Educadora 360°</h2>
@@ -132,10 +138,12 @@ export function PainelCampanha(){
     <Biblioteca perfil="master"/>
     <Estudio/>
     <div className="mt-4 border-t border-emerald-700 pt-4">
-      <h3 className="font-bold">Controle de publicação · central anterior</h3>
-      <p role="status" className="my-2 text-sm">{ocupado?"Consultando…":publica===null?"Estado indisponível":publica?"Atenção, os oito vídeos estão públicos.":"Privada · acesso por perfil"}</p>
-      <p className="mb-2 text-sm">A divulgação comercial fica separada das aulas. Esta central reúne todos os perfis.</p>
-      <button type="button" disabled={ocupado} onClick={atualizar} className="rounded-xl bg-emerald-200 px-4 py-2 font-bold text-emerald-950">{publica?"Tornar privada":"Verificar estado"}</button>
+      <h3 className="font-bold">Controle de publicação · campanha institucional</h3>
+      <p role="status" className="my-2 text-sm">{ocupado?"Consultando…":publica===null?"Estado indisponível":publica?"Campanha pública · confira o acesso externo.":"Privada · acesso por perfil"}</p>
+      <p className="mb-2 text-sm">A publicação exige uma central com separação entre campanha e aulas privadas.</p>
+      <button type="button" disabled={ocupado} onClick={()=>atualizar()} className="rounded-xl bg-emerald-200 px-4 py-2 font-bold text-emerald-950">{publica?"Tornar privada":"Verificar estado"}</button>
+      {publica===false && <button type="button" disabled={ocupado} className="ml-3 rounded-lg border border-emerald-200 px-3 py-2" onClick={()=>atualizar(true)}>Publicar institucional</button>}
+      {publica && <a target="_blank" rel="noreferrer" className="ml-3 underline" href="https://nura-educadora-pecuariatech.pottedchant512.chatgpt.site">Ver campanha</a>}
     </div>
   </section>;
 }

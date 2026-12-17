@@ -9,7 +9,7 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   const codigo = ts.transpileModule(readFileSync("app/dashboard/educadora/acoes.ts","utf8"), {
     compilerOptions: { module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022 }
   }).outputText;
-  let master=false, rtv=false, perfil={}, chamadas=0;
+  let novaCentral=false, master=false, rtv=false, perfil={}, chamadas=0;
   const deps = {
     "node:crypto":require("node:crypto"),
     "next/headers":{cookies:async()=>"sessao=teste"},
@@ -21,7 +21,7 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
     chamadas++;
     assert.equal(opts.headers.cookie,undefined);
     assert.equal(JSON.parse(opts.body).segredo,secret);
-    return Response.json({publica:JSON.parse(opts.body).publica});
+    return Response.json({escopo:novaCentral?"institucional":undefined, publica:JSON.parse(opts.body).publica});
   };
   const actions={};
   new Function("exports","require","process","fetch",codigo)(actions,k=>deps[k],{env:{NURA_CAMPAIGN_SECRET:secret}},mock);
@@ -56,6 +56,8 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   assert.equal((await biblioteca("master",6)).length,13);
   assert.deepEqual(await biblioteca("master",10),[]);
   assert.equal(await campanha("publicar"),null);
+  novaCentral=true;
+  assert.equal(await campanha("publicar"),true);
   assert.equal(await campanha("privar"),false);
 });
 
