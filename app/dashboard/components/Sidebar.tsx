@@ -5,15 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getModulesForPlan } from "@/app/lib/planos";
 
-function Educadora({ lang }: { lang: string }) {
-  const url = process.env.NEXT_PUBLIC_NURA_EDUCADORA;
-  if (url !== "https://nura-educadora-pecuariatech.pottedchant512.chatgpt.site") return null;
-  return <a href={url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
-    className="flex min-h-12 items-center gap-3 rounded-xl px-4 py-3 text-emerald-200 hover:bg-[#214734]">
-    <span aria-hidden="true">↗</span>
-    {lang === "es" ? "NURA Educadora (PT)" : "NURA Educadora"}
-  </a>;
-}
+import { Aula } from "@/app/dashboard/educadora/Painel";
 
 const pecuariaTheme = {
   sidebar: {
@@ -91,6 +83,11 @@ export default function Sidebar({
         return allowedModules.includes(item.href);
       });
 
+  const aulas = process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <>
+    {(isAdmin || isRtv || allowedModules.length > 0 && plano && plano !== "starter") &&
+      <Aula perfil={isAdmin ? "master" : isRtv ? "rtv" : "plano"} es={lang === "es"} />}
+    {gestorCooperativa && <Aula perfil="cooperativa" es={lang === "es"} />}
+  </>;
   const isDominus = plano === "dominus";
 
   return (
@@ -204,7 +201,7 @@ export default function Sidebar({
                     <span className="font-medium">Equipe RTV</span>
                   </Link>
                 )}
-                <Educadora lang={lang} />
+                {aulas}
               </nav>
               {!isDominus && !isAdmin && !isRtv && plano !== "master" && !loading && (
                 <Link
@@ -320,7 +317,7 @@ export default function Sidebar({
                 <span className="font-medium">Equipe RTV</span>
               </Link>
             )}
-            <Educadora lang={lang} />
+            {aulas}
           </div>
         </nav>
 
