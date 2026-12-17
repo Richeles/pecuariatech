@@ -26,7 +26,8 @@
       "feat/nura-receita-comercial": false,
       "feat/checklist-cooperados": false,
       "feat/meat-apuracao-carcasas": false,
-      "feat/fila-importacao-operacional": false
+      "feat/fila-importacao-operacional": false,
+      "feat/piloto-armazenamento-importacao": false
     }
   }
 }

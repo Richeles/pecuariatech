@@ -1,5 +1,7 @@
 "use client";
 
+import CopiaTemporaria from "@/app/dashboard/components/CopiaTemporaria";
+
 import FilaImportacao from "./FilaImportacao";
 import { prepararArquivoImportacao } from "@/app/lib/fila-importacao";
 
@@ -969,6 +971,23 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
             </div>
           )}
 
+          {modoOrigem && !arquivos.length && (
+            <CopiaTemporaria key={tipoEfetivo + modoOrigem}
+              formatos={(modoOrigem === "excel" ? ["xlsx", "xls", "ods"] : modoOrigem === "csv"
+                ? ["csv", "tsv"] : modoOrigem === "pdf" ? ["pdf"] : ["docx", "txt", "md"])
+                .filter(ext => isFormatoPermitido("copia." + ext))}
+              limiteMB={modoOrigem === "excel" && formatosNura ? 2 : 4}
+              bloqueado={loading || filaOcupada} revisar={file => {
+                if (!isFormatoPermitido(file.name)) return;
+                setArquivos([file]);
+                setVersaoFila(v => v + 1);
+                setMensagem("");
+                setResposta(null);
+                setEtapas([]);
+                setUploadError(null);
+                setUploadSuccess(false);
+              }} />
+          )}
           {arquivos.length > 1 && (
             <FilaImportacao key={versaoFila} arquivos={arquivos} tipo={tipoEfetivo} formatosNura={formatosNura}
               onBusy={setFilaOcupada} onSuccess={() => {
