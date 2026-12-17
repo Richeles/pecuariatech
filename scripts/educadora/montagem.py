@@ -32,6 +32,7 @@ for i,s in enumerate(steps):
     a=narrar(i,s["text"])
     count=math.ceil((len(a)/rate+.85)*fps)
     start=sum(map(len,parts))/rate
+    s["text"]=s["text"].replace("cê ésse vê","CSV").replace("Motor pi.","Motor π.").replace("A dezessete","A17")
     s["frames"]=count
     subs.extend([stamp(start)+" --> "+stamp(start+count/fps),s["text"],""])
     parts.append(np.pad(a,(6000,count*1000-len(a)-6000)))
@@ -49,6 +50,14 @@ for i,s in enumerate(steps):
     d.multiline_text((52,964),"\n".join(textwrap.wrap(s["text"],72)),font=font,fill="white",spacing=8)
     x,y,w,h=[s[k] for k in ("x","y","width","height")]
     d.rounded_rectangle((x-6,y-5,x+w+6,y+h+5),10,outline="#ffdf76",width=4)
+    # Enquadramento aproximado para leitura em telas pequenas
+    scale=min(1.52,1310/(w+90))
+    cw,ch=int(1440/scale),int(900/scale)
+    left=max(0,min(1440-cw,int(x+w/2-cw/2)))
+    top=max(0,min(900-ch,int(y+h/2-ch/2)))
+    crop=base.crop((left,top,left+cw,top+ch))
+    base.paste(crop.resize((1440,900),Image.Resampling.LANCZOS))
+    x,y,w,h=(x-left)*1440/cw,(y-top)*900/ch,w*1440/cw,h*900/ch
     tx,ty=x+min(w*.74,280),y+h*.7
     for j in range(s["frames"]):
         frame=base.copy()
@@ -65,3 +74,23 @@ for i,s in enumerate(steps):
     px,py=tx,ty
 proc.stdin.close()
 assert proc.wait()==0
+
+# Reutiliza os roteiros da biblioteca do servidor. A amostra de revisão fica cifrada.
+src=Path("app/dashboard/educadora/acoes.ts").read_text()
+rows=[json.loads(line.strip().rstrip(",")) for line in src.splitlines() if line.startswith("  [") and line[3].isdigit()]
+assert len(rows)==16
+Path("estudio").mkdir(exist_ok=True)
+for n,(nivel,titulo,*frases) in enumerate(rows,1):
+    audio=[]
+    captions=["WEBVTT",""]
+    for i,frase in enumerate(frases):
+        fala=frase.replace("π","pi").replace("CSV","cê ésse vê").replace("CFO","cê éfe ó").replace("RTV","érre tê vê").replace("NURA","Nura").replace("Dashboard","painel").replace("285","duzentos e oitenta e cinco").replace("300","trezentos").replace("30 dias","trinta dias")
+        voz=narrar(100+n*3+i,fala)
+        t=sum(map(len,audio))/rate
+        audio.append(np.pad(voz,(3600,14400)))
+        captions.extend([stamp(t)+" --> "+stamp(t+len(audio[-1])/rate),frase,""])
+    sf.write('voz.wav',np.concatenate(audio),rate)
+    name=f"estudio/{n:02}"
+    subprocess.run(["ffmpeg","-loglevel","error","-i","voz.wav","-af","loudnorm=I=-16:TP=-1.5:LRA=9","-ar","24000","-b:a","64k","-metadata","title="+titulo,name+".mp3"],check=True)
+    Path(name+".vtt").write_text("\n".join(captions))
+Path("estudio/indice.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))

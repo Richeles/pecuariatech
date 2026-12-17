@@ -58,19 +58,19 @@ async function capture(){
     await step(brinco,'Confira a identificação na orelha. Neste exemplo, o brinco é A dezessete.');
     const peso=page.getByPlaceholder('Peso Inicial (kg)');
     await peso.fill('285');
-    await step(peso,'Ele pesou duzentos e oitenta e cinco quilos. É esse valor que vai no peso inicial.');
+    await step(peso,'Ela pesou duzentos e oitenta e cinco quilos. É esse valor que vai no peso inicial.');
     await step(button(/Cadastrar Animal/),'Revise os dados. Depois, clique uma vez em Cadastrar Animal.');
     await button(/Cadastrar Animal/).click();
     await step(page.getByText('Animal cadastrado no rebanho.'),'Veja a confirmação. Esse animal já entrou. Agora vamos importar outros dois.');
     await step(button(/Importar dados/),'Tem uma planilha? Na mesma tela, clique em Importar dados.');
     await button(/Importar dados/).click();
-    await step(button(/CSV/),'Escolha o formato do seu arquivo. Vou usar um C S V.');
+    await step(button(/CSV/),'Escolha o formato do seu arquivo. Vou usar um cê ésse vê.');
     await button(/CSV/).click();
     await step(page.locator('label[for]').filter({hasText:/Selecione/}),'Clique nesta área e selecione o arquivo do lote.');
     await page.locator('input[type=file]').first().setInputFiles({name:'lote.csv',mimeType:'text/csv',buffer:Buffer.from('brinco,peso_inicial\nA18,280\nA19,290\n')});
     await step(button(/Enviar para o Motor/),'Confira o nome do arquivo. Está certo? Clique em Enviar para o Motor pi.');
     await button(/Enviar para o Motor/).click();
-    await step(page.getByText('Novos confirmados',{exact:true}),'Aqui apareceram dois novos confirmados. Se a conta não fechar, confira os avisos antes de reenviar.');
+    await step(page.getByText('Novos confirmados',{exact:true}).locator('..'),'Aqui apareceram dois novos confirmados. Se a conta não fechar, confira os avisos antes de reenviar.');
     assert.equal(shots.length,10);
     fs.writeFileSync('frames/steps.json',JSON.stringify(shots));
   } finally {await browser.close()}

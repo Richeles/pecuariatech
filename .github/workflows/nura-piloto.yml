@@ -8,7 +8,7 @@ permissions:
 jobs:
   piloto:
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +47,7 @@ jobs:
           import os,zipfile
           public=serialization.load_pem_public_key(Path('scripts/educadora/revisao.pem').read_bytes())
           with zipfile.ZipFile('review.zip','w') as z:
-              for name in ('aula.mp4','aula.vtt'): z.write(name)
+              for name in ['aula.mp4','aula.vtt',*Path("estudio").glob("*")]: z.write(name)
           key=os.urandom(32)
           nonce=os.urandom(12)
           sealed=public.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
