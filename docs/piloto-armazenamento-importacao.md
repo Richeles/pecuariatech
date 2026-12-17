@@ -32,3 +32,8 @@ No Preview restrito à branch, NEXT_PUBLIC_PILOTO_B2_IMPORTADORES=1 habilita a i
 - UploadPlanilha, incluindo Controladoria: até 4 MiB, com 2 MiB para a opção de planilha com suporte ODS. O formato e o plano continuam validados no fluxo existente.
 
 O limite para guardar não amplia os limites do processamento. A conferência remota integral consome downloads do B2. Não executar uma leitura de 2,5 GB com teto diário de 1 GB. Para desativar, remova as flags no próximo Preview. Nenhum segredo deve usar NEXT_PUBLIC_.
+
+
+## Validação em produção
+
+Somente Admin Master. Use dados sintéticos e descarte a cópia após a conferência. A ativação exige PILOTO_B2_ENABLED=1, PILOTO_B2_PROD_REF do projeto oficial e bucket/região verificados. O prefixo validacao-producao é separado do Preview. A interface dos importadores e o acesso dos produtores permanecem desabilitados em produção. Para suspender, desative PILOTO_B2_ENABLED e reimplante. Não promova o relatório do Preview.

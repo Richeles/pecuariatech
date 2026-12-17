@@ -101,7 +101,9 @@ export async function POST(req: NextRequest) {
       throw new Falha("Identificador de envio inválido.", 400);
     }
     const id: string = body.id;
-    const key = `piloto-importacao/${id}`;
+    const key = process.env.VERCEL_ENV === "production"
+      ? `validacao-producao/${titular}/${id}`
+      : `piloto-importacao/${id}`;
     if (ator === "non_rtv" && ["iniciar", "assinar_partes", "concluir", "verificar"].includes(body.acao)) {
       const plano = await getStatusPlanoSSR(req);
       if (plano.degraded) throw new Falha("Não foi possível consultar os benefícios do plano.", 503);
