@@ -25,8 +25,8 @@ async function capture(){
     plugins:[{name:'isolamento',setup(b){
       b.onResolve({filter:/^(next\/|.*(DashboardContext|CopiaTemporaria|FilaImportacao|fila-importacao|educadora\/Painel)$)/},a=>({path:a.path,namespace:'fixture'}));
       b.onResolve({filter:/^@\/app\/lib\/planos$/},()=>({path:process.cwd()+'/app/lib/planos.ts'}));
-      b.onLoad({filter:/.*/,namespace:'fixture'},a=>({loader:'jsx',contents:`
-        export default function Link({children,href}){return href?<a href={href}>{children}</a>:null}
+      b.onLoad({filter:/.*/,namespace:'fixture'},a=>({resolveDir:process.cwd(),loader:'js',contents:`
+        import React from 'react'; export default function Link({children,href,className}){return href?React.createElement("a",{className,href},children):null}
         export const Aula=()=>null,useDashboard=()=>({}),useRouter=()=>({refresh(){}}),
         usePathname=()=>'/pt/dashboard/rebanho',prepararArquivoImportacao=async f=>f;
       `}));
