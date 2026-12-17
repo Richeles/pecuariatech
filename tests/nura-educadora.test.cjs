@@ -25,7 +25,7 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   };
   const actions={};
   new Function("exports","require","process","fetch",codigo)(actions,k=>deps[k],{env:{NURA_CAMPAIGN_SECRET:secret}},mock);
-  const {abrirEducadora:abrir,campanha}=actions;
+  const {abrirEducadora:abrir,campanha,biblioteca}=actions;
   for (const tipo of ["master","rtv","cooperativa","plano","qualquer"]) assert.equal(await abrir(tipo),null);
   assert.equal(await campanha("publicar"),null);
   assert.equal(chamadas,0);
@@ -35,13 +35,33 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
     assert.equal(scope,String(i+2));
     assert.equal(sig,createHmac("sha256",secret).update(scope+"."+exp).digest("hex"));
   }
+  for(const [plano,n] of Object.entries({basico:5,profissional:6,ultra:11,empresarial:12,premium_dominus:13})){
+    perfil={ativo:true,plano,origem:"assinatura"};
+    assert.equal((await biblioteca("plano")).length,n);
+    assert.deepEqual(await biblioteca("plano",9),[]);
+  }
+  perfil={plano:"basico",ativo:true,origem:"trial"};
+  assert.deepEqual(await biblioteca("plano"),[]);
+  assert.equal(await abrir("plano"),null);
   perfil={plano:"premium_dominus",ativo:false,gestor_cooperativa:true};
   assert.equal(await abrir("plano"),null);
   assert.match(await abrir("cooperativa"),/#7\./);
+  assert.deepEqual((await biblioteca("cooperativa")).map(a=>a.id),[14]);
   rtv=true;
+  assert.deepEqual((await biblioteca("rtv")).map(a=>a.id),[15]);
   assert.match(await abrir("rtv"),/#8\./);
   master=true;
   assert.match(await abrir("master"),/#master\./);
-  assert.equal(await campanha("publicar"),true);
+  assert.deepEqual((await biblioteca("master")).map(a=>a.id),[16]);
+  assert.equal((await biblioteca("master",6)).length,13);
+  assert.deepEqual(await biblioteca("master",10),[]);
+  assert.equal(await campanha("publicar"),null);
   assert.equal(await campanha("privar"),false);
+});
+
+test("prévia restrita ao painel administrativo",()=>{
+  const sidebar=readFileSync("app/dashboard/components/Sidebar.tsx","utf8");
+  assert.doesNotMatch(sidebar,/perfil="master"|Prévia geral/);
+  assert.match(sidebar,/!isAdmin && !isRtv && !loading && temAula/);
+  assert.match(readFileSync("app/dashboard/admin/page.tsx","utf8"),/<PainelCampanha/);
 });

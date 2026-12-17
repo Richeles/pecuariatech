@@ -40,6 +40,7 @@ export default function Sidebar({
 }) {
   const pathname = usePathname();
   const [plano, setPlano] = useState<string | null>(null);
+  const [temAula, setTemAula] = useState(false);
   const [gestorCooperativa, setGestorCooperativa] = useState(false);
   // Os papéis já foram validados no layout servidor.
   // Não repetir /api/admin/me e /api/rtv/me no navegador.
@@ -58,6 +59,7 @@ export default function Sidebar({
         console.log("[Sidebar] Plano via API:", data?.plano);
         setPlano(data?.plano || "basico");
         setGestorCooperativa(data?.gestor_cooperativa === true);
+        setTemAula(res.ok && data?.ativo === true && data.origem !== "trial" && data.plano !== "master");
       } catch (e) {
         console.error("[Sidebar] Erro ao buscar plano:", e);
         setPlano("basico");
@@ -83,11 +85,9 @@ export default function Sidebar({
         return allowedModules.includes(item.href);
       });
 
-  const aulas = process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <>
-    {(isAdmin || isRtv || allowedModules.length > 0 && plano && plano !== "starter") &&
-      <Aula perfil={isAdmin ? "master" : isRtv ? "rtv" : "plano"} es={lang === "es"} />}
-    {gestorCooperativa && <Aula perfil="cooperativa" es={lang === "es"} />}
-  </>;
+  const aulas = process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" &&
+    !isAdmin && !isRtv && !loading && temAula && plano && plano !== "starter"
+      ? <Aula perfil="plano" es={lang === "es"} /> : null;
   const isDominus = plano === "dominus";
 
   return (

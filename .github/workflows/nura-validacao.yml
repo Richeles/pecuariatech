@@ -1,0 +1,29 @@
+name: Validar NURA Educadora
+on:
+  push:
+    branches: [feat/nura-educadora-oficina-20261217]
+    paths: ['app/**','tests/nura-educadora.test.cjs','.github/workflows/nura-validacao.yml']
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/test" --no-audit --no-fund typescript@5.8.3 @types/react@18 @types/node@22
+          ln -s "$RUNNER_TEMP/test/node_modules" node_modules
+          node --test tests/nura-educadora.test.cjs
+          node_modules/.bin/tsc --noEmit --noCheck --jsx preserve --target es2022 app/dashboard/educadora/*.ts* app/dashboard/components/Sidebar.tsx app/dashboard/DashboardClient.tsx app/dashboard/admin/page.tsx app/components/cooperativas/PainelConvenio.tsx 'app/[lang]/dashboard/rtv/page.tsx'
+          mkdir "$RUNNER_TEMP/test/ui"
+          cp app/dashboard/educadora/{acoes.ts,Painel.tsx} "$RUNNER_TEMP/test/ui/"
+          cd "$RUNNER_TEMP/test"
+          cat > ui/context.d.ts <<'EOF'
+          declare module "next/headers" {export function cookies():Promise<{toString():string}>}
+          declare module "@/app/services/admin/requireAdminMaster" {export function requireAdminMaster():Promise<{authorized:boolean}>}
+          declare module "@/app/api/rtv/_lib/context" {export function getRtvContext():Promise<{ok:boolean}>}
+          EOF
+          node_modules/.bin/tsc --noEmit --strict --skipLibCheck --jsx react-jsx --moduleResolution node --target es2022 ui/*

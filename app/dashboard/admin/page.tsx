@@ -107,11 +107,11 @@ export default async function AdminPage() {
         ))}
       </section>
 
+      {process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <PainelCampanha />}
       <Link href="/pt/meat-intelligence" className="block rounded-2xl border border-emerald-700 bg-[#173828] p-5 font-bold text-emerald-50">
         Abrir Meat Intelligence
       </Link>
       <RtvAdminEntry />
-      {process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <PainelCampanha />}
     </main>
   );
 }
