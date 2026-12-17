@@ -7,7 +7,7 @@ async function run(){
   stdin:{resolveDir:process.cwd(),loader:'tsx',contents:source('scripts/educadora/oficina.txt').replace('__NAV__',nav)},
   bundle:true,jsx:'automatic',write:false,define:{'process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_NURA_EDUCADORA':'"1"'},
   plugins:[{name:'isolado',setup(b){
-   b.onResolve({filter:/^(next\/|react-markdown|remark-gfm|.*\/(acoes|ExportPDF|DashboardContext|supabase-browser|CopiaTemporaria|FilaImportacao|fila-importacao|ImportacaoOperacional|importacao-operacional|MeatIntelligencePanel|DossieLote|DiarioDieta|NutricaoFichaEvidencias|EngordaAnimalAssociationPanel|EngordaExecutivePanel|CentroCognitivoEngorda|cooperativas\/(checklist|pacotes))$)/},a=>({path:a.path,namespace:'demo'}));
+   b.onResolve({filter:/^(next\/|xlsx|react-markdown|remark-gfm|.*\/(acoes|ExportPDF|DashboardContext|supabase-browser|CopiaTemporaria|FilaImportacao|fila-importacao|ImportacaoOperacional|importacao-operacional|MeatIntelligencePanel|DossieLote|DiarioDieta|NutricaoFichaEvidencias|EngordaAnimalAssociationPanel|EngordaExecutivePanel|CentroCognitivoEngorda|cooperativas\/(checklist|pacotes))$)/},a=>({path:a.path,namespace:'demo'}));
    b.onResolve({filter:/^@\/app\//},a=>({path:process.cwd()+a.path.slice(1)+(a.path.endsWith('/Painel')?'.tsx':'.ts')}));
    b.onLoad({filter:/.*/,namespace:'demo'},a=>({resolveDir:process.cwd(),loader:'js',contents:
     "import React from 'react';export default function Link({href,children,className}){return href?React.createElement('a',{className,href},children):null};"+
@@ -61,10 +61,11 @@ async function run(){
  }
  await open('cfo','ultra');await shot('cfo','CFO Inteligente');await shot('radar',/Radar Financeiro/);await shot('recomenda',/Recomendação Executiva/);
  await open('timeline','ultra');await shot('tempo','Linha do Tempo Operacional');await shot('evento','Pesagem · A17');await shot('eventos','Eventos e alterações registradas');
- await open('upload','ultra');await shot('importar',/Importar dados/);
+ try{await open('upload','ultra');await shot('importar',/Importar dados/);
  await p.getByText(/Importar dados/).first().click(); await p.locator('select').first().selectOption('rebanho');await shot('destino',null,'select');await p.getByText('CSV',{exact:true}).first().click();
  await p.locator('input[type=file]').first().setInputFiles({name:'lote.csv',mimeType:'text/csv',buffer:Buffer.from('brinco,peso_inicial\nA18,280\nA19,290\n')});
  await shot('enviar',/Enviar para o Motor/);await p.getByText(/Enviar para o Motor/).click();await shot('resultado','Novos confirmados');
+ }catch(e){console.log('miss upload',e.message.slice(0,88))}
  await open('prevent');await shot('prev','NURA Preventiva 360°');
  for(const [key,txt] of Object.entries({vacina:'Vacinação',clima:'Clima e conforto',pendente:'Dados pendentes'})){
    const link=p.locator('nav a').filter({hasText:txt}).first();
