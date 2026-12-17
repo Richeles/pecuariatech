@@ -32,7 +32,7 @@ window.fetch=async(url,opts)=>{
  url.includes('/nutricao/')?{ok:true,data:url.includes('/itens')?[item]:url.includes('/aplicacoes')?[ap]:{custo_nutricao_rs_dia:4,calculo_completo:true,aplicacoes_total:1,aplicacoes_pendentes:0,rows:[]}}:
  url.includes('/rtv/')?{rtv:{nome:'Exemplo'},codigo_indicacao:'DEMO',resumo:{produtores_ativos:0,atividades:0,vendas_atribuidas:0,leads_indicados:0,conversoes:0},carteira:[],atividades:[],vendas:[],indicacoes:[]}:
  url.includes('/cooperativ')?{pacotes:[pacote],convites:[],ativadas:0,total:0}:
- url.includes('/linha-do-tempo')?{ok:true,summary:{totalEvents:1,byModule:{rebanho:1}},sources:{rebanho:{status:'available'}},events:[{id:'e',occurredAt:'2026-12-10T12:00:00Z',module:'rebanho',kind:'pesagem',title:'Pesagem · A17',description:'Baixada · 300 kg',records:1,amount:null,scope:'tenant',nature:'operational'}]}:
+ url.includes('/linha-do-tempo')?{ok:true,summary:{totalEvents:1,byModule:{rebanho:1}},sources:{rebanho:{status:'available',records:1}},events:[{id:'e',occurredAt:'2026-12-10T12:00:00Z',module:'rebanho',kind:'pesagem',title:'Pesagem · A17',description:'Baixada · 300 kg',records:1,amount:null,scope:'tenant',nature:'operational'}]}:
  url.includes('/ai/rebanho')?{ok:true,runtime_online:true,nura_preventiva:{alerts:[],data_gaps:[],status:'PARTIAL'}}:
  url.includes('/engorda')?{ok:true,rows:[lote],meat_intelligence_disponivel:window.plan==='premium_dominus'}:
  url.includes('/upload-arquivo')?{ok:true,persistence_status:'done',modulo_importado:'rebanho',idempotencia_verificada:true,inseridos:2,novos_confirmados:2}:

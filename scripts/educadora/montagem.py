@@ -78,7 +78,7 @@ assert proc.wait()==0
 # Reutiliza os roteiros da biblioteca do servidor. A amostra de revisão fica cifrada.
 src=Path("app/dashboard/educadora/acoes.ts").read_text()
 rows=[json.loads(line.strip().rstrip(",")) for line in src.splitlines() if line.startswith("  [") and line[3].isdigit()]
-assert len(rows)==16
+assert len(rows)==21
 Path("estudio").mkdir(exist_ok=True)
 for n,(nivel,titulo,*frases) in enumerate(rows,1):
     audio=[]

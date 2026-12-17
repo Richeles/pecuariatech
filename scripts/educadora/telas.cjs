@@ -11,7 +11,7 @@ async function run(){
    b.onResolve({filter:/^@\/app\//},a=>({path:process.cwd()+a.path.slice(1)+(a.path.endsWith('/Painel')?'.tsx':'.ts')}));
    b.onLoad({filter:/.*/,namespace:'demo'},a=>({resolveDir:process.cwd(),loader:'js',contents:
     "import React from 'react';export default function Link({href,children,className}){return href?React.createElement('a',{className,href},children):null};"+
-    "export const useSearchParams=()=>new URLSearchParams(), useParams=()=>({lang:'pt'}),createBrowserClient=()=>({}),usePathname=()=>'/pt/dashboard',useRouter=()=>({}),useDashboard=()=>({data:{margem:20,roi:20,ebitda:2500,quantidade:10,area_total_ha:20,gmd:0.5,lotacao:.9},loading:false}),prepararArquivoImportacao=async f=>f,conviteCooperativaPath=()=>'',descontoSugerido=()=>0,lerReais=()=>0,lerReaisExatos=()=>0,painelCooperativaPath=()=>'',TAMANHOS=[50],checklistCooperado=()=>({}),demonstrativoCooperados=()=>'',DIETA_COLUNAS=[],VACINA_COLUNAS=[],SANIDADE_COLUNAS=[],campanha=async()=>false,abrirEducadora=async()=>null,biblioteca=async()=>"+JSON.stringify([{id:16,titulo:rows[15][1],passos:rows[15].slice(2),versao:1}])+";"}));
+    "export const useSearchParams=()=>new URLSearchParams(), useParams=()=>({lang:'pt'}),createBrowserClient=()=>({}),usePathname=()=>'/pt/dashboard',useRouter=()=>({}),useDashboard=()=>({data:{score_pi:78,capital_score:82,margem:20,roi:20,ebitda:2500,quantidade:10,area_total_ha:20,gmd:0.5,lotacao:.9},loading:false}),prepararArquivoImportacao=async f=>f,conviteCooperativaPath=()=>'',descontoSugerido=()=>0,lerReais=()=>0,lerReaisExatos=()=>0,painelCooperativaPath=()=>'',TAMANHOS=[50],checklistCooperado=()=>({}),demonstrativoCooperados=()=>'',DIETA_COLUNAS=[],VACINA_COLUNAS=[],SANIDADE_COLUNAS=[],campanha=async()=>false,abrirEducadora=async()=>null,biblioteca=async()=>"+JSON.stringify([{id:16,titulo:rows[15][1],passos:rows[15].slice(2),versao:1}])+";"}));
   }}]
  });
  const browser=await chromium.launch();
@@ -25,7 +25,7 @@ async function run(){
  await p.addStyleTag({path:'style.css'});
  await p.addScriptTag({content:outputFiles[0].text});
  async function shot(name,target,sel){
-   const el=(sel?p.locator(sel):p.getByText(target,{exact:typeof target==='string'})).first();
+   const el=(sel?p.locator(sel):p.getByText(target,{exact:typeof target==='string'})).filter({visible:true}).first();
    try{
     await el.waitFor({state:'visible'});
     await el.evaluate(n=>n.scrollIntoView({block:'center',behavior:'instant'}));
@@ -47,7 +47,7 @@ async function run(){
  await open('finance','profissional');await shot('receita','Resultado/receita');await shot('margem','Margem');await shot('exportar',/Exportar Relatório/);await shot('financeiro','Financeiro Inteligente');
  await open('feed','ultra');await shot('nutri',/Nutrição \+ NURA/);await shot('lote','Baixada');await shot('gmd',/0[.,]50/);
  await open('feed','premium_dominus');await shot('meat','Meat Intelligence');
- await open('food','ultra');await shot('assistente','Assistente NURA');await shot('catalogo',null,'#nura-nutricao-catalog strong, #nura-nutricao-catalog h2');await shot('aplica',null,'#nura-nutricao-applications h2');await shot('custos',null,'#nura-nutricao-costs > div');
+ await open('food','ultra');await shot('assistente','Assistente NURA');await shot('catalogo',null,'#nura-nutricao-catalog strong, #nura-nutricao-catalog h2');await shot('aplica',null,'#nura-nutricao-applications h2');await shot('custos',null,'#nura-nutricao-costs');
  const q=p.locator('#nura-nutricao-assistant textarea');
  if(await q.count())await q.fill('Quais dados faltam para comparar o custo das dietas do lote Baixada?');
  await shot('pergunta',null,'#nura-nutricao-assistant textarea');await shot('consultar','Consultar assistente');
