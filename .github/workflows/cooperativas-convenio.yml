@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'public/**'
+      - 'app/api/cfo/**'
+      - 'app/api/rtv/**'
+      - 'app/dashboard/rtv/**'
+      - 'tests/perfis-producao.test.cjs'
       - '.gitignore'
       - '.vercelignore'
       - '.github/workflows/cooperativas-convenio.yml'
@@ -72,7 +76,7 @@ jobs:
           done
           test -z "$(git ls-files -- 'node_modules/**' '.next/**' 'test-results/**' 'logs/*.log' '*.tsbuildinfo' 'public/*.mp4')"
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/cooperativas-convenio.test.mjs
+      - run: node --test tests/cooperativas-convenio.test.mjs tests/perfis-producao.test.cjs
       - run: npm exec -- next typegen
       - run: npm exec -- tsc --noEmit
       - run: npm run build
@@ -117,6 +121,7 @@ jobs:
           fi
           if git diff --quiet "$BASE_REV" -- \
             .gitignore .vercelignore public \
+            app/api/cfo app/api/rtv app/dashboard/rtv app/components/cooperativas \
             app/dashboard/educadora \
             app/dashboard/components/DossieLote.tsx \
             app/dashboard/components/FilaImportacao.tsx \

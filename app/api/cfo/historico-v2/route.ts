@@ -2,13 +2,14 @@
 // CFO — Histórico Financeiro
 // Fonte Y
 
+import { somenteMaster } from "@/app/api/cfo/_lib/somenteMaster";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export const GET = somenteMaster(async () => {
   try {
     const supabase = createClient(
       process.env.SUPABASE_URL!,
@@ -29,8 +30,7 @@ export async function GET() {
     }
 
     return NextResponse.json({ historico: data });
-  } catch (err) {
-    console.error("Erro histórico CFO:", err);
+  } catch {
     return NextResponse.json({ erro: "Erro interno" }, { status: 500 });
   }
-}
+});
