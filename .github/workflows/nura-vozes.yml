@@ -1,0 +1,66 @@
+name: Demonstrações pt-BR sem mídia no aplicativo
+on:
+  push:
+    branches: [test/nura-ptbr-20261218]
+permissions: {}
+jobs:
+  vozes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      OMP_NUM_THREADS: '2'
+      TEXTO: "Eu sou a Nura. Antes de mudar o lote de piquete, confira a área disponível e a quantidade de animais. Agora, abra Pastagem e selecione Análise da Pastagem."
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Preparar geração local
+        run: |
+          mkdir amostras
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
+          pip install -q huggingface_hub onnxruntime soundfile scipy phonemizer num2words
+      - name: Lua Nova
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          from pathlib import Path
+          import sys,os,tomllib,subprocess
+          snapshot_download('oProfM/LuaNovaV1',local_dir='lua',allow_patterns=['code/*','onnx/*'])
+          root=Path('lua/code')
+          deps=tomllib.loads((root/'pyproject.toml').read_text())['project']['dependencies']
+          print(deps)
+          print(list(Path('lua/onnx').iterdir()))
+          sys.path[:0]=[str(root/'src'),str(root)]
+          from lua_nova_v1 import OnnxSynthesizer
+          ox=OnnxSynthesizer('lua/onnx/cfm_v5_fast2.onnx','lua/onnx/bigvgan_base_ft.onnx',threads=2)
+          ox.save_wav('amostras/LuaNova.wav', ox.speak(os.environ['TEXTO']))
+          PY
+      - name: Supertonic
+        continue-on-error: true
+        run: |
+          pip install -q supertonic
+          python - <<'PY'
+          from supertonic import TTS
+          import os
+          tts=TTS(auto_download=True)
+          for v in ['F1','F2','F3','F4','F5']:
+              style=tts.get_voice_style(voice_name=v)
+              wav,d=tts.synthesize(os.environ['TEXTO'],voice_style=style,lang='pt')
+              tts.save_audio(wav,'amostras/'+v+'.wav')
+          PY
+      - name: SemFence
+        continue-on-error: true
+        run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q git+https://github.com/SemFence/dizione-ptbr git+https://github.com/SemFence/tiny-voca-ptbr
+          curl -fsSL 'https://huggingface.co/semfence/tiny-voca-ptbr/resolve/main/tiny-voca-ptbr.pt' -o tiny.pt
+          echo 'ae4614b02572f59ea0c60f81fcbc3d0dd995d8f82321cee3d7546c7a6f8627e2  tiny.pt' | sha256sum -c
+          python -m tiny_voca.infer --device cpu --checkpoint tiny.pt --voice F_s4 --text "$TEXTO" --output amostras/SemFence.wav
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teste-voz
+          path: amostras/*.wav
+          if-no-files-found: error
+          retention-days: 1
