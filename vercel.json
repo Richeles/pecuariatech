@@ -19,6 +19,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/nura-educadora-oficina-20261217": false,
       "feat/b2-dominus-nura-educadora": false,
       "feat/nura-importacao-operacional": false,
       "fix/nura-formatos-importacao": false,

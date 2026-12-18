@@ -43,6 +43,33 @@ export async function GET(request: Request) {
     const { data: registros, error: erroRegistros } = await db.from("engorda_apuracao_carcacas")
       .select(CAMPOS_APURACAO).eq("user_id", userId).in("engorda_id", ids);
     if (erroRegistros) throw erroRegistros;
+    if (new URL(request.url).searchParams.get("contexto") === "1") {
+      const r = registros?.[0];
+      if (ids.length !== 1 || !r || r.engorda_id !== ids[0]) return json({erro:"Apuração indisponível."},404);
+      const vinculos = await db.from("engorda_animais").select("animal_id,piquete_origem_id,data_entrada,data_saida")
+        .eq("user_id",userId).eq("engorda_id",ids[0]).lte("data_entrada",r.data_abate).limit(101);
+      if (vinculos.error || !vinculos.data?.length || vinculos.data.length>100)
+        return json({erro:"Sem histórico completo nesta consulta. Confira o Dossiê."},422);
+      const rows=vinculos.data;
+      const animais=[...new Set(rows.map(x=>x.animal_id))];
+      const piquetes=[...new Set(rows.map(x=>x.piquete_origem_id).filter(Boolean))];
+      const [rebanho,pasto,dietas,fin]=await Promise.all([
+        db.from("animais").select("raca").eq("user_id",userId).in("id",animais),
+        piquetes.length ? db.from("piquetes").select("nome").eq("user_id",userId).in("id",piquetes) : {data:[]},
+        db.from("nutricao_aplicacoes").select("animal_id,data_inicio,data_fim").eq("owner_id",userId)
+          .in("animal_id",animais).lte("data_inicio",r.data_abate).limit(501),
+        db.from("eventos_financeiros").select("id",{head:true,count:"exact"}).eq("user_id",userId)
+          .eq("lote_id",ids[0]).lte("data_evento",r.data_abate)
+      ]);
+      const aplicacoes=dietas.data;
+      return json({referencia:r.referencia,data:r.data_abate,animais:animais.length,
+        racas:[...new Set(rebanho.data?.map(x=>x.raca).filter(Boolean))],
+        piquetes:pasto.data?.map(x=>x.nome).filter(Boolean)??[],
+        nutricao:!aplicacoes||aplicacoes.length>500?null:aplicacoes.filter(d=>rows.some(x=>
+          x.animal_id===d.animal_id && d.data_inicio<=(x.data_saida||r.data_abate) &&
+          (d.data_fim||r.data_abate)>=x.data_entrada)).length,
+        eventos:fin.error?null:fin.count});
+    }
     const storage = db.storage.from(BUCKET);
     const fotos = await Promise.all(ids.map(async id => {
       const pasta = userId + "/" + id;

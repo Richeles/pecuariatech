@@ -1,5 +1,6 @@
 "use client";
 
+import { CardEducadora } from "@/app/dashboard/educadora/Painel";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { conviteCooperativaPath, descontoSugerido, lerReais, lerReaisExatos, painelCooperativaPath, TAMANHOS } from "@/app/lib/cooperativas/pacotes";
@@ -199,6 +200,7 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
           </button>
         </div>
       </header>
+      {!admin && pacote && <CardEducadora perfil="cooperativa" es={lang === "es"} />}
 
       {!admin && pacote && (
         <nav aria-label="Seções da cooperativa" className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold text-emerald-200">

@@ -1,5 +1,6 @@
 "use client";
 
+import { CardEducadora } from "@/app/dashboard/educadora/Painel";
 import { useEffect, useState } from "react";
 import { useDashboard } from "./DashboardContext";
 import { getModulesForPlan } from "@/app/lib/planos";
@@ -37,6 +38,7 @@ export default function DashboardClient({ lang }: { lang: "pt" | "es" }) {
 function DashboardContent({ lang }: { lang: "pt" | "es" }) {
   const { data, loading, error } = useDashboard();
   const [plano, setPlano] = useState("basico");
+  const [temAula, setTemAula] = useState(false);
   const [planLoading, setPlanLoading] = useState(true);
 
   useEffect(() => {
@@ -61,6 +63,8 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
             ? payload.plano.trim().toLowerCase()
             : "";
 
+        if (active) setTemAula(payload?.ativo === true && payload.origem !== "trial" &&
+          ["basico","profissional","ultra","empresarial","premium_dominus"].includes(planoRecebido));
         if (active) setPlano(planoRecebido || "basico");
       } catch (error) {
         if (active) setPlano("basico");
@@ -190,6 +194,7 @@ function DashboardContent({ lang }: { lang: "pt" | "es" }) {
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#0F2A1A] via-[#1A3F2A] to-[#0F2A1A] p-4 md:p-8">
       <div className="max-w-7xl mx-auto space-y-8">
+        {temAula && <CardEducadora perfil="plano" es={lang === "es"} />}
         <header className="relative overflow-hidden rounded-3xl border border-[#34D399]/20 bg-gradient-to-br from-[#1A3F2A]/90 to-[#0F2A1A] p-6 md:p-10 shadow-2xl shadow-[#34D399]/5">
           <div className="absolute top-0 right-0 w-64 h-64 bg-[#34D399]/10 rounded-full blur-3xl" />
           <div className="absolute bottom-0 left-0 w-48 h-48 bg-[#10B981]/10 rounded-full blur-3xl" />

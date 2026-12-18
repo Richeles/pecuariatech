@@ -55,7 +55,11 @@ export default function NovoLote() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Erro ao cadastrar");
       setSucesso(true);
-      setTimeout(() => router.push("/dashboard/engorda"), 1500);
+      const origem = new URLSearchParams(window.location.search).get("meat");
+      const id = data?.data?.id;
+      const destino = (origem==="pt"||origem==="es") && typeof id==="string" && /^[a-f0-9-]{36}$/i.test(id)
+        ? "/"+origem+"/meat-intelligence?novo="+encodeURIComponent(id) : "/dashboard/engorda";
+      setTimeout(() => router.push(destino), 1500);
     } catch (err: any) {
       setErro(err.message);
     } finally {

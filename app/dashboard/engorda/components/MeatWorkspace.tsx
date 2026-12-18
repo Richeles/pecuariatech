@@ -1,5 +1,6 @@
 "use client";
 
+import Qualidade from "./Qualidade";
 import CopiaTemporaria from "@/app/dashboard/components/CopiaTemporaria";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -7,7 +8,7 @@ import Link from "next/link";
 import MeatIntelligencePanel from "@/app/dashboard/components/MeatIntelligencePanel";
 import DossieLote from "@/app/dashboard/components/DossieLote";
 import {
-  indicadoresCarcaca, type ApuracaoCarcaca, type TipoFoto, TIPOS_FOTO,
+  validarApuracao, indicadoresCarcaca, type ApuracaoCarcaca, type TipoFoto, TIPOS_FOTO,
 } from "@/app/lib/carcacas";
 
 type Lote = { id: string; lote: string | null };
@@ -36,7 +37,7 @@ const campos = [
 ] as const;
 
 const opcionais = ["valor_liquido_brl", "peso_saida_fazenda_kg", "peso_recepcao_kg"];
-const abas = ["Comparar lotes", "Dados e fotos", "Rastreabilidade", "Dossiê"] as const;
+const abas = ["Comparar lotes", "Dados e fotos", "Qualidade", "Rastreabilidade", "Dossiê"] as const;
 const nomeFoto: Record<TipoFoto, string> = { carcaca: "Carcaça", carne: "Carne" };
 
 async function chamar(url: string, init?: RequestInit) {
@@ -74,7 +75,7 @@ async function prepararFoto(arquivo: File) {
   }
 }
 
-export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
+export default function MeatWorkspace({ lang, titular }: { lang: "pt" | "es"; titular?:string }) {
   const [aba, setAba] = useState<(typeof abas)[number]>("Comparar lotes");
   const [selecao, setSelecao] = useState(["", "", ""]);
   const [dados, setDados] = useState<Resposta | null>(null);
@@ -96,6 +97,10 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
     setCarregando(true);
     setErro("");
     chamar(API + "?" + query, { signal: controller.signal }).then((resposta: Resposta) => {
+      if (resposta.registros.some(r=>!validarApuracao(r))) {
+        resposta.registros=resposta.registros.filter(validarApuracao);
+        if (!controller.signal.aborted) setErro("Apuração inválida omitida. Confira o romaneio em Dados e fotos.");
+      }
       if (!controller.signal.aborted) setDados(resposta);
     }).catch(cause => {
       if (!controller.signal.aborted) {
@@ -180,9 +185,23 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
     return registro ? [{ registro, bloco: "ABC"[i], ...indicadoresCarcaca(registro) }] : [];
   });
 
+  const [destino,verDestino]=useState(false);
+  const [novo,retorno]=useState("");
+  useEffect(()=>{
+    if(!dados)return;
+    const url=new URL(window.location.href);
+    const id=url.searchParams.get("novo");
+    if(!id||!dados.lotes.some(l=>l.id===id))return;
+    url.searchParams.delete("novo");
+    window.history.replaceState(window.history.state,"",url);
+    retorno(id);setSelecao([id,"",""]);setAba("Qualidade");verDestino(true);
+  },[dados]);
+  const vivo=registros.reduce((s,x)=>s+x.registro.peso_vivo_kg,0);
+  const quente=registros.reduce((s,x)=>s+x.registro.carcaca_kg,0);
+  const processados=registros.reduce((s,x)=>s+x.registro.recebidos-x.registro.descarte_frigorifico,0);
   return (
     <main className="min-h-screen bg-[#102d21] p-4 text-emerald-50 sm:p-6">
-      <div className="mx-auto grid max-w-7xl gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className="mx-auto grid max-w-[1480px] gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <aside className={card + " self-start lg:sticky lg:top-5"}>
           <Link href={"/" + lang + "/dashboard/engorda"} className="text-sm font-bold text-emerald-200 underline">Voltar à Engorda</Link>
           <nav aria-label="Meat Intelligence" className="grid gap-1">
@@ -194,12 +213,30 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
           </nav>
         </aside>
         <div className="min-w-0 space-y-5">
-          <header className={card}><h1 className="text-3xl font-black">Meat Intelligence</h1></header>
+          <header className={card}>
+            <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">NURA · Engorda</p>
+            <h1 className="text-3xl font-black">Meat Intelligence 360°</h1>
+            {dados && !carregando && aba==="Comparar lotes" && <>
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                {[
+                  ["Lotes disponíveis",String(dados.lotes.length)],
+                  ["Processados",processados?numero.format(processados):"—"],
+                  ["Carcaça quente",quente?numero.format(quente)+" kg":"—"],
+                  ["Rendimento conjunto",vivo?numero.format(100*quente/vivo)+"%":"—"]
+                ].map(([titulo,valor])=><div className="rounded-xl border border-emerald-800 bg-[#0b291f] p-4" key={titulo}>
+                  <p className="text-sm text-emerald-100">{titulo}</p>
+                  <p className="mt-2 text-2xl font-bold text-emerald-300">{valor}</p>
+                </div>)}
+              </div>
+              <p className="text-sm">{registros.length?registros.length+" de "+ids.length+" lotes selecionados com apuração. O rendimento usa a soma dos pesos de carcaça dividida pela soma dos pesos vivos.":"Os indicadores aparecem após selecionar um lote com romaneio salvo."}</p>
+            </>}
+          </header>
           {erro && <p role="alert" className="text-amber-200">{erro}</p>}
           {mensagem && <p role="status">{mensagem}</p>}
           {carregando && <p role="status">Consultando lotes…</p>}
-          {dados && (aba === "Comparar lotes" || aba === "Dados e fotos") && (
+          {dados && (aba === "Comparar lotes" || aba === "Dados e fotos" || aba === "Qualidade") && (
             <section className={card}>
+              {dados.lotes.length>0 ? <>
               <h2 className="font-bold">Selecione até três lotes</h2>
               <div className="grid gap-3 sm:grid-cols-3">
                 {selecao.map((id, i) => <label key={i} className="grid gap-1 text-sm">
@@ -214,9 +251,32 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
                   </select>
                 </label>)}
               </div>
-              {!dados.lotes.length && <p className="text-sm">Cadastre um lote na Engorda para começar.</p>}
+              </> : <>
+                <p>Você ainda não tem lotes na Engorda. Para conferir uma foto do corte ou a escala do laudo, não precisa cadastrar bovinos.</p>
+                <div className="flex flex-wrap gap-3">
+                  {aba!=="Qualidade" && <button type="button" className={botao} onClick={()=>setAba("Qualidade")}>Conferir marmoreio sem lote</button>}
+                  <Link href={"/dashboard/engorda/novo?meat="+lang} className="rounded-lg border border-emerald-500 px-4 py-2 text-sm font-bold">Cadastrar lote na Engorda →</Link>
+                </div>
+              </>}
+              {aba==="Qualidade" && !carregando && ids.some(id=>!registros.some(x=>x.registro.engorda_id===id)) &&
+                <div className="space-y-2">
+                  <p>Para vincular a ficha ao lote, salve o romaneio em Dados e fotos.</p>
+                  {ids.filter(id=>!registros.some(x=>x.registro.engorda_id===id)).map(id=>
+                    <button className={botao+" mr-2"} key={id} type="button" onClick={()=>{setLoteEdicao(id);setPrevia(null);setAba("Dados e fotos")}}>Preencher romaneio · {nomeLote(id)}</button>)}
+                </div>}
+              {aba==="Dados e fotos" && !loteAtual && dados.lotes.length>0 && <p>Escolha um lote acima para preencher o romaneio.</p>}
             </section>
           )}
+          {dados && !carregando && aba==="Comparar lotes" && <section className={card}>
+            <h2 className="text-xl font-bold">Do lote ao resultado</h2>
+            <div className="grid gap-3 md:grid-cols-3">
+              {([["Dados e fotos","01 · Romaneio","Pesos, descartes e fotos da carcaça e do corte."],["Qualidade","02 · Laudo e marmoreio","Escala, nota, peso frio, pH e resultado sobre o custo."],["Dossiê","03 · Origem do lote","Confira brincos, origem e datas de entrada."]] as const).map(([destino,titulo,detalhe])=>
+                <button key={titulo} type="button" className="rounded-xl border border-emerald-700 p-4 text-left hover:bg-emerald-900" onClick={()=>{setAba(destino);window.scrollTo(0,0)}}>
+                  <strong className="text-emerald-300">{titulo} →</strong>
+                  <span className="mt-2 block text-sm">{detalhe}</span>
+                </button>)}
+            </div>
+          </section>}
           {dados && !carregando && aba === "Comparar lotes" && !!ids.length && (
             <section className={card}>
               <h2 className="text-xl font-bold">Rendimento e descarte por lote</h2>
@@ -301,10 +361,99 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
               </div>
             </section>
           )}
+          {dados && <section hidden={aba!=="Qualidade"&&aba!=="Comparar lotes"} className={card}>
+            <button type="button" className="text-left text-lg font-bold text-emerald-200" aria-expanded={destino}
+             onClick={()=>verDestino(!destino)}>{destino?"−":"+"} Meta de venda · mercado, corte e qualidade</button>
+            <p className="text-sm">Defina o que seu comprador exige antes do abate. Você pode começar sem lote.</p>
+            <div hidden={!destino}><Meta novo={novo} key={titular} titular={titular} lotes={dados.lotes} lang={lang}
+              selecionar={id=>{setPrevia(null);setLoteEdicao(id);setSelecao([id,"",""]);setAba("Qualidade");window.scrollTo(0,0)}}/></div>
+          </section>}
+          {dados && <div hidden={aba !== "Qualidade" || carregando}>
+            <Qualidade registros={registros.map(t=>t.registro)} nome={nomeLote}/>
+          </div>}
           {dados && aba === "Rastreabilidade" && <MeatIntelligencePanel lang={lang} expandido />}
           {dados && aba === "Dossiê" && <DossieLote lang={lang} lotes={dados.lotes} />}
         </div>
       </div>
     </main>
   );
+}
+
+const mercados=["Brasil","União Europeia","Estados Unidos","Japão","Coreia do Sul","Outros mercados asiáticos","Outro mercado"];
+const cortes=["Carcaça","Contrafilé","Ancho","Picanha","Filé-mignon","Outro corte"];
+type Alvo={mercado:string;corte:string;padrao:string;criterio:string;lote:string;vinculo:string};
+const vazio:Alvo={mercado:"",corte:"",padrao:"",criterio:"",lote:"",vinculo:""};
+function Meta({novo,titular,lotes,lang,selecionar}:{novo:string;titular?:string;lotes:Lote[];lang:string;selecionar:(id:string)=>void}){
+ const [meta,set]=useState(vazio);
+ const [aviso,msg]=useState("");
+ const [salva,marcar]=useState(false);
+ const chave="meat:meta:"+titular;
+ useEffect(()=>{
+  if(!titular)return;
+  try{
+   const obj=JSON.parse(sessionStorage.getItem(chave)||"null");
+   if(obj&&Object.keys(vazio).every(k=>typeof obj[k]==="string"&&obj[k].length<=150)){
+    set(obj);marcar(true);
+   }
+  }catch{msg("O navegador não permite recuperar a meta nesta aba.")}
+ },[chave,titular]);
+ function alterar(k:keyof Alvo,v:string){set({...meta,[k]:v,...(k==="lote"?{vinculo:""}:{})});marcar(false);msg("")}
+ useEffect(()=>{
+  if(novo){set(m=>({...m,lote:novo,vinculo:""}));marcar(false);msg("Novo lote selecionado. Confira a meta e guarde para confirmar o vínculo.")}
+ },[novo]);
+ const [fontes,origens]=useState<{id:string;animal:string|null;origem:string|null}[]>([]);
+ const [status,info]=useState("");
+ useEffect(()=>{
+  const c=new AbortController();
+  origens([]);info("");
+  if(!meta.lote)return;
+  info("Consultando vínculos do lote…");
+  fetch("/api/engorda/animais?visao=meat-intelligence&lote_id="+encodeURIComponent(meta.lote),{cache:"no-store",signal:c.signal})
+   .then(async r=>{if(!r.ok)throw Error();return r.json()})
+   .then(x=>{
+    if(c.signal.aborted)return;
+    if(!Array.isArray(x.associations))throw Error();
+    origens(x.associations);
+    info(x.proximo_cursor?"Exibindo os primeiros 100 vínculos. Confira os demais no Dossiê.":x.associations.length?"":"Sem vínculo individual registrado. É possível manter a meta para o lote.");
+   }).catch(()=>{if(!c.signal.aborted)info("Vínculos indisponíveis. Confira o Dossiê.")});
+  return ()=>c.abort();
+ },[meta.lote]);
+ const alvo=lotes.find(l=>l.id===meta.lote);
+ function salvar(){
+  if(!meta.mercado||!meta.corte||!meta.criterio.trim())return msg("Escolha o mercado e o corte e informe o objetivo de qualidade.");
+  if(meta.vinculo&&!fontes.some(x=>x.id===meta.vinculo))return msg("Revise o vínculo do bovino com o lote.");
+  if(meta.lote&&!alvo)return msg("Selecione um lote disponível.");
+  try{
+   if(titular)sessionStorage.setItem(chave,JSON.stringify(meta));
+   marcar(true);msg(titular?"Meta guardada nesta aba.":"Meta mantida nesta tela.");
+  }catch{msg("Armazenamento indisponível. Mantenha a tela aberta.")}
+ }
+ return <div className="space-y-3">
+  <div className="grid gap-3 sm:grid-cols-2">
+   {([["mercado","Mercado de destino",mercados],["corte","Carcaça ou corte",cortes]] as const).map(([k,label,opcoes])=>
+    <label key={k} className="grid gap-1">{label}<select className={campo} value={meta[k]} onChange={e=>alterar(k,e.target.value)}>
+     <option value="">Escolha</option>{opcoes.map(v=><option key={v}>{v}</option>)}</select></label>)}
+   <label className="grid gap-1">Padrão solicitado pelo comprador<select className={campo} value={meta.padrao} onChange={e=>alterar("padrao",e.target.value)}>
+    <option value="">A confirmar</option>{["Especificação brasileira","SEUROP","USDA","JMGA / BMS","KAPE","MSA","Outro"].map(x=><option key={x}>{x}</option>)}</select></label>
+   <label className="grid gap-1">Qualidade desejada<input maxLength={150} value={meta.criterio} className={campo} placeholder="Ex. acabamento, peso, escala e faixa de marmoreio" onChange={e=>alterar("criterio",e.target.value)}/></label>
+   <label className="grid gap-1">Lote da meta<select className={campo} value={alvo?meta.lote:""} onChange={e=>alterar("lote",e.target.value)}>
+    <option value="">Vincular depois</option>{lotes.map(x=><option key={x.id} value={x.id}>{x.lote||x.id}</option>)}</select></label>
+  </div>
+  {alvo&&<div><p className="text-sm">{status}</p>
+   {!!fontes.length&&<label className="grid gap-1">Rebanho e Pastagem · vínculo de referência
+    <select value={meta.vinculo} className={campo} onChange={e=>alterar("vinculo",e.target.value)}>
+     <option value="">Lote inteiro</option>
+     {fontes.map(x=><option key={x.id} value={x.id}>{x.animal||"Sem brinco"} · {x.origem||"Origem pendente"}</option>)}
+    </select></label>}
+  </div>}
+  <p className="text-sm">A meta fica nesta aba até você fechá-la. Uma nova meta substitui a anterior. Confirme os critérios com o comprador. A escolha não comprova a habilitação para exportar.</p>
+  <div className="flex flex-wrap items-center gap-3">
+   <button type="button" className={botao} onClick={salvar}>Guardar meta nesta aba</button>
+   {salva&&alvo&&<button type="button" className={botao} onClick={()=>selecionar(alvo.id)}>Abrir qualidade de {alvo.lote||alvo.id}</button>}
+   {salva&&!alvo&&<Link href={"/dashboard/engorda/novo?meat="+lang} className="underline">Cadastrar lote na Engorda</Link>}
+   <button type="button" className="underline" onClick={()=>{set(vazio);marcar(false);msg("");try{if(titular)sessionStorage.removeItem(chave)}catch{msg("Feche a aba para apagar a meta.")}}}>Limpar meta</button>
+  </div>
+  <p role="status">{aviso}</p>
+  {salva&&<p>{meta.mercado} · {meta.corte} · {meta.padrao||"Padrão a confirmar"} · {meta.criterio}. {alvo?"Em Qualidade, confira os animais e piquetes no histórico após salvar a apuração.":"Cadastre o lote pelo atalho para voltar com ele selecionado."}</p>}
+ </div>
 }
