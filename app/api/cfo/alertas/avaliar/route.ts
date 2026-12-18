@@ -2,6 +2,7 @@
 // PecuariaTech CFO — Avaliação de Alertas
 // Runtime-only | Equação Y | Build-safe
 
+import { somenteMaster } from "@/app/api/cfo/_lib/somenteMaster";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 // ===============================
 // GET /api/cfo/alertas/avaliar
 // ===============================
-export async function GET() {
+export const GET = somenteMaster(async () => {
   try {
     const supabaseUrl = process.env.SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -79,11 +80,10 @@ export async function GET() {
       mes_referencia: data.mes_referencia,
       alerta,
     });
-  } catch (err) {
-    console.error("Erro API CFO alertas/avaliar:", err);
+  } catch {
     return NextResponse.json(
       { erro: "Erro interno na avaliação de alertas" },
       { status: 500 }
     );
   }
-}
+});

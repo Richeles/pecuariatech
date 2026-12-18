@@ -2,7 +2,7 @@ name: Validar NURA Educadora
 on:
   pull_request:
     branches: [main]
-    paths: ['public/icons/**','.gitignore','.vercelignore','app/dashboard/educadora/**','scripts/educadora/**','tests/nura-educadora.test.cjs','.github/workflows/nura-validacao.yml']
+    paths: ['app/dashboard/rtv/**','app/components/cooperativas/**','app/lib/cooperativas/**','public/icons/**','.gitignore','.vercelignore','app/dashboard/educadora/**','scripts/educadora/**','tests/nura-educadora.test.cjs','.github/workflows/nura-validacao.yml']
 permissions:
   contents: read
 jobs:

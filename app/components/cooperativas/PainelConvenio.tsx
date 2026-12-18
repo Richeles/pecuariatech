@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { conviteCooperativaPath, descontoSugerido, lerReais, lerReaisExatos, painelCooperativaPath, TAMANHOS } from "@/app/lib/cooperativas/pacotes";
 
+import { usoConvenio } from "@/app/lib/cooperativas/uso";
 import { checklistCooperado, demonstrativoCooperados } from "@/app/lib/cooperativas/checklist";
 
 type Pacote = {
@@ -164,6 +165,10 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
     return caminho ? new URL(caminho, window.location.origin).href : "";
   }
 
+  const uso = !admin && ativo && carteira && pacote
+    ? usoConvenio(pacote, carteira.total, carteira.ativadas) : null;
+  const percentual = (valor: number | null) => valor == null ? "—" : valor.toLocaleString("pt-BR") + "%";
+
   const resumoVagas = carteira && pacote && (
     <dl className="grid gap-3 sm:grid-cols-3" aria-label="Resumo de vagas">
       <div className="rounded-2xl border border-emerald-800 bg-[#173828] p-4">
@@ -268,6 +273,23 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
       )}
 
       {!admin && resumoVagas}
+
+      {uso && <section aria-labelledby="uso-convenio" className="rounded-2xl border border-emerald-800 p-5">
+        <h2 id="uso-convenio" className="font-bold">Investimento e uso do convênio</h2>
+        <dl className="mt-3 grid gap-4 sm:grid-cols-3">
+          <div><dt className="text-sm">Ocupação das vagas</dt>
+            <dd className="text-xl font-bold">{uso.ocupacao == null ? "Sem limite" : percentual(uso.ocupacao)}</dd></div>
+          <div><dt className="text-sm">Convites convertidos em ativações</dt>
+            <dd className="text-xl font-bold">{percentual(uso.adesao)}</dd></div>
+          <div><dt className="text-sm">Custo por vaga ativada</dt>
+            <dd className="break-words text-xl font-bold">{uso.custoPorAtivacao === null ? "—" : moedaExata(uso.custoPorAtivacao)}</dd></div>
+        </dl>
+        <p className="mt-3 text-sm text-emerald-100">{uso.custoPorAtivacao === null
+          ? "O custo aparecerá após a primeira ativação."
+          : "O custo médio divide o valor do pacote completo pelas vagas já ativadas."}</p>
+        {carteira && carteira.total > carteira.ativadas &&
+          <a href="#carteira" className="mt-2 inline-block underline underline-offset-4">Conferir convites pendentes</a>}
+      </section>}
 
       {pacote && (
         <>

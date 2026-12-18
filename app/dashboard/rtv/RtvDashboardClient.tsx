@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
+import type { Extrato } from "@/app/api/rtv/_lib/extrato";
+import ExtratoVenda from "./ExtratoVenda";
+
 type Producer = { id: string; produtor_user_id: string; produtor_email: string; data_atribuicao: string };
 type Activity = {
   id: string;
@@ -15,7 +18,7 @@ type Activity = {
   status: "aberta" | "concluida" | "cancelada";
   criado_em: string;
 };
-type Sale = { id: string; produtor_user_id: string; produtor_email: string; assinatura_id: string; atribuido_em: string };
+type Sale = { extrato: Extrato | null; id: string; produtor_user_id: string; produtor_email: string; assinatura_id: string; atribuido_em: string };
 type Indication = {
   id: string;
   produtor_user_id: string;
@@ -280,11 +283,15 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
         </section>
 
         <section className="rounded-2xl border border-[#dbe7de] bg-white p-6">
-          <h2 className="text-lg font-black text-[#173222]">Assinaturas atribuídas</h2>
-          <p className="mt-1 text-sm text-[#557564]">As informações financeiras permanecem na assinatura oficial; este painel apresenta somente o vínculo comercial.</p>
-          <div className="mt-4 space-y-2">
-            {data.vendas.map((item) => <div key={item.id} className="rounded-xl border border-[#edf2ee] p-3 text-sm"><p className="font-semibold text-[#173222]">{item.produtor_email || item.produtor_user_id}</p><p className="mt-1 font-mono text-[10px] text-[#718578]" title={item.produtor_user_id}>ID Supabase: {item.produtor_user_id.slice(0, 12)}…</p><p className="mt-1 break-all text-xs text-[#557564]">Assinatura {item.assinatura_id} · {date(item.atribuido_em)}</p></div>)}
-            {!data.vendas.length && <p className="py-4 text-center text-sm text-[#557564]">Nenhuma assinatura atribuída ainda.</p>}
+          <h2 className="text-lg font-black text-[#173222]">{isEs ? "Ventas y comisiones" : "Vendas e comissões"}</h2>
+          <p className="mt-1 text-sm text-[#557564]">{isEs
+            ? "10% sobre pagos confirmados de todos los planes durante 12 meses desde la atribución. Los reembolsos ajustan la comisión."
+            : "10% sobre pagamentos confirmados de todos os planos nos 12 meses a partir da atribuição da venda. Estornos ajustam a comissão."}</p>
+          <div className="mt-4 space-y-3">
+            {data.vendas.length === 100 && <p className="text-xs">{isEs ? "100 ventas más recientes" : "100 vendas mais recentes"}</p>}
+            {data.vendas.map(item => <ExtratoVenda key={item.id} es={isEs} email={item.produtor_email}
+              atribuicao={item.atribuido_em} extrato={item.extrato} />)}
+            {!data.vendas.length && <p className="py-4 text-sm text-[#557564]">{isEs ? "Aún no hay ventas atribuidas." : "Nenhuma venda atribuída até o momento."}</p>}
           </div>
         </section>
       </>}

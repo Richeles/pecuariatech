@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { lerExtratos, type Extrato } from "@/app/api/rtv/_lib/extrato";
 import { getRtvContext } from "@/app/api/rtv/_lib/context";
 import { codigoProprio, indicacoesVinculadas } from "@/app/api/rtv/_lib/indicacoes";
 
@@ -80,10 +81,16 @@ export async function GET() {
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     const emailById = new Map<string, string>();
 
+    let extratos = new Map<string, Extrato>();
     if (serviceUrl && serviceKey && userIds.size > 0) {
       const service = createClient(serviceUrl, serviceKey, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       });
+      try {
+        extratos = await lerExtratos(result.context, service, vendasVinculadas);
+      } catch {
+        console.error("[RTV] Extrato comercial indisponível");
+      }
       const pendingIds = new Set(userIds);
       const perPage = 1000;
       for (let page = 1; page <= 1000 && pendingIds.size > 0; page += 1) {
@@ -112,6 +119,7 @@ export async function GET() {
     }));
     const vendas = vendasVinculadas.map((item) => ({
       ...item,
+      extrato: extratos.get(item.assinatura_id) ?? null,
       produtor_email: emailById.get(item.produtor_user_id) ?? "",
     }));
     return NextResponse.json({

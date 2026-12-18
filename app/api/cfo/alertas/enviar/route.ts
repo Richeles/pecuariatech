@@ -2,6 +2,7 @@
 // PecuariaTech CFO — Envio Controlado de Alertas
 // Runtime-only | Equação Y | Build-safe
 
+import { somenteMaster } from "@/app/api/cfo/_lib/somenteMaster";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 // ===============================
 // POST /api/cfo/alertas/enviar
 // ===============================
-export async function POST() {
+export const POST = somenteMaster(async () => {
   try {
     const supabaseUrl = process.env.SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -104,11 +105,10 @@ export async function POST() {
       alerta_registrado: true,
       alerta,
     });
-  } catch (err) {
-    console.error("Erro API CFO alertas/enviar:", err);
+  } catch {
     return NextResponse.json(
       { erro: "Erro interno no envio de alertas" },
       { status: 500 }
     );
   }
-}
+});

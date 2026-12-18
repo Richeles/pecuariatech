@@ -1,13 +1,14 @@
 // PecuariaTech CFO — Automação de Alertas (Telegram)
 // Action-only | Runtime-only | Equação Y preservada
 
+import { somenteMaster } from "@/app/api/cfo/_lib/somenteMaster";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST() {
+export const POST = somenteMaster(async () => {
   try {
     const supabaseUrl = process.env.SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -23,11 +24,12 @@ export async function POST() {
 
     const supabase = createClient(supabaseUrl, serviceKey);
 
-    const { data: alertas } = await supabase
+    const { data: alertas, error } = await supabase
       .from("cfo_alertas")
       .select("*")
       .eq("status", "gerado");
 
+    if (error) return NextResponse.json({ erro: "Fila de alertas indisponível" }, { status: 503 });
     if (!alertas || alertas.length === 0) {
       return NextResponse.json({ status: "ok", mensagem: "Nada a enviar" });
     }
@@ -63,8 +65,7 @@ ${alerta.mensagem}
     }
 
     return NextResponse.json({ status: "ok", enviados: alertas.length });
-  } catch (err) {
-    console.error("Erro enviar-v2:", err);
+  } catch {
     return NextResponse.json({ erro: "Erro interno" }, { status: 500 });
   }
-}
+});
