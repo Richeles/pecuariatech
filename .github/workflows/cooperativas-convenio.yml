@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - '.gitignore'
+      - '.vercelignore'
       - '.github/workflows/cooperativas-convenio.yml'
       - 'app/**/cooperativa*/**'
       - 'app/api/checkout/preference/route.ts'
@@ -59,18 +61,31 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - name: Conferir arquivos gerados e fontes
+        run: |
+          for f in node_modules/x packages/web/node_modules/x .next/cache/x .cache/x .vercel/output/x logs/debug.log test-results/video.webm .env.local public/aulas/01.mp4; do
+            git check-ignore -q --no-index -- "$f" || { echo "Falta ignorar $f"; exit 1; }
+          done
+          for f in app/page.tsx src/lib/supabase.ts .env.example package-lock.json public/pecuariatech.png supabase/migrations/novo.sql tests/meat-carcacas.sql; do
+            if git check-ignore -q --no-index -- "$f"; then echo "Fonte ignorada $f"; exit 1; fi
+          done
+          test -z "$(git ls-files -- 'node_modules/**' '.next/**' 'test-results/**' 'logs/*.log' '*.tsbuildinfo' 'public/*.mp4')"
       - run: npm ci --no-audit --no-fund
       - run: node --test tests/cooperativas-convenio.test.mjs
       - run: npm exec -- next typegen
       - run: npm exec -- tsc --noEmit
       - run: npm run build
-      - name: Medir o impacto dos painéis no build
+      - name: Comparar arquivos rastreados e build de produção
         if: github.event_name == 'pull_request'
         env:
           BASE_REV: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE_REV"
+          for ref in "$BASE_REV" HEAD; do
+            git ls-tree -rl "$ref" | awk -v ref="$ref" '$2=="blob"{n++;bytes+=$4} END{print ref,"arquivos="n,"bytes="bytes}'
+          done
           if git diff --quiet "$BASE_REV" -- \
+            .gitignore .vercelignore \
             app/dashboard/educadora \
             app/dashboard/components/DossieLote.tsx \
             app/dashboard/components/FilaImportacao.tsx \
