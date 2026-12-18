@@ -1,6 +1,43 @@
+# Builds, cache e testes locais
 node_modules/
-.next/cache/
+.next/
+.turbo/
 turbo/
+.swc/
+.cache/
+coverage/
+test-results/
+playwright-report/
+blob-report/
 tests/
 *.md
 *.log
+*.log.*
+*.tsbuildinfo
+*.pack
+*.pack.gz
+/.package-lock.json
+
+# Saídas de diagnóstico e cópias locais
+/logs/
+/reports/
+/downloads/
+/exports/
+/backup_*
+/backups/
+/diagnostico_*
+/auditoria-simples.txt
+/estrutura.txt
+/estrutura-resumida.txt
+/estrutura-dashboard.txt
+/orfaos.txt
+/*_[Ll]og.txt
+/*-[Ll]og.txt
+
+# A NURA obtém os vídeos na central externa
+/estudio/
+/public/estudio/
+*.mp4
+*.webm
+*.wav
+*.mp3
