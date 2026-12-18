@@ -31,8 +31,12 @@ window.fetch=async(url,opts)=>{
  url.includes('contexto=1')?{referencia:'ROM-10',data:'2026-12-10',animais:10,racas:['Nelore'],piquetes:['Baixada'],nutricao:2,eventos:4}:
  url.includes('/carcacas')?{lotes:[lote],registros:[{engorda_id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',peso_vivo_kg:5000,carcaca_kg:2700,recebidos:10,fazenda_total:10,descarte_fazenda:0,descarte_frigorifico:0,frigorifico:'Exemplo',referencia:'ROM-10',data_abate:'2026-12-10',valor_liquido_brl:10000,peso_saida_fazenda_kg:null,peso_recepcao_kg:null}],fotos:{}}:
  url.includes('/nutricao/')?{ok:true,data:url.includes('/itens')?[item]:url.includes('/aplicacoes')?[ap]:{custo_nutricao_rs_dia:4,calculo_completo:true,aplicacoes_total:1,aplicacoes_pendentes:0,rows:[]}}:
- url.includes('/rtv/')?{rtv:{nome:'Exemplo'},codigo_indicacao:'DEMO',resumo:{produtores_ativos:0,atividades:0,vendas_atribuidas:0,leads_indicados:0,conversoes:0},carteira:[],atividades:[],vendas:[],indicacoes:[]}:
- url.includes('/cooperativ')?{pacotes:[pacote],convites:[],ativadas:0,total:0}:
+ url.includes('/rtv/')?{rtv:{nome:'Exemplo'},codigo_indicacao:'DEMO',resumo:{produtores_ativos:0,atividades:0,vendas_atribuidas:1,leads_indicados:0,conversoes:0},carteira:[],atividades:[],vendas:[{id:"teste",produtor_email:"produtor@example.invalid",atribuido_em:"2026-02-01T12:00:00Z",extrato:{
+   plano:"basico",status:"ativo",vencimento:"2026-03-01",registros:[{
+     data:"2026-02-01T12:00:00Z",limite:"2027-02-01T12:00:00Z",bruta:1900,ajustes:-255,liquida:1645,percentual:10,situacao:"liberada"
+   }]
+ }}],indicacoes:[]}:
+ url.includes('/cooperativ')?{pacotes:[pacote],convites:[],ativadas:2,total:8,acompanhamento:'insuficiente'}:
  url.includes('/linha-do-tempo')?{ok:true,summary:{totalEvents:1,byModule:{rebanho:1}},sources:{rebanho:{status:'available',records:1}},events:[{id:'e',occurredAt:'2026-12-10T12:00:00Z',module:'rebanho',kind:'pesagem',title:'Pesagem · A17',description:'Baixada · 300 kg',records:1,amount:null,scope:'tenant',nature:'operational'}]}:
  url.includes('/ai/rebanho')?{ok:true,runtime_online:true,nura_preventiva:{alerts:[],data_gaps:[],status:'PARTIAL'}}:
  url.includes('/engorda')?{ok:true,rows:[lote],meat_intelligence_disponivel:window.plan==='premium_dominus'}:

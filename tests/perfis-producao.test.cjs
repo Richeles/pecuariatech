@@ -176,3 +176,14 @@ test("RTV · filtra por vendedor, indicação, assinatura e titular e não exibe
   assert.equal(falha.vendas[0].extrato,null);
   assert.equal(falha.vendas.length,2);
 });
+
+test("Cooperativa · adesão, ocupação, gratuidade, valores exatos e pacote ilimitado",()=>{
+  const {usoConvenio:uso}=carregar("app/lib/cooperativas/uso.ts");
+  const p={vagas:"50",total_centavos:"10001",meio_pagamento:"banco"};
+  assert.deepEqual(uso(p,8,2),{adesao:25,ocupacao:4,custoPorAtivacao:"5001"});
+  assert.deepEqual(uso(p,0,0),{adesao:null,ocupacao:0,custoPorAtivacao:null});
+  assert.equal(uso({...p,vagas:null},3,1).ocupacao,null);
+  assert.equal(uso({...p,meio_pagamento:"gratuidade"},3,2).custoPorAtivacao,"0");
+  assert.equal(uso({...p,total_centavos:"90071992547409931"},3,2).custoPorAtivacao,"45035996273704966");
+  assert.equal(uso(p,1,2),null);
+});

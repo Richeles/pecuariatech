@@ -288,6 +288,7 @@ export default function RtvDashboardClient({ lang = "pt" }: { lang?: string }) {
             ? "10% sobre pagos confirmados de todos los planes durante 12 meses desde la atribución. Los reembolsos ajustan la comisión."
             : "10% sobre pagamentos confirmados de todos os planos nos 12 meses a partir da atribuição da venda. Estornos ajustam a comissão."}</p>
           <div className="mt-4 space-y-3">
+            {data.vendas.length === 100 && <p className="text-xs">{isEs ? "100 ventas más recientes" : "100 vendas mais recentes"}</p>}
             {data.vendas.map(item => <ExtratoVenda key={item.id} es={isEs} email={item.produtor_email}
               atribuicao={item.atribuido_em} extrato={item.extrato} />)}
             {!data.vendas.length && <p className="py-4 text-sm text-[#557564]">{isEs ? "Aún no hay ventas atribuidas." : "Nenhuma venda atribuída até o momento."}</p>}

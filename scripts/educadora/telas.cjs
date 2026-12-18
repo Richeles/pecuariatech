@@ -147,8 +147,27 @@ async function run(){
    if(await link.count()){await link.click();await p.waitForTimeout(180)}
    await shot(key,null,'nav a:has-text("'+txt+'")')
  }
- await open('rtv');await shot('copiar','Copiar link');await shot('funil','Funil das minhas indicações');await shot('carteira','Minha carteira');await shot('atividade','Registrar atividade');
- await open('coop');await shot('pacote','Pacote e pagamento');await shot('convites','Carteira e convites');await shot('vagas',/vagas/i);
+ async function validarLargura(elemento) {
+   for(const width of [375,1440]) {
+     await p.setViewportSize({width,height:840});
+     if(!await elemento.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=window.innerWidth+1)) {
+       throw Error('Conteúdo ultrapassa o painel em '+width);
+     }
+   }
+ }
+ await open('rtv');
+ await p.getByText(/16,45/).waitFor();
+ await p.getByText('01/03/2026',{exact:true}).waitFor();
+ await validarLargura(p.locator('article').filter({hasText:'Comissão líquida'}));
+ console.log('OK RTV · comissão, vencimento e dispositivos');
+ await shot('copiar','Copiar link');await shot('funil','Funil das minhas indicações');await shot('carteira','Minha carteira');await shot('atividade','Registrar atividade');
+ await open('coop');
+ await p.getByText("4%",{exact:true}).waitFor();
+ await p.getByText("25%",{exact:true}).waitFor();
+ await p.getByText(/pelo menos cinco cooperados/).waitFor();
+ await validarLargura(p.locator('section[aria-labelledby="uso-convenio"]'));
+ console.log('OK cooperativa · investimento, adesão e privacidade');
+ await shot('pacote','Pacote e pagamento');await shot('convites','Carteira e convites');await shot('vagas',/vagas/i);
  await open('admin');await shot('master','NURA Audiovisual');await shot('perfil',null,'select');
  const menuNura=p.getByRole('navigation',{name:'Módulos e funções'});
  for(const [nome,funcao] of [['Planilha Operacional','Baixar Excel ou PDF'],['Linha do Tempo','Filtrar por módulo'],['Meat Intelligence 360°','Marmoreio sem lote'],['Rebanho','Sanidade & Campanhas'],['NURA Preventiva 360°','Radar regional'],['Pastagem','Cadastrar um piquete']]){

@@ -92,7 +92,7 @@ export const modulos:Modulo[] = [
     guia:[["Consolidar resultados","Confira cada unidade separadamente. Verifique se transferências internas aparecem nas duas pontas e compare os mesmos meses."]]},
   {nome:"Cooperativa", aulas:[14],
     resumo:"Administre as vagas e acompanhe os convites até a ativação dos cooperados.",
-    guia:[["Apresentar um plano","Escolha o módulo de interesse e confira o plano indicado na aula. Mostre a demonstração e confirme as condições do pacote antes de convidar."],["Conferir vagas","Em Pacote e pagamento, confira o pacote. Em Carteira e convites, compare convites pendentes e ativações antes de reenviar."]]},
+    guia:[["Apresentar um plano","Escolha o módulo de interesse e confira o plano indicado na aula. Mostre a demonstração e confirme as condições do pacote antes de convidar."],["Conferir vagas","Em Investimento e uso do convênio, compare as ativações com as vagas e o custo médio. Confira os convites pendentes antes de reenviar. O manejo só aparece como indicador coletivo autorizado."]]},
   {nome:"Equipe RTV", aulas:[15],
     resumo:"Apresente as ferramentas, compartilhe seu link de indicação e acompanhe o funil comercial.",
     guia:[["Demonstrar por necessidade","Pergunte qual rotina o produtor deseja resolver. Mostre a aula correspondente e confira o plano antes de fazer a oferta."],["Acompanhar a indicação","Copie o link individual. Confira o funil e as assinaturas atribuídas em Minha carteira. Em Vendas e comissões, confira o vencimento, o repasse e os ajustes por estorno. A comissão é de 10% sobre os pagamentos confirmados dos cinco planos nos primeiros 12 meses da atribuição."]]},

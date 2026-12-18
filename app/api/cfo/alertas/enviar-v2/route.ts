@@ -24,11 +24,12 @@ export const POST = somenteMaster(async () => {
 
     const supabase = createClient(supabaseUrl, serviceKey);
 
-    const { data: alertas } = await supabase
+    const { data: alertas, error } = await supabase
       .from("cfo_alertas")
       .select("*")
       .eq("status", "gerado");
 
+    if (error) return NextResponse.json({ erro: "Fila de alertas indisponível" }, { status: 503 });
     if (!alertas || alertas.length === 0) {
       return NextResponse.json({ status: "ok", mensagem: "Nada a enviar" });
     }
