@@ -53,20 +53,28 @@ async function run(){
  await shot('pergunta',null,'#nura-nutricao-assistant textarea');await shot('consultar','Consultar assistente');
  await open('meat','premium_dominus');
  if(await p.locator('select').count()){
-   await p.locator('select').first().selectOption('l1');
+   await p.locator('select').first().selectOption('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa');
    await shot('escolher',null,'select');await shot('rende','Rendimento de carcaça quente');
    await shot('compara','Comparar lotes');
    await p.getByText('Dados e fotos',{exact:true}).click();
    await shot('fotos','Dados e fotos');await shot('peso',/Peso vivo do grupo/);await shot('carne',/Carne · adicionar/);await shot('carcaca',/Carcaça · adicionar/);
    await p.getByText('Qualidade',{exact:true}).click();
    await shot('qual','Qualidade');await shot('rom',/Lote do laudo/);
-   for(const [k,v] of Object.entries({escala:'Exemplo A',nota:'3',gordura:'5',area:'75',acabamento:'Mediano',ph:'5.6',dieta:'Dieta A',raca:'Nelore',bonus:'300',penal:'100',custo:'8000'}))await p.locator('input[name='+k+']').fill(v);
+   await p.getByText('Conferir histórico do lote').click();
+   await p.getByText(/10 animais vinculados/).waitFor();
+   await shot('historico','Conferir histórico do lote');
+   for(const [k,v] of Object.entries({fria:'2646',horas:'24',escala:'JMGA BMS',nota:'3',gordura:'5',area:'75',acabamento:'Mediano',ph:'5.6',dieta:'Dieta A',raca:'Nelore',bonus:'300',penal:'100',custo:'8000'}))await p.locator('input[name='+k+']').fill(v);
+   await p.getByText(/Perda no resfriamento 2.00%/).waitFor();
    await shot('escala',null,'input[name=escala]');await shot('gordura',null,'input[name=gordura]');await shot('dieta',null,'input[name=dieta]');await shot('bonus',null,'input[name=bonus]');await shot('custo',null,'input[name=custo]');
    await shot('saldo',/CFO · Resultado/);await shot('baixar','Baixar ficha');await shot('abrir','Abrir ficha');
    const assert=require('node:assert/strict');
    assert.match(await p.locator('article').last().innerText(),/2\.000,00.*25\.0%/);
    const link=p.getByText('Baixar ficha',{exact:true});
    const json=JSON.parse(decodeURIComponent((await link.getAttribute('href')).split(',')[1]));
+   for(const [escala,nota,fria,valid] of [['BMS','13','2646',0],['MSA','105','2646',0],['MSA','110','2646',1],['BMS','3','2701',0],['BMS','3','2646',1]]){
+     for(const [key,value] of Object.entries({escala,nota,fria}))await p.locator('input[name='+key+']').fill(value);
+     assert.equal(await link.count(),valid);
+   }
    await p.locator('input[name=custo]').fill('0.001');
    assert.equal(await link.count(),0);
    await p.locator('input[name=custo]').fill('8000');
@@ -100,7 +108,7 @@ async function run(){
  await open('director');await shot('audit','Auditoria das fontes');await shot('controle','Controladoria financeira');await shot('chat','Consultoria NURA');
  if(await p.locator('textarea').count())await p.locator('textarea').first().fill('Quais registros ainda preciso conferir antes de fechar o mês?');
  await shot('chatbox',null,'textarea');
- for(const file of fs.readdirSync('estudio'))if(!['qual','rom','escala','gordura','dieta','bonus','custo','saldo','baixar','abrir','fotoLocal'].includes(file.split('.')[0]))fs.unlinkSync('estudio/'+file);
+ for(const file of fs.readdirSync('estudio'))if(!['historico','qual','rom','escala','gordura','dieta','bonus','custo','saldo','baixar','abrir','fotoLocal'].includes(file.split('.')[0]))fs.unlinkSync('estudio/'+file);
  fs.writeFileSync('estudio/telas.json',JSON.stringify(screens));
  }finally{await browser.close()}
 }

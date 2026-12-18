@@ -7,6 +7,10 @@ const campos = [
  ["escala","Escala de marmoreio"], ["nota","Nota conforme o laudo"],
  ["gordura","Gordura subcutânea (mm)",1000], ["area","Área de olho de lombo (cm²)",10000],
  ["acabamento","Acabamento"], ["ph","pH registrado",14],
+ ["fria","Carcaça fria do mesmo grupo (kg)",1e9], ["horas","Horas pós-abate na leitura do pH",1e4],
+ ["sistema","Sistema de classificação do laudo"], ["classe","Classe conforme laudo"],
+ ["conformacao","Conformação SEUROP"], ["cobertura","Cobertura europeia (1 a 5)",5],
+ ["maturidade","Maturidade fisiológica"], ["cor","Cor da carne e da gordura"],
  ["dieta","Dieta do lote"], ["raca","Raça ou cruzamento"],
  ["bonus","Bonificações já incluídas no líquido (R$)",1e9],
  ["penal","Penalizações já descontadas (R$)",1e9],
@@ -16,7 +20,9 @@ const lista:readonly (readonly [typeof campos[number][0],string,number?])[]=camp
 type Ficha=Partial<Record<typeof campos[number][0],string>>;
 const estilo="rounded-lg border border-emerald-600 bg-[#0b291f] p-2 text-white";
 const real=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
-function validar(f:Ficha){
+function validar(f:Ficha, quente:number){
+
+
  for(const [k,label,max] of lista){
   const v=f[k];
   if(v===undefined||v==="")continue;
@@ -24,6 +30,16 @@ function validar(f:Ficha){
   if(max && (!/^\d+(\.\d{1,4})?$/.test(v)||Number(v)>max||(["custo","bonus","penal"].includes(k)&&!/^\d+(\.\d{1,2})?$/.test(v))||(["custo","area","ph"].includes(k)&&Number(v)===0)))return "Confira o campo "+label;
  }
  if(Boolean(f.nota)!==Boolean(f.escala))return "Informe a nota junto com a escala do laudo.";
+ const escala=f.escala?.trim().toUpperCase();
+ const nota=Number(f.nota);
+ if(escala&&/\b(BMS|JMGA|MSA)\b/.test(escala)&&!/^\d+$/.test(f.nota??""))return "Use apenas números inteiros na escala indicada.";
+ if(escala && /\b(BMS|JMGA)\b/.test(escala) && (!Number.isInteger(nota)||nota<1||nota>12))return "BMS japonês exige um inteiro de 1 a 12.";
+ if(escala && /\bMSA\b/.test(escala) && (nota<100||nota>1190||nota%10!==0))return "MSA exige 100 a 1190, de 10 em 10.";
+ if(escala && /SEUROP|EUROP/.test(escala))return "Use os campos de conformação e cobertura para SEUROP.";
+ if(f.conformacao&&!/^[SEUROP][+-]?$/i.test(f.conformacao))return "Confira a conformação SEUROP.";
+ if(f.cobertura&&!/^[1-5]$/.test(f.cobertura))return "Confira a cobertura de gordura.";
+ if(f.fria&&(+f.fria<=0||+f.fria>quente))return "Confira os pesos frio e quente do mesmo grupo.";
+ if(f.horas&&!f.ph)return "Informe o pH medido.";
  return "";
 }
 
@@ -68,7 +84,8 @@ function Amostra(){
      const min=Math.min(d[i],d[i+1],d[i+2]);
      if(min>=160&&Math.max(d[i],d[i+1],d[i+2])-min<60)claros++;
     }
-    if(!validos)return msg("Sem pixels válidos.");
+    if(validos<lado*lado*0.95)return msg("Seleção com transparência. Escolha outra região.");
+    if(claros===validos)return msg("Área inteiramente clara. Evite reflexos e a borda.");
     pontos([[left/c.width,top/c.height,lado/c.width,lado/c.height]]);
     msg((100*claros/validos).toFixed(1).replace(".",",")+"% de pixels claros na seleção. Não use como teor de gordura, nota ou base de pagamento.");
    }}/>
@@ -85,14 +102,14 @@ export default function Qualidade({registros,nome}:{registros:ApuracaoCarcaca[];
  const r=registros.find(t=>chave(t)===escolha)??registros[0];
  if(!r)return <p>Selecione um lote com apuração salva em Dados e fotos.</p>;
  const id=chave(r), ficha=fichas[id]??{};
- const erroFicha=validar(ficha);
+ const erroFicha=validar(ficha,r.carcaca_kg);
  async function abrir(file:File){
   try{
-   if(file.size>8192)throw Error();
+   if(file.size>16384)throw Error();
    const obj=JSON.parse(await file.text());
    if(obj.versao!==1||obj.lote!==id||!obj.ficha||typeof obj.ficha!=="object"||Array.isArray(obj.ficha))throw Error();
    const f:Ficha=Object.fromEntries(campos.map(([k])=>[k,obj.ficha[k]??""]));
-   if(validar(f)||!Object.values(f).some(Boolean))throw Error();
+   if(validar(f,r!.carcaca_kg)||!Object.values(f).some(Boolean))throw Error();
    if(Object.values(ficha).some(Boolean)&&!window.confirm("Substituir a ficha aberta deste lote?"))return;
    set(old=>({...old,[id]:f}));alertar("");
   }catch{alertar("Confira o arquivo, o lote e o romaneio. A ficha não foi aberta.")}
@@ -101,6 +118,8 @@ export default function Qualidade({registros,nome}:{registros:ApuracaoCarcaca[];
   <h2 className="text-xl font-bold">NURA Meat Intelligence 360°</h2>
   <p>Ficha local por romaneio. Baixe antes de sair ou atualizar a página. Os campos ficam apenas nesta sessão da tela e no arquivo. Guarde-o em local privado.</p>
   <label className="grid gap-1">Lote do laudo<select value={id} className={estilo} onChange={e=>{escolher(e.target.value);alertar("")}}>{registros.map(t=><option key={chave(t)} value={chave(t)}>{nome(t.engorda_id)} · {t.referencia} · {t.data_abate}</option>)}</select></label>
+  <Contexto key={id} r={r}/>
+  <p>Copie a classe USDA ou KAPE no campo Classe. Para marmoreio, use a escala do laudo, como JMGA BMS ou MSA. Não há conversão ou certificação.</p>
   <div className="grid gap-3 sm:grid-cols-2">
    {lista.map(([k,label,max])=><label key={k} className="grid gap-1 text-sm">{label}
    <input name={k} className={estilo} maxLength={90} inputMode={max?"decimal":"text"} value={ficha[k]??""} onChange={e=>{
@@ -114,19 +133,22 @@ export default function Qualidade({registros,nome}:{registros:ApuracaoCarcaca[];
    {!erroFicha&&Object.values(ficha).some(Boolean)&&<a className="rounded-lg bg-emerald-200 px-4 py-2 font-bold text-green-950" download={"laudo-"+r.engorda_id+".json"} href={"data:application/json;charset=utf-8,"+encodeURIComponent(JSON.stringify({versao:1,lote:id,ficha}))}>Baixar ficha</a>}
    <label>Abrir ficha<input className="block max-w-full" type="file" accept=".json" onChange={e=>{const f=e.target.files?.[0];if(f)void abrir(f);e.target.value=""}}/></label>
   </div>
+  {new Set(registros.map(t=>fichas[chave(t)]?.escala?.trim().toUpperCase()).filter(Boolean)).size>1&&<p role="alert">Escalas diferentes. Não compare as notas de marmoreio.</p>}
   <h3 className="text-lg font-bold">Comparar dieta, genética e resultado</h3>
   <div className="grid gap-3 lg:grid-cols-3">{registros.map(t=>{
    const f=fichas[chave(t)]??{},liquido=t.valor_liquido_brl;
-   const custo=Number(f.custo),ok=!validar(f);
-   const resultado=ok&&liquido!=null&&custo>0?Math.round(liquido*100)-Math.round(custo*100):null;
+   const custo=Number(f.custo),ok=!validar(f,t.carcaca_kg);
+   const resultado=ok&&t.recebidos===t.fazenda_total-t.descarte_fazenda&&liquido!=null&&custo>0?Math.round(liquido*100)-Math.round(custo*100):null;
    return <article key={chave(t)} className="space-y-2 break-words rounded-xl bg-[#08291f] p-4">
     <strong>{nome(t.engorda_id)} · {t.referencia}</strong>
     <p>Rendimento {(100*t.carcaca_kg/t.peso_vivo_kg).toFixed(2)}%</p>
-    {ok?<><p>{f.dieta||"Dieta pendente"} · {f.raca||"Raça pendente"}</p>
+    {ok?<>
+    {f.fria&&<p>Perda no resfriamento {((1-Number(f.fria)/t.carcaca_kg)*100).toFixed(2)}%</p>}
+    <p>{f.sistema} {f.classe} {f.conformacao} {f.cobertura} {f.maturidade} {f.cor}</p><p>{f.dieta||"Dieta pendente"} · {f.raca||"Raça pendente"}</p>
     <p>Marmoreio {f.nota?f.nota+" ("+f.escala+")":"sem nota"}</p>
-    <p>Gordura {f.gordura?f.gordura+" mm":"—"} · AOL {f.area?f.area+" cm²":"—"} · pH {f.ph||"—"} · {f.acabamento||"Acabamento pendente"}</p>
+    <p>Gordura {f.gordura?f.gordura+" mm":"—"} · AOL {f.area?f.area+" cm²":"—"} · pH {f.ph||"—"} {f.ph&&(f.horas?f.horas+" h após abate":"(horário pendente)")} · {f.acabamento||"Acabamento pendente"}</p>
     <p>{f.bonus&&f.penal?"Ajuste já incluído no líquido "+real.format(Number(f.bonus)-Number(f.penal)):"Confira bônus e penalizações no extrato."}</p>
-    <p className="font-semibold text-emerald-200">CFO · {resultado===null?"Informe o líquido na apuração e o custo total na ficha.":"Resultado "+real.format(resultado/100)+" · retorno sobre custo "+(resultado/Math.round(custo*100)*100).toFixed(1)+"%"}</p>
+    <p className="font-semibold text-emerald-200">CFO · {resultado===null?"Confira cabeças, líquido e custo total.":"Resultado "+real.format(resultado/100)+" · retorno sobre custo "+(resultado/Math.round(custo*100)*100).toFixed(1)+"%"}</p>
     {resultado!==null&&<p>{resultado<0?"NURA · Revise custos, descartes e descontos.":"NURA · Confira se todos os custos foram incluídos."}</p>}</>:<p>Revise os campos da ficha.</p>}
     {t.recebidos!==t.fazenda_total-t.descarte_fazenda&&<p>Confira a divergência de cabeças antes de comparar.</p>}
    </article>
@@ -134,4 +156,21 @@ export default function Qualidade({registros,nome}:{registros:ApuracaoCarcaca[];
   <p>NURA · Compare a mesma escala e o mesmo padrão de abate. Diferenças entre lotes não isolam o efeito da dieta ou da genética. O cálculo local usa líquido menos custo, sem lançar valores no Financeiro.</p>
   <Amostra key={id}/>
  </section>
+}
+
+function Contexto({r}:{r:ApuracaoCarcaca}){
+ const [texto,mostrar]=useState("");
+ async function consultar(){
+  mostrar("Consultando…");
+  try{
+   const res=await fetch("/api/engorda/carcacas?contexto=1&lote="+encodeURIComponent(r.engorda_id),{cache:"no-store"});
+   const x=await res.json();
+   if(!res.ok||x.referencia!==r.referencia||x.data!==r.data_abate)throw Error();
+   mostrar("Histórico do lote até o abate · "+x.animais+" animais vinculados · Raças: "+(x.racas.join(", ")||"—")+
+     " · Piquetes de origem: "+(x.piquetes.join(", ")||"—")+" · Aplicações nutricionais no período dos vínculos: "+(x.nutricao??"—")+
+     " · Eventos financeiros: "+(x.eventos??"—")+". Confira quais animais compõem o romaneio. O histórico não substitui o custo do grupo.");
+  }catch{mostrar("Histórico incompleto ou indisponível. Consulte o Dossiê e confira o romaneio.")}
+ }
+ return <div><button type="button" className={estilo} disabled={texto==="Consultando…"} onClick={consultar}>Conferir histórico do lote</button>
+ <p role="status">{texto}</p></div>
 }

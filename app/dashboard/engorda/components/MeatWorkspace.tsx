@@ -8,7 +8,7 @@ import Link from "next/link";
 import MeatIntelligencePanel from "@/app/dashboard/components/MeatIntelligencePanel";
 import DossieLote from "@/app/dashboard/components/DossieLote";
 import {
-  indicadoresCarcaca, type ApuracaoCarcaca, type TipoFoto, TIPOS_FOTO,
+  validarApuracao, indicadoresCarcaca, type ApuracaoCarcaca, type TipoFoto, TIPOS_FOTO,
 } from "@/app/lib/carcacas";
 
 type Lote = { id: string; lote: string | null };
@@ -97,6 +97,10 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
     setCarregando(true);
     setErro("");
     chamar(API + "?" + query, { signal: controller.signal }).then((resposta: Resposta) => {
+      if (resposta.registros.some(r=>!validarApuracao(r))) {
+        resposta.registros=resposta.registros.filter(validarApuracao);
+        if (!controller.signal.aborted) setErro("Apuração inválida omitida. Confira o romaneio em Dados e fotos.");
+      }
       if (!controller.signal.aborted) setDados(resposta);
     }).catch(cause => {
       if (!controller.signal.aborted) {

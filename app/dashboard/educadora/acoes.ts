@@ -78,8 +78,8 @@ const trilha: [number,string,string,string,string][] = [
   [9,"NURA Executiva · decisão do Master","No painel Master, abra a Nura Executiva. Comece por Auditoria das fontes.","Consulte a Controladoria financeira. Confira o período e veja quais registros sustentam os valores.","Em Consultoria Nura, pergunte o que precisa de revisão. A Nura recomenda. A decisão continua com a diretoria."],
   [6,"Meat Intelligence · fotos e marmoreio","Em Dados e fotos, escolha o lote. Use Carcaça para a foto da peça e Carne para a imagem do corte.","Observe os pequenos veios claros dentro do músculo. Isso é marmoreio. A gordura da borda é outra coisa.","Volte a Comparar lotes. A foto ajuda na conferência visual. O rendimento em quilos não mede o marmoreio, e o painel não atribui uma nota automática."],
   [4,"Nutrição · catálogo e aplicações","Em Nutrição, abra o catálogo. Confira o nome do suplemento e a unidade usada para o preço.","Em Aplicações, confira o lote, a quantidade e a data. Veja se a unidade é a mesma que você usou no cadastro.","Agora, confira os indicadores de custo. Se o valor surpreender, volte à quantidade e ao preço antes de decidir."],
-  [6,"Meat Intelligence · laudo e imagem","No Meat Intelligence, selecione um lote com apuração salva. Abra Qualidade e confira o romaneio.","Copie a escala e a nota de marmoreio do laudo. Confira a gordura em milímetros, a área de olho de lombo, o acabamento e o pH.","Em Foto do corte, abra uma imagem e toque no músculo. A janela mede pontos claros. Reflexos interferem. A nota vem do laudo."],
-  [6,"Meat Intelligence · resultado por lote","Em Qualidade, informe a dieta e a raça do lote. Use o custo total do mesmo grupo que foi para o abate.","Confira o bônus e o desconto. Eles já estão no líquido. Com dez mil reais líquidos e oito mil de custo, sobram dois mil reais.","Compare lotes da mesma escala. Clique em Baixar ficha antes de sair. Para retomar, escolha o mesmo lote e clique em Abrir ficha."]
+  [6,"Meat Intelligence · laudo e imagem","Em Qualidade, confira o romaneio e clique em Conferir histórico do lote. Verifique a origem dos animais antes de comparar.","Copie a escala e a nota do laudo. Separe a classe comercial do marmoreio. Confira o peso frio do mesmo grupo e o horário do pH.","Em Foto do corte, abra uma imagem e toque no músculo. A janela mede pontos claros. Reflexos interferem. A nota vem do laudo."],
+  [6,"Meat Intelligence · resultado por lote","Em Qualidade, informe a dieta e a raça do lote. Use o custo total do mesmo grupo que foi para o abate.","Confira o bônus e o desconto. Eles já estão no líquido. Com dez mil reais líquidos e oito mil de custo, sobram dois mil reais.","Confira o retorno sobre o custo. O cálculo não lança valores no Financeiro. Clique em Baixar ficha antes de sair. Para retomar, escolha o mesmo lote e clique em Abrir ficha."]
 ];
 
 export async function biblioteca(perfil: Perfil, previa?: number) {
@@ -89,7 +89,7 @@ export async function biblioteca(perfil: Perfil, previa?: number) {
   if (!Number.isInteger(nivel) || nivel < 2 || nivel > 9) return [];
   return trilha.flatMap(([minimo,titulo,...passos],i) =>
     (nivel <= 6 ? minimo <= nivel : minimo === nivel)
-      ? [{id:i+1,titulo,passos,versao:1}] : []);
+      ? [{id:i+1,titulo,passos,versao:i>=21?2:1}] : []);
 }
 
 export async function abrirEducadora(perfil: Perfil) {

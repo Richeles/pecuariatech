@@ -21,14 +21,15 @@ import Rtv from "./app/dashboard/rtv/RtvDashboardClient";
 import Coop from "./app/components/cooperativas/PainelConvenio";
 import Director from "./app/dashboard/admin/nura/NuraDirectorChat";
 import {PainelCampanha} from "./app/dashboard/educadora/Painel";
-const lote={id:'l1',lote:'Baixada',status:'ativo',peso_atual:300,peso_inicial:285,gmd:0.5};
+const lote={id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',lote:'Baixada',status:'ativo',peso_atual:300,peso_inicial:285,gmd:0.5};
 const item={id:'s',nome:'Suplemento mineral',tipo:'mineral',unidade_medida:'kg',custo_unitario_rs:4,ativo:true};
 const ap={id:'ap',item_id:'s',item_nome:item.nome,dose_dia:1,unidade_dose:'kg',data_inicio:'2026-11-01',ativo:true};
 const piquetes=[{nome:'Baixada',area_ha:20,tipo_pasto:'Braquiária',capacidade_ua:24,status:'ativo',ultima_movimentacao_em:'2026-12-10'}];
 const pacote={id:'p',nome:'Cooperativa da Serra',vagas:'50',meses:12,desconto:0,preco_base_centavos:0,preco_vaga_centavos:0,total_centavos:'0',meio_pagamento:'gratuidade',expira_em:'2030-12-01'};
 window.fetch=async(url,opts)=>{
  const data=url.includes('/assinaturas/')?{ativo:true,plano:window.plan,origem:'assinatura'}:
- url.includes('/carcacas')?{lotes:[lote],registros:[{engorda_id:'l1',peso_vivo_kg:5000,carcaca_kg:2700,recebidos:10,fazenda_total:10,descarte_fazenda:0,descarte_frigorifico:0,frigorifico:'Exemplo',referencia:'ROM-10',data_abate:'2026-12-10',valor_liquido_brl:10000,peso_saida_fazenda_kg:null,peso_recepcao_kg:null}],fotos:{}}:
+ url.includes('contexto=1')?{referencia:'ROM-10',data:'2026-12-10',animais:10,racas:['Nelore'],piquetes:['Baixada'],nutricao:2,eventos:4}:
+ url.includes('/carcacas')?{lotes:[lote],registros:[{engorda_id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',peso_vivo_kg:5000,carcaca_kg:2700,recebidos:10,fazenda_total:10,descarte_fazenda:0,descarte_frigorifico:0,frigorifico:'Exemplo',referencia:'ROM-10',data_abate:'2026-12-10',valor_liquido_brl:10000,peso_saida_fazenda_kg:null,peso_recepcao_kg:null}],fotos:{}}:
  url.includes('/nutricao/')?{ok:true,data:url.includes('/itens')?[item]:url.includes('/aplicacoes')?[ap]:{custo_nutricao_rs_dia:4,calculo_completo:true,aplicacoes_total:1,aplicacoes_pendentes:0,rows:[]}}:
  url.includes('/rtv/')?{rtv:{nome:'Exemplo'},codigo_indicacao:'DEMO',resumo:{produtores_ativos:0,atividades:0,vendas_atribuidas:0,leads_indicados:0,conversoes:0},carteira:[],atividades:[],vendas:[],indicacoes:[]}:
  url.includes('/cooperativ')?{pacotes:[pacote],convites:[],ativadas:0,total:0}:

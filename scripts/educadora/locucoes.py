@@ -45,5 +45,27 @@ for n,(nivel,titulo,*frases) in enumerate(rows,1):
     sf.write('voz.wav',np.concatenate(audio),rate)
     name=f"estudio/{n:02}"
     subprocess.run(["ffmpeg","-loglevel","error","-i","voz.wav","-af","loudnorm=I=-16:TP=-1.5:LRA=9","-ar","24000","-b:a","64k","-metadata","title="+titulo,name+".mp3"],check=True)
+    shots=json.loads(Path("estudio/telas.json").read_text())
+    sequence={22:["historico","escala","gordura","fotoLocal"],23:["dieta","custo","bonus","saldo","baixar","abrir"]}[n]
+    durations=[len(a)/rate for a in audio]
+    times=([durations[0],durations[1]/2,durations[1]/2,durations[2]] if n==22 else
+           [durations[0]/2,durations[0]/2,durations[1]/2,durations[1]/2,durations[2]/2,durations[2]/2])
+    frames=[]
+    for key,duration in zip(sequence,times,strict=True):
+        box=shots[key]
+        frame=Image.open("estudio/"+key+".png").convert("RGB")
+        draw=ImageDraw.Draw(frame)
+        x,y=box["x"],box["y"]
+        draw.rounded_rectangle((x-5,y-5,x+box["width"]+5,y+box["height"]+5),radius=8,outline="#ffdb64",width=4)
+        frame.save("cena-"+key+".png")
+        frames.extend(["file cena-"+key+".png",f"duration {duration}"])
+    Path("filme.txt").write_text("\n".join(frames+[frames[-2]])+"\n")
+    subprocess.run(["ffmpeg","-loglevel","error","-f","concat","-i","filme.txt","-i",name+".mp3","-vf",
+        "fps=12,scale=1200:700,pad=1280:720:40:10:color=0x092d23,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='NURA   /   DEMONSTRAÇÃO':fontsize=16:x=w-tw-50:y=20:fontcolor=white:box=1:boxcolor=0x103729:boxborderw=6",
+        "-c:v","libx264","-crf","25","-pix_fmt","yuv420p","-c:a","aac","-b:a","64k","-shortest","-movflags","+faststart",name+".mp4"],check=True)
+    probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-of","json",name+".mp4"]))
+    assert {s["codec_type"] for s in probe["streams"]}=={"audio","video"}
+    assert all(abs(float(s["duration"])-sum(times))<0.3 for s in probe["streams"])
+    print("Aula",n,"segundos",round(sum(times),2),"bytes",Path(name+".mp4").stat().st_size)
     Path(name+".vtt").write_text("\n".join(captions))
 Path("estudio/indice.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
