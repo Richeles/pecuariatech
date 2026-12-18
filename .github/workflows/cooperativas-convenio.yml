@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'public/**'
       - '.gitignore'
       - '.vercelignore'
       - '.github/workflows/cooperativas-convenio.yml'
@@ -84,8 +85,38 @@ jobs:
           for ref in "$BASE_REV" HEAD; do
             git ls-tree -rl "$ref" | awk -v ref="$ref" '$2=="blob"{n++;bytes+=$4} END{print ref,"arquivos="n,"bytes="bytes}'
           done
+          for ref in "$BASE_REV" HEAD; do
+            git ls-tree -rl "$ref" -- public | awk -v ref="$ref" '$2=="blob"{bytes+=$4} END{print ref,"public="bytes}'
+          done
+          if ! git diff --quiet "$BASE_REV" -- public; then
+            if git grep -ilE 'pecuariatech-backup|manifest\.json\.bak|(service-worker|sw)\.js\.bak' -- '*.ts' '*.tsx' '*.js' '*.jsx' '*.mjs' '*.cjs' '*.css' '*.json' '*.html' '*.webmanifest'; then
+              echo "Referência a cópia local na aplicação"
+              exit 1
+            fi
+            node <<'NODE'
+          const fs = require('node:fs');
+          const {execFileSync} = require('node:child_process');
+          const assert = require('node:assert/strict');
+          const sharp = require('sharp');
+          (async () => {
+            const dir = 'public/icons/';
+            const manifest = JSON.parse(fs.readFileSync('public/manifest.json', 'utf8').replace(/^\uFEFF/, ''));
+            for (const {src} of manifest.icons) assert.ok(fs.existsSync('public' + src), src);
+            const base = process.env.BASE_REV;
+            const changed = execFileSync('git', ['diff','--name-only','-z',base,'HEAD','--',dir]).toString().split('\0');
+            for (const path of changed.filter(p => p.endsWith('.png'))) {
+              if (!fs.existsSync(path) || !execFileSync('git',['ls-tree',base,'--',path]).length) continue;
+              const original = execFileSync('git', ['show',base+':'+path], {maxBuffer: 16*1024*1024});
+              const current = fs.readFileSync(path);
+              const decode = data => sharp(data).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+              const [a,b] = await Promise.all([decode(original),decode(current)]);
+              console.log(path, original.length, current.length, a.data.equals(b.data) && a.info.width === b.info.width && a.info.height === b.info.height ? 'RGBA idêntico' : 'arte alterada');
+            }
+          })().catch(e => { console.error(e); process.exitCode = 1; });
+          NODE
+          fi
           if git diff --quiet "$BASE_REV" -- \
-            .gitignore .vercelignore \
+            .gitignore .vercelignore public \
             app/dashboard/educadora \
             app/dashboard/components/DossieLote.tsx \
             app/dashboard/components/FilaImportacao.tsx \

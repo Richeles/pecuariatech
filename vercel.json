@@ -19,6 +19,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "chore/compactar-publico-20261218": false,
       "chore/limpeza-git-20261218": false,
       "feat/nura-aulas-em-abas-20261218": false,
       "feat/nura-audiovisual-20261218": false,

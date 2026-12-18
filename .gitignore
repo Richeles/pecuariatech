@@ -110,6 +110,7 @@ lerna-debug.log*
 /teste-*.xlsx
 /teste-*.csv
 *.bak
+/public/pecuariatech-backup.png
 *.bak.*
 *.dump
 *.db
