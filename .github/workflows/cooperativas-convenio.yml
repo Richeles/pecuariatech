@@ -9,6 +9,7 @@ on:
       - 'app/api/rtv/**'
       - 'app/dashboard/rtv/**'
       - 'tests/perfis-producao.test.cjs'
+      - 'tests/rtv-repasses.sql'
       - '.gitignore'
       - '.vercelignore'
       - '.github/workflows/cooperativas-convenio.yml'
@@ -62,6 +63,12 @@ jobs:
           docker cp tests/meat-carcacas.sql "$POSTGRES_CONTAINER:/tmp/convenio/tests/"
           docker cp supabase/migrations/20261216112300_apuracao_carcacas.sql "$POSTGRES_CONTAINER:/tmp/convenio/supabase/migrations/"
           docker exec "$POSTGRES_CONTAINER" psql -U postgres -d postgres -f /tmp/convenio/tests/meat-carcacas.sql
+      - name: Verificar comissões e estornos sem pagamentos reais
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" createdb -U postgres teste_rtv
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -U postgres -d teste_rtv -v ON_ERROR_STOP=1 < tests/rtv-repasses.sql
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
