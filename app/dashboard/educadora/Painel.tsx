@@ -86,7 +86,7 @@ export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:
     <aside className="min-w-0 space-y-3">
       {mestre && <label className="block text-sm font-semibold">Prévia por perfil
         <select className="mt-2 block w-full rounded-lg border border-emerald-700 bg-[#103729] p-2 text-white"
-          value={previa} onChange={ev=>{selecionar(0);ler(-1);mudar(Number(ev.target.value))}}>
+          aria-label="Prévia por perfil" value={previa} onChange={ev=>{selecionar(0);ler(-1);mudar(Number(ev.target.value))}}>
           <option value={0}>Todas as aulas</option>
           {perfis.map((n,i)=><option key={n} value={i+2}>{n}</option>)}
         </select>
@@ -94,13 +94,13 @@ export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:
       <div className="grid gap-2 sm:grid-cols-2 lg:hidden">
         <label className="min-w-0 text-sm font-bold">Módulo
           <select className="mt-1 block w-full rounded-lg bg-emerald-100 p-3 text-emerald-950"
-            value={grupo.nome} onChange={ev=>escolher(mod.find(m=>m.nome===ev.target.value)!.aulas[0])}>
+            aria-label="Módulo" value={grupo.nome} onChange={ev=>escolher(mod.find(m=>m.nome===ev.target.value)!.aulas[0])}>
             {mod.map(m=><option key={m.nome}>{m.nome}</option>)}
           </select>
         </label>
         <label className="min-w-0 text-sm font-bold">Função
           <select className="mt-1 block w-full rounded-lg bg-emerald-100 p-3 text-emerald-950"
-            value={guia?-passo-1:aula.id} onChange={ev=>{const v=Number(ev.target.value);v>0?escolher(v):escolher(aula.id,-v-1)}}>
+            aria-label="Função" value={guia?-passo-1:aula.id} onChange={ev=>{const v=Number(ev.target.value);v>0?escolher(v):escolher(aula.id,-v-1)}}>
             {outras.map(x=><option key={x.id} value={x.id}>{acesso(x)?"Vídeo":"Plano"} · {nome(x)}</option>)}
             {grupo.guia.map(([n],i)=><option key={n} value={-i-1}>Guia · {n}</option>)}
           </select>
