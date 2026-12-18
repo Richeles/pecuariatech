@@ -75,7 +75,7 @@ async function prepararFoto(arquivo: File) {
   }
 }
 
-export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
+export default function MeatWorkspace({ lang, titular }: { lang: "pt" | "es"; titular?:string }) {
   const [aba, setAba] = useState<(typeof abas)[number]>("Comparar lotes");
   const [selecao, setSelecao] = useState(["", "", ""]);
   const [dados, setDados] = useState<Resposta | null>(null);
@@ -185,6 +185,7 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
     return registro ? [{ registro, bloco: "ABC"[i], ...indicadoresCarcaca(registro) }] : [];
   });
 
+  const [destino,verDestino]=useState(false);
   const vivo=registros.reduce((s,x)=>s+x.registro.peso_vivo_kg,0);
   const quente=registros.reduce((s,x)=>s+x.registro.carcaca_kg,0);
   const processados=registros.reduce((s,x)=>s+x.registro.recebidos-x.registro.descarte_frigorifico,0);
@@ -350,6 +351,13 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
               </div>
             </section>
           )}
+          {dados && <section hidden={aba!=="Qualidade"&&aba!=="Comparar lotes"} className={card}>
+            <button type="button" className="text-left text-lg font-bold text-emerald-200" aria-expanded={destino}
+             onClick={()=>verDestino(!destino)}>{destino?"−":"+"} Meta de venda · mercado, corte e qualidade</button>
+            <p className="text-sm">Defina o que seu comprador exige antes do abate. Você pode começar sem lote.</p>
+            <div hidden={!destino}><Meta key={titular} titular={titular} lotes={dados.lotes} lang={lang}
+              selecionar={id=>{setPrevia(null);setLoteEdicao(id);setSelecao([id,"",""]);setAba("Qualidade");window.scrollTo(0,0)}}/></div>
+          </section>}
           {dados && <div hidden={aba !== "Qualidade" || carregando}>
             <Qualidade registros={registros.map(t=>t.registro)} nome={nomeLote}/>
           </div>}
@@ -359,4 +367,55 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
       </div>
     </main>
   );
+}
+
+const mercados=["Brasil","União Europeia","Estados Unidos","Japão","Coreia do Sul","Outros mercados asiáticos","Outro mercado"];
+const cortes=["Carcaça","Contrafilé","Ancho","Picanha","Filé-mignon","Outro corte"];
+type Alvo={mercado:string;corte:string;padrao:string;criterio:string;lote:string};
+const vazio:Alvo={mercado:"",corte:"",padrao:"",criterio:"",lote:""};
+function Meta({titular,lotes,lang,selecionar}:{titular?:string;lotes:Lote[];lang:string;selecionar:(id:string)=>void}){
+ const [meta,set]=useState(vazio);
+ const [aviso,msg]=useState("");
+ const [salva,marcar]=useState(false);
+ const chave="meat:meta:"+titular;
+ useEffect(()=>{
+  if(!titular)return;
+  try{
+   const obj=JSON.parse(sessionStorage.getItem(chave)||"null");
+   if(obj&&Object.keys(vazio).every(k=>typeof obj[k]==="string"&&obj[k].length<=150)){
+    set(obj);marcar(true);
+   }
+  }catch{msg("O navegador não permite recuperar a meta nesta aba.")}
+ },[chave,titular]);
+ function alterar(k:keyof Alvo,v:string){set({...meta,[k]:v});marcar(false);msg("")}
+ const alvo=lotes.find(l=>l.id===meta.lote);
+ function salvar(){
+  if(!meta.mercado||!meta.corte||!meta.criterio.trim())return msg("Escolha o mercado e o corte e informe o objetivo de qualidade.");
+  if(meta.lote&&!alvo)return msg("Selecione um lote disponível.");
+  try{
+   if(titular)sessionStorage.setItem(chave,JSON.stringify(meta));
+   marcar(true);msg(titular?"Meta guardada nesta aba.":"Meta mantida nesta tela.");
+  }catch{msg("Armazenamento indisponível. Mantenha a tela aberta.")}
+ }
+ return <div className="space-y-3">
+  <div className="grid gap-3 sm:grid-cols-2">
+   {([["mercado","Mercado de destino",mercados],["corte","Carcaça ou corte",cortes]] as const).map(([k,label,opcoes])=>
+    <label key={k} className="grid gap-1">{label}<select className={campo} value={meta[k]} onChange={e=>alterar(k,e.target.value)}>
+     <option value="">Escolha</option>{opcoes.map(v=><option key={v}>{v}</option>)}</select></label>)}
+   <label className="grid gap-1">Padrão solicitado pelo comprador<select className={campo} value={meta.padrao} onChange={e=>alterar("padrao",e.target.value)}>
+    <option value="">A confirmar</option>{["Especificação brasileira","SEUROP","USDA","JMGA / BMS","KAPE","MSA","Outro"].map(x=><option key={x}>{x}</option>)}</select></label>
+   <label className="grid gap-1">Qualidade desejada<input maxLength={150} value={meta.criterio} className={campo} placeholder="Ex. acabamento, peso, escala e faixa de marmoreio" onChange={e=>alterar("criterio",e.target.value)}/></label>
+   <label className="grid gap-1">Lote da meta<select className={campo} value={alvo?meta.lote:""} onChange={e=>alterar("lote",e.target.value)}>
+    <option value="">Vincular depois</option>{lotes.map(x=><option key={x.id} value={x.id}>{x.lote||x.id}</option>)}</select></label>
+  </div>
+  <p className="text-sm">A meta fica nesta aba até você fechá-la. Uma nova meta substitui a anterior. Confirme os critérios com o comprador. A escolha não comprova a habilitação para exportar.</p>
+  <div className="flex flex-wrap items-center gap-3">
+   <button type="button" className={botao} onClick={salvar}>Guardar meta nesta aba</button>
+   {salva&&alvo&&<button type="button" className={botao} onClick={()=>selecionar(alvo.id)}>Abrir qualidade de {alvo.lote||alvo.id}</button>}
+   {salva&&!alvo&&<Link href={"/"+lang+"/dashboard/engorda"} className="underline">Cadastrar lote na Engorda</Link>}
+   <button type="button" className="underline" onClick={()=>{set(vazio);marcar(false);msg("");try{if(titular)sessionStorage.removeItem(chave)}catch{msg("Feche a aba para apagar a meta.")}}}>Limpar meta</button>
+  </div>
+  <p role="status">{aviso}</p>
+  {salva&&<p>{meta.mercado} · {meta.corte} · {meta.padrao||"Padrão a confirmar"} · {meta.criterio}. {alvo?"Em Qualidade, confira os animais e piquetes no histórico após salvar a apuração.":"Após cadastrar, volte nesta aba, selecione o lote correto e guarde novamente."}</p>}
+ </div>
 }

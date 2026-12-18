@@ -25,7 +25,7 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   };
   const actions={};
   new Function("exports","require","process","fetch",codigo)(actions,k=>deps[k],{env:{NURA_CAMPAIGN_SECRET:secret}},mock);
-  const {abrirEducadora:abrir,campanha,biblioteca}=actions;
+  const {abrirEducadora:abrir,campanha,biblioteca,vitrine}=actions;
   for (const tipo of ["master","rtv","cooperativa","plano","qualquer"]) assert.equal(await abrir(tipo),null);
   assert.equal(await campanha("publicar"),null);
   assert.equal(chamadas,0);
@@ -39,6 +39,9 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
     perfil={ativo:true,plano,origem:"assinatura"};
     const ids=(await biblioteca("plano")).map(a=>a.id);
     assert.equal(ids.length,n);
+    const oferta=await vitrine("plano");
+    assert.equal(oferta.length,19);
+    assert.ok(oferta.every(a=>a.minimo<=6&&!a.passos));
     assert.equal(ids.includes(13),plano==="premium_dominus");
     for(const n of [22,23])assert.equal(ids.includes(n),plano==="premium_dominus");
     assert.equal(ids.includes(20),plano==="premium_dominus");
@@ -52,9 +55,9 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   perfil={plano:"premium_dominus",ativo:false,gestor_cooperativa:true};
   assert.equal(await abrir("plano"),null);
   assert.match(await abrir("cooperativa"),/#7\./);
-  assert.deepEqual((await biblioteca("cooperativa")).map(a=>a.id),[14]);
+  assert.deepEqual((await biblioteca("cooperativa")).map(a=>a.id),[1,2,3,4,5,6,7,8,9,10,11,12,13,14,17,18,20,21,22,23]);
   rtv=true;
-  assert.deepEqual((await biblioteca("rtv")).map(a=>a.id),[15]);
+  assert.deepEqual((await biblioteca("rtv")).map(a=>a.id),[1,2,3,4,5,6,7,8,9,10,11,12,13,15,17,18,20,21,22,23]);
   assert.match(await abrir("rtv"),/#8\./);
   master=true;
   assert.match(await abrir("master"),/#master\./);

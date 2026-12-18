@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { abrirEducadora, campanha, biblioteca } from "./acoes";
+import { abrirEducadora, campanha, biblioteca, vitrine } from "./acoes";
 
 function Central({ perfil, es = false, id }: { perfil: Parameters<typeof abrirEducadora>[0]; es?: boolean; id:number }) {
   const [ocupado,aguarde] = useState(false);
@@ -31,50 +31,88 @@ type Perfil = Parameters<typeof biblioteca>[0];
 type Props = { perfil: Exclude<Perfil,"master">; es?: boolean };
 const perfis = ["Básico","Profissional","Ultra","Empresarial","Dominus 360°","Cooperativa","RTV","Admin Master"];
 
-function Biblioteca({perfil, es=false}: {perfil:Perfil; es?:boolean}) {
-  const [previa, mudar] = useState(6);
-  const [aulas, carregar] = useState<Awaited<ReturnType<typeof biblioteca>> | null>(null);
-  const [indice, selecionar] = useState(0);
-  const [passo, avancar] = useState(0);
-  useEffect(() => {
-    let atual=true;
-    carregar(null);
-    biblioteca(perfil,perfil==="master"?previa:undefined)
-      .then(lista=>{ if(atual) carregar(lista); })
-      .catch(()=>{ if(atual) carregar([]); });
-    return ()=>{atual=false};
-  },[perfil,previa]);
-  const aula=aulas?.[indice];
-  const campo="block min-w-0 mt-1 w-full rounded-lg bg-[#f3f8f2] text-[#102d1e] p-2";
-  const botao="rounded-lg border border-emerald-200/50 px-3 py-2 text-sm disabled:opacity-40";
-  return <div className="mt-4 min-w-0 break-words space-y-3 rounded-xl bg-[#092d23] p-4 text-white" lang="pt-BR">
-    {perfil==="master" && <label className="block">Prévia por perfil
-      <select className={campo} value={previa} onChange={e=>{mudar(+e.target.value);selecionar(0);avancar(0);}}>
-        {perfis.map((nome,i)=><option key={nome} value={i+2}>{nome}</option>)}
-      </select>
-    </label>}
-    {aulas===null ? <p role="status">Consultando aulas…</p> : !aula ?
-      <p role="status">Aulas indisponíveis para esta sessão. Confira o acesso do perfil.</p> :
-      <>
-        <label className="block">Biblioteca de aulas
-          <select className={campo} value={indice} onChange={e=>{selecionar(+e.target.value);avancar(0);}}>
-            {aulas.map((item,i)=><option key={item.id} value={i}>{i+1}. {item.titulo}</option>)}
-          </select>
-        </label>
-        <div aria-live="polite">
-          <p className="text-sm font-bold text-emerald-200">{aula.titulo} · Passo {passo+1} de {aula.passos.length}</p>
-          <p className="mt-2 max-w-prose leading-relaxed">{aula.passos[passo]}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" className={botao} disabled={!passo} onClick={()=>avancar(passo-1)}>Voltar</button>
-          <button type="button" className={botao} onClick={()=>avancar((passo+1)%aula.passos.length)}>
-            {passo+1===aula.passos.length?"Recomeçar":"Próximo passo"}
-          </button>
-        </div>
-        {perfil==="master" && <p className="text-xs text-emerald-100">Roteiro v{aula.versao} · Atualização por revisão no GitHub</p>}
-        <Central perfil={perfil} id={aula.id} es={es}/>
-      </>}
-  </div>;
+function Video({perfil,id}:{perfil:Perfil;id:number}){
+ const [url,setUrl]=useState("");
+ const [falha,erro]=useState(false);
+ const [tentativa,repetir]=useState(0);
+ useEffect(()=>{
+  let src="";
+  const c=new AbortController();
+  setUrl("");erro(false);
+  async function carregar(){
+   const ticket=await abrirEducadora(perfil);
+   if(!ticket)throw Error();
+   const origem=new URL(ticket);
+   const r=await fetch(origem.origin+"/conteudo",{method:"POST",credentials:"omit",cache:"no-store",
+    signal:c.signal,headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({n:100+id,chave:origem.hash.slice(1)})});
+   if(!r.ok||!r.headers.get("content-type")?.startsWith("video/mp4"))throw Error();
+   const file=await r.blob();
+   if(!c.signal.aborted){src=URL.createObjectURL(file);setUrl(src)}
+  }
+  carregar().catch(()=>{if(!c.signal.aborted)erro(true)});
+  return ()=>{c.abort();if(src)URL.revokeObjectURL(src)};
+ },[perfil,id,tentativa]);
+ if(falha)return <div className="space-y-2 p-4"><p role="status">Vídeo indisponível nesta sessão. Você pode seguir os passos abaixo.</p>
+  <button type="button" className="underline" onClick={()=>repetir(tentativa+1)}>Tentar novamente</button>
+  <Central perfil={perfil} id={id}/></div>;
+ return url?<video controls playsInline preload="metadata" aria-label="Videoaula da NURA" src={url} onError={()=>erro(true)} className="aspect-video w-full rounded-xl bg-black"/>:<p className="p-6" role="status">Carregando vídeo…</p>
+}
+
+const grupos=["","Início","Início","Rebanho","Pastagem","Financeiro","Financeiro","Engorda","Nutrição","CFO","Planilha","Linha do Tempo","Gestão","Meat Intelligence","Cooperativa","RTV","Admin Master","Rebanho","Pastagem","Diretoria","Meat Intelligence","Nutrição","Meat Intelligence","Meat Intelligence"];
+type Item={id:number;titulo:string;minimo:number;passos?:string[]};
+const descricoes=["","","","","","","Compare o resultado do mês com a receita e confira a margem antes de exportar.","Acompanhe as pesagens e o ganho médio diário do lote.","Consulte a NURA sobre dietas, aplicações e custos.","Interprete o radar financeiro e as recomendações do CFO.","Importe uma planilha e confira quantos registros entraram.","Reconstrua a sequência de eventos da propriedade.","Cruze indicadores operacionais e financeiros na revisão da gestão.","Compare o peso vivo e o peso de carcaça quente por lote.","","","","","","","Diferencie fotos de carcaça e de corte e confira o marmoreio.","Organize o catálogo de insumos e confira o custo das aplicações.","Registre a escala, a nota e os dados do laudo do frigorífico.","Calcule o retorno do grupo sem somar bonificações duas vezes."];
+function Biblioteca({perfil,es=false}:{perfil:Perfil;es?:boolean}){
+ const [previa,mudar]=useState(6);
+ const [lista,carregar]=useState<Item[]|null>(null);
+ const [id,selecionar]=useState(0);
+ useEffect(()=>{
+  let atual=true;
+  carregar(null);selecionar(0);
+  Promise.all([biblioteca(perfil,perfil==="master"?previa:undefined),perfil==="plano"?vitrine(perfil):Promise.resolve([])])
+   .then(([a,b])=>{
+    if(!atual)return;
+    const itens:Item[]=[...a,...b.filter(x=>!a.some(y=>y.id===x.id))];
+    const destaque=itens.find(x=>x.minimo===7||x.minimo===8);
+    carregar(itens);selecionar(destaque?.id??a[0]?.id??0);
+   }).catch(()=>{if(atual)carregar([])});
+  return ()=>{atual=false}
+ },[perfil,previa]);
+ const aula=lista?.find(x=>x.id===id);
+ const comercial=perfil==="rtv"||perfil==="cooperativa"||(perfil==="master"&&[7,8].includes(previa));
+ const secoes=Array.from(new Set(lista?.map(x=>grupos[x.id])));
+ return <div lang="pt-BR" className="mt-4 min-w-0 space-y-4 rounded-xl bg-[#092d23] p-3 text-white">
+  {perfil==="master"&&<label className="block text-sm">Prévia por perfil
+    <select className="mt-1 block w-full rounded-lg bg-white p-2 text-emerald-950" value={previa} onChange={ev=>{carregar(null);mudar(+ev.target.value)}}>
+     {perfis.map((nome,i)=><option key={nome} value={i+2}>{nome}</option>)}
+    </select></label>}
+  {comercial&&<div className="space-y-2 text-sm"><strong>Como apresentar os planos ao pecuarista</strong>
+   <p>Comece pela tarefa que ele quer resolver. Escolha o módulo e mostre o vídeo. A etiqueta indica o primeiro plano com essa aula. Confirme os benefícios na página de planos antes de oferecer.</p>
+   <p>{(perfil==="rtv"||perfil==="master"&&previa===8)?"Use seu link de indicação e confira o funil após a contratação.":"Confira as vagas do pacote e os convites já enviados antes de chamar um cooperado."}</p></div>}
+  {!lista?<p role="status">Consultando aulas…</p>:!aula?<p role="status">Não foi possível confirmar as aulas deste perfil.</p>:
+   <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
+    <nav aria-label="Módulos de vídeo" className="max-h-48 space-y-3 overflow-y-auto pr-1 lg:max-h-[34rem]">
+     {secoes.map(g=><div key={g}>
+       <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-emerald-300">{g}</h3>
+       {lista.filter(x=>grupos[x.id]===g).map(x=><button type="button" key={x.id} aria-pressed={id===x.id}
+         onClick={()=>selecionar(x.id)} className={"block w-full rounded-lg p-2 text-left text-sm "+(id===x.id?"bg-emerald-200 text-emerald-950":"hover:bg-emerald-900")}>
+         {x.passos?"▷ ":""}{x.titulo.split(" · ").at(-1)}
+         <span className="block text-xs opacity-90">{x.passos?"":"Disponível a partir de "}{perfis[x.minimo-2]}</span>
+       </button>)}
+     </div>)}
+    </nav>
+    <div className="min-w-0 space-y-3">
+     <h3 className="text-lg font-bold">{aula.titulo}</h3>
+     {aula.passos?<><Video key={perfil+"-"+previa+"-"+id} perfil={perfil} id={id}/>
+      <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed">{aula.passos.map((p,i)=><li key={i}>{p}</li>)}</ol>
+      {id===22&&<p className="text-sm">Sem lote, use Conferir marmoreio sem lote para consultar uma foto ou verificar a faixa da nota.</p>}</>:
+      <div className="space-y-4 rounded-xl border border-emerald-700 p-5">
+       <p>{descricoes[id]}</p><p>Esta aula faz parte do plano {perfis[aula.minimo-2]} e dos planos superiores.</p>
+       <a href={es?"/es/planos":"/pt/planos"} className="inline-block rounded-lg bg-emerald-200 p-3 font-bold text-emerald-950">Comparar planos</a>
+      </div>}
+    </div>
+   </div>}
+ </div>
 }
 
 export function Aula({perfil,es=false}:Props){
@@ -93,11 +131,11 @@ export function CardEducadora({perfil,es=false}:Props) {
   if(process.env.NEXT_PUBLIC_NURA_EDUCADORA!=="1") return null;
   return <section className="rounded-2xl border border-emerald-700 bg-[#103729] p-4 text-white">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="font-bold">{es?"Aprende con NURA":"Aprenda com a NURA"}</h2>
-        <p className="text-sm text-emerald-100">{es?"Guía paso a paso en portugués":perfil==="rtv"?"Da indicação à carteira de clientes":perfil==="cooperativa"?"Pacotes, convites e ativações":"Do cadastro do primeiro animal à importação do lote"}</p>
+      <div><h2 className="font-bold">{es?"Aprende con NURA":"NURA Audiovisual · Aprenda a usar o painel"}</h2>
+        <p className="text-sm text-emerald-100">{es?"Guía paso a paso en portugués":perfil==="rtv"?"Da indicação à carteira de clientes":perfil==="cooperativa"?"Pacotes, convites e ativações":"Escolha um módulo e assista à demonstração passo a passo."}</p>
       </div>
       <button type="button" aria-expanded={aberta} onClick={()=>abrir(!aberta)} className="rounded-xl bg-emerald-200 px-4 py-2 text-sm font-bold text-emerald-950">
-        {aberta?(es?"Cerrar":"Fechar"):(es?"Ver guía":"Ver passo a passo")}
+        {aberta?(es?"Cerrar":"Fechar"):(es?"Ver guía":"Assistir às aulas")}
       </button>
     </div>
     {aberta && <Biblioteca perfil={perfil} es={es}/>}
@@ -107,7 +145,7 @@ export function CardEducadora({perfil,es=false}:Props) {
 function Estudio(){
   const [url, definir]=useState("");
   useEffect(()=>()=>{if(url) URL.revokeObjectURL(url)},[url]);
-  return <details open className="mt-4">
+  return <details className="mt-4">
     <summary className="cursor-pointer font-bold">Estúdio audiovisual · revisão</summary>
     <label className="my-3 block text-sm">Prévia de MP4 neste dispositivo. O arquivo não é enviado.
       <input type="file" accept="video/mp4" className="mt-2 block w-full" onChange={e=>{
@@ -134,7 +172,7 @@ export function PainelCampanha(){
   }
   return <section className="rounded-2xl border border-emerald-700 bg-[#103729] p-5 text-white">
     <h2 id="educadora" className="scroll-mt-8 text-xl font-bold">NURA Educadora 360°</h2>
-    <p className="text-sm text-emerald-100">Governança audiovisual e capacitação</p>
+    <p className="text-sm text-emerald-100">NURA Audiovisual · Selecione um perfil e uma aula para assistir à demonstração.</p>
     <Biblioteca perfil="master"/>
     <Estudio/>
     <div className="mt-4 border-t border-emerald-700 pt-4">

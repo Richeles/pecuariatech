@@ -8,5 +8,5 @@ export default async function Page({ params }: { params: Promise<{ lang: string 
   const client = await createSupabaseServer();
   const { data, error } = await client.auth.getUser();
   if (error || !data.user) redirect(loginPath(lang, "/" + lang + "/meat-intelligence"));
-  return <MeatWorkspace lang={lang} />;
+  return <MeatWorkspace lang={lang} titular={data.user.id} />;
 }

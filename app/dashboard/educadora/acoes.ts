@@ -88,8 +88,8 @@ export async function biblioteca(perfil: Perfil, previa?: number) {
   const nivel = autorizado === "master" ? (previa ?? 9) : autorizado;
   if (!Number.isInteger(nivel) || nivel < 2 || nivel > 9) return [];
   return trilha.flatMap(([minimo,titulo,...passos],i) =>
-    (nivel <= 6 ? minimo <= nivel : minimo === nivel)
-      ? [{id:i+1,titulo,passos,versao:i>=21?2:1}] : []);
+    (nivel <= 6 ? minimo <= nivel : minimo === nivel || (nivel<=8 && minimo<=6))
+      ? [{id:i+1,titulo,passos,minimo,versao:i>=21?2:1}] : []);
 }
 
 export async function abrirEducadora(perfil: Perfil) {
@@ -101,4 +101,9 @@ export async function abrirEducadora(perfil: Perfil) {
     const ticket = aula + "." + (Date.now() + 900_000);
     return central + "/#" + ticket + "." + createHmac("sha256", segredo).update(ticket).digest("hex");
   } catch { return null; }
+}
+
+export async function vitrine(perfil:Perfil){
+ if(perfil!=="plano"||!await escopo(perfil))return [];
+ return trilha.flatMap(([minimo,titulo],i)=>minimo<=6?[{id:i+1,titulo,minimo}]:[]);
 }

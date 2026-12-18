@@ -11,7 +11,7 @@ async function run(){
    b.onResolve({filter:/^@\/app\//},a=>({path:process.cwd()+a.path.slice(1)+(a.path.endsWith('/Painel')?'.tsx':'.ts')}));
    b.onLoad({filter:/.*/,namespace:'demo'},a=>({resolveDir:process.cwd(),loader:'js',contents:
     "import React from 'react';export default function Link({href,children,className}){return href?React.createElement('a',{className,href},children):null};"+
-    "export const useSearchParams=()=>new URLSearchParams(), useParams=()=>({lang:'pt'}),createBrowserClient=()=>({}),usePathname=()=>'/pt/dashboard',useRouter=()=>({}),useDashboard=()=>({data:{score_pi:78,capital_score:82,margem:20,roi:20,ebitda:2500,quantidade:10,area_total_ha:20,gmd:0.5,lotacao:.9},loading:false}),prepararArquivoImportacao=async f=>f,conviteCooperativaPath=()=>'',descontoSugerido=()=>0,lerReais=()=>0,lerReaisExatos=()=>0,painelCooperativaPath=()=>'',TAMANHOS=[50],checklistCooperado=()=>({}),demonstrativoCooperados=()=>'',DIETA_COLUNAS=[],VACINA_COLUNAS=[],SANIDADE_COLUNAS=[],campanha=async()=>false,abrirEducadora=async()=>null,biblioteca=async()=>"+JSON.stringify([{id:16,titulo:rows[15][1],passos:rows[15].slice(2),versao:1}])+";"}));
+    "export const useSearchParams=()=>new URLSearchParams(), useParams=()=>({lang:'pt'}),createBrowserClient=()=>({}),usePathname=()=>'/pt/dashboard',useRouter=()=>({}),useDashboard=()=>({data:{score_pi:78,capital_score:82,margem:20,roi:20,ebitda:2500,quantidade:10,area_total_ha:20,gmd:0.5,lotacao:.9},loading:false}),prepararArquivoImportacao=async f=>f,conviteCooperativaPath=()=>'',descontoSugerido=()=>0,lerReais=()=>0,lerReaisExatos=()=>0,painelCooperativaPath=()=>'',TAMANHOS=[50],checklistCooperado=()=>({}),demonstrativoCooperados=()=>'',DIETA_COLUNAS=[],VACINA_COLUNAS=[],SANIDADE_COLUNAS=[],vitrine=async()=>[],campanha=async()=>false,abrirEducadora=async()=>null,biblioteca=async()=>"+JSON.stringify([{id:16,minimo:9,titulo:rows[15][1],passos:rows[15].slice(2),versao:1}])+";"}));
   }}]
  });
  const browser=await chromium.launch();
@@ -57,6 +57,12 @@ async function run(){
    window.restaurar=()=>{window.fetch=real};
  });
  await open('meat','premium_dominus');
+ await p.getByText(/Meta de venda · mercado/).click();
+ await p.getByLabel('Mercado de destino').selectOption({label:'Brasil'});
+ await p.getByLabel('Carcaça ou corte').selectOption({label:'Contrafilé'});
+ await p.getByLabel('Qualidade desejada').fill('Acabamento adequado ao contrato');
+ await p.getByText('Guardar meta nesta aba').click();
+ await p.getByText(/Brasil · Contrafilé/).waitFor();
  await p.getByText(/02 · Laudo e marmoreio/).click();
  await p.getByText('Marmoreio · conferência sem romaneio').waitFor();
  await p.getByLabel('Escala do laudo').selectOption({label:'JMGA BMS'});
@@ -130,6 +136,8 @@ async function run(){
  await open('rtv');await shot('copiar','Copiar link');await shot('funil','Funil das minhas indicações');await shot('carteira','Minha carteira');await shot('atividade','Registrar atividade');
  await open('coop');await shot('pacote','Pacote e pagamento');await shot('convites','Carteira e convites');await shot('vagas',/vagas/i);
  await open('admin');await shot('master','NURA Educadora 360°');await shot('perfil',null,'select');await shot('estudio',/Estúdio audiovisual/);await shot('campanha',/Controle de publicação/);
+ await p.getByRole('navigation',{name:'Módulos de vídeo'}).waitFor();
+ await p.getByText(/Vídeo indisponível nesta sessão/).waitFor();
  await open('director');await shot('audit','Auditoria das fontes');await shot('controle','Controladoria financeira');await shot('chat','Consultoria NURA');
  if(await p.locator('textarea').count())await p.locator('textarea').first().fill('Quais registros ainda preciso conferir antes de fechar o mês?');
  await shot('chatbox',null,'textarea');
