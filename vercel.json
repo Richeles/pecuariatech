@@ -19,6 +19,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/nura-aulas-em-abas-20261218": false,
       "feat/nura-audiovisual-20261218": false,
       "feat/nura-educadora-oficina-20261217": false,
       "feat/b2-dominus-nura-educadora": false,

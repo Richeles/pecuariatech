@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { modulos } from "./guia";
 import { abrirEducadora, campanha, type biblioteca } from "./acoes";
 
@@ -65,6 +65,7 @@ export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:
   const [previa,mudar] = useState(0);
   const [escolha,selecionar] = useState(0);
   const [passo,ler] = useState(-1);
+  const player = useRef<HTMLDivElement>(null);
   const mestre = perfil === "master";
   const nivel = mestre ? previa : perfil === "rtv" ? 8 : perfil === "cooperativa" ? 7 : 0;
   const lista = itens.filter(x => !mestre || !nivel || x.minimo <= 6 || x.minimo === nivel);
@@ -76,8 +77,10 @@ export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:
   const acesso = (x:Item) => !!x.passos && (!mestre || !nivel || x.minimo <= nivel);
   const outras = lista.filter(x => grupo.aulas.includes(x.id));
   const guia = grupo.guia[passo];
+  const relacionadas = (grupo.relacionadas ?? []).filter(id => lista.some(x => x.id === id));
   const nome = (x:Item) => x.titulo.split(" · ").at(-1);
   function escolher(id:number, indice=-1) {
+    if(indice>=0) player.current?.querySelector("video")?.pause();
     selecionar(id); ler(indice);
     window.scrollTo(0,0);
   }
@@ -127,7 +130,7 @@ export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-2xl font-bold">{grupo.nome}</h2>
         {acesso(aula) && grupo.rota && (perfil==="plano" || mestre && !nivel) &&
-          <a className="text-sm font-semibold text-emerald-200 underline underline-offset-4" href={`/${lang}/${grupo.rota}`}>Abrir módulo →</a>}
+          <a target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-emerald-200 underline underline-offset-4" href={`/${lang}/${grupo.rota}`}>Abrir módulo em outra aba ↗</a>}
       </div>
       <p className="max-w-3xl leading-relaxed text-emerald-100">{grupo.resumo}</p>
       {(nivel===7 || nivel===8) && <p className="rounded-lg bg-[#143c30] p-3 text-sm">Para apresentar ao pecuarista, escolha a tarefa e confira o plano indicado em cada aula. Confirme as condições comerciais antes de oferecer.</p>}
@@ -137,7 +140,7 @@ export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:
           {nome(x)} · {perfis[x.minimo-2]}
         </button>)}
       </div>
-      {guia ? <article aria-live="polite" className="space-y-4 rounded-2xl border border-emerald-800 bg-[#103729] p-5 sm:p-8">
+      {guia && <article aria-live="polite" className="space-y-4 rounded-2xl border border-emerald-800 bg-[#103729] p-5 sm:p-8">
         <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">Guia · {passo+1} de {grupo.guia.length}</p>
         <h3 className="text-2xl font-bold">{guia[0]}</h3>
         <ol className="list-decimal space-y-3 pl-5 leading-relaxed marker:text-emerald-300">{guia[1].split(/(?<=\.) /).map((s,i)=><li key={i}>{s}</li>)}</ol>
@@ -146,7 +149,8 @@ export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:
           {passo+1<grupo.guia.length && <button onClick={()=>escolher(aula.id,passo+1)}>Próxima função →</button>}
           {acesso(aula)&&<button onClick={()=>escolher(aula.id)}>▷ Voltar à aula</button>}
         </div>
-      </article> : acesso(aula) && <div className="space-y-4">
+      </article>}
+      {acesso(aula) && <div ref={player} hidden={!!guia} className="space-y-4">
         <div className="mx-auto max-w-[900px]"><Video key={perfil+"-"+previa+"-"+aula.id} perfil={perfil} id={aula.id}/></div>
         <h3 className="text-lg font-bold">Passo a passo</h3>
         <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed marker:font-bold marker:text-emerald-300">
@@ -158,6 +162,16 @@ export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:
         <a href={`/${lang}/planos`} className="inline-block rounded-lg bg-emerald-200 px-4 py-2 font-bold text-emerald-950">Comparar planos</a>
       </div>}
       {!guia && <button className="rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-100" onClick={()=>escolher(aula.id,0)}>Abrir guia · {grupo.guia[0][0]} →</button>}
+      {!!relacionadas.length && <div className="flex flex-wrap items-center gap-3 border-t border-emerald-800 pt-4 text-sm">
+        <strong>Aulas relacionadas</strong>
+        {relacionadas.map(id=>{
+          const x=lista.find(a=>a.id===id)!;
+          const titulo=id===17?"Vacinação e clima · NURA Preventiva":id===18?"Pastagem · clima e lotação":mod.find(m=>m.aulas.includes(id))!.nome;
+          return <button key={id} type="button" onClick={()=>escolher(id)} className="font-semibold text-emerald-200 underline underline-offset-4">
+            {titulo}{!acesso(x)&&" · "+perfis[x.minimo-2]} →
+          </button>
+        })}
+      </div>}
     </section>
   </div>;
 }

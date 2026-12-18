@@ -12,6 +12,7 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   let novaCentral=false, master=false, rtv=false, perfil={}, chamadas=0;
   const deps = {
     "node:crypto":require("node:crypto"),
+    react:{cache:fn=>fn},
     "next/headers":{cookies:async()=>"sessao=teste"},
     "@/app/services/admin/requireAdminMaster":{requireAdminMaster:async()=>({authorized:master})},
     "@/app/api/rtv/_lib/context":{getRtvContext:async()=>({ok:rtv})},
@@ -80,6 +81,11 @@ test("Acesso único e página independente",()=>{
   const admin=readFileSync("app/dashboard/admin/page.tsx","utf8");
   assert.ok(admin.includes("NURA Audiovisual")&&admin.indexOf("NURA Audiovisual")<admin.indexOf("NURA Executiva"));
   assert.doesNotMatch(admin,/<PainelCampanha/);
+  assert.match(admin,/target:"_blank", rel:"noopener noreferrer"/);
+  const coop=readFileSync("app/components/cooperativas/PainelConvenio.tsx","utf8");
+  for(const entrada of [sidebar,coop]){
+    assert.match(entrada,/<Link[^>]*target="_blank" rel="noopener noreferrer"[^>]*nura-audiovisual|<Link[^>]*nura-audiovisual[^>]*target="_blank" rel="noopener noreferrer"/);
+  }
   const page=readFileSync("app/[lang]/nura-audiovisual/page.tsx","utf8");
   assert.match(page,/perfil === "master" && <PainelCampanha/);
   assert.doesNotMatch(page,/Sidebar/);
@@ -90,6 +96,10 @@ test("Catálogo completo e nove funções preventivas",()=>{
   const out={};
   new Function("exports",ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(out);
   assert.deepEqual(out.modulos.flatMap(m=>m.aulas).sort((a,b)=>a-b),Array.from({length:23},(_,i)=>i+1));
+  for(const modulo of out.modulos) for(const id of modulo.relacionadas??[]){
+    const destino=out.modulos.find(m=>m.aulas.includes(id));
+    assert.ok(destino&&destino!==modulo&&id!==16&&id!==19);
+  }
   const prev=out.modulos.find(m=>m.aulas.includes(17));
   const nav=readFileSync("app/dashboard/rebanho/components/NuraRebanhoNavigation.tsx","utf8");
   assert.deepEqual(prev.guia.map(g=>g[0]),Array.from(nav.matchAll(/label: "([^"]+)"/g),m=>m[1]));

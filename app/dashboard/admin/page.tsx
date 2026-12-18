@@ -50,7 +50,7 @@ export default async function AdminPage({ params }: { params: Promise<{ lang?: s
       href: `/${lang}/nura-audiovisual`,
       icon: "▶",
       title: "NURA Audiovisual",
-      description: "Aulas por módulo, prévia dos planos e estúdio.",
+      description: "Aulas, prévias dos planos e estúdio. Abre em outra aba.",
     }] : []),
     {
       href: "/dashboard/admin/nura",
@@ -93,7 +93,7 @@ export default async function AdminPage({ params }: { params: Promise<{ lang?: s
           <Link
             key={item.title}
             id={item.title === "NURA Audiovisual" ? "educadora" : undefined}
-            prefetch={item.title === "NURA Audiovisual" ? false : undefined}
+            {...(item.title === "NURA Audiovisual" ? {prefetch:false, target:"_blank", rel:"noopener noreferrer"} : {})}
             href={item.href}
             className="group flex min-h-[112px] items-center gap-3 rounded-2xl border border-[#8da995] bg-[#d1ddd3] px-4 py-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[#477b58] hover:bg-[#dbe7dd] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f7950] focus-visible:ring-offset-2"
           >

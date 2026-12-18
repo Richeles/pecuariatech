@@ -28,7 +28,8 @@ export default async function Audiovisual({ params, searchParams }: {
     <div className="mx-auto max-w-[1440px] p-4 sm:px-8">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-emerald-800 pb-4">
         <div><p className="text-xs font-bold uppercase tracking-widest text-emerald-300">PecuariaTech · Guia de uso</p>
-          <h1 className="text-2xl font-black sm:text-3xl">NURA Audiovisual</h1></div>
+          <h1 className="text-2xl font-black sm:text-3xl">NURA Audiovisual</h1>
+          <p className="mt-1 text-sm text-emerald-100">Pause a aula e pratique na aba do painel. Volte a esta aba para continuar.</p></div>
         <a className="rounded-lg border border-emerald-700 px-4 py-2 text-sm font-semibold hover:bg-emerald-900" href={`/${lang}/${voltar}`}>← Voltar ao painel</a>
       </header>
       {itens.length ? <Biblioteca perfil={perfil} itens={itens} lang={lang}/> :

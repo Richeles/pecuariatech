@@ -11,7 +11,7 @@ async function run(){
    b.onResolve({filter:/^@\/app\//},a=>({path:process.cwd()+a.path.slice(1)+(a.path.endsWith('/Painel')?'.tsx':'.ts')}));
    b.onLoad({filter:/.*/,namespace:'demo'},a=>({resolveDir:process.cwd(),loader:'js',contents:
     "import React from 'react';export default function Link({href,children,className}){return href?React.createElement('a',{className,href},children):null};"+
-    "export const useSearchParams=()=>new URLSearchParams(), useParams=()=>({lang:'pt'}),createBrowserClient=()=>({}),usePathname=()=>'/pt/dashboard',useRouter=()=>({}),useDashboard=()=>({data:{score_pi:78,capital_score:82,margem:20,roi:20,ebitda:2500,quantidade:10,area_total_ha:20,gmd:0.5,lotacao:.9},loading:false}),prepararArquivoImportacao=async f=>f,conviteCooperativaPath=()=>'',descontoSugerido=()=>0,lerReais=()=>0,lerReaisExatos=()=>0,painelCooperativaPath=()=>'',TAMANHOS=[50],checklistCooperado=()=>({}),demonstrativoCooperados=()=>'',DIETA_COLUNAS=[],VACINA_COLUNAS=[],SANIDADE_COLUNAS=[],vitrine=async()=>[],campanha=async()=>false,abrirEducadora=async()=>null,biblioteca=async()=>"+JSON.stringify([{id:16,minimo:9,titulo:rows[15][1],passos:rows[15].slice(2),versao:1}])+";"}));
+    "export const useSearchParams=()=>new URLSearchParams(), useParams=()=>({lang:'pt'}),createBrowserClient=()=>({}),usePathname=()=>'/pt/dashboard',useRouter=()=>({}),useDashboard=()=>({data:{score_pi:78,capital_score:82,margem:20,roi:20,ebitda:2500,quantidade:10,area_total_ha:20,gmd:0.5,lotacao:.9},loading:false}),prepararArquivoImportacao=async f=>f,conviteCooperativaPath=()=>'',descontoSugerido=()=>0,lerReais=()=>0,lerReaisExatos=()=>0,painelCooperativaPath=()=>'',TAMANHOS=[50],checklistCooperado=()=>({}),demonstrativoCooperados=()=>'',DIETA_COLUNAS=[],VACINA_COLUNAS=[],SANIDADE_COLUNAS=[],vitrine=async()=>[],campanha=async()=>false,abrirEducadora=async()=>window.testeAula||null,biblioteca=async()=>"+JSON.stringify([{id:16,minimo:9,titulo:rows[15][1],passos:rows[15].slice(2),versao:1}])+";"}));
   }}]
  });
  const browser=await chromium.launch();
@@ -171,6 +171,46 @@ async function run(){
  await shot('estudio',/Estúdio audiovisual/);await shot('campanha',/Controle de publicação/);
  await menuNura.waitFor();
  await p.getByText(/Vídeo indisponível nesta sessão/).waitFor();
+ // Reprodução de mídia efêmera em navegador, sem acesso à central nem arquivos de vídeo no projeto.
+ await p.evaluate(async()=>{
+   const canvas=document.createElement('canvas');
+   canvas.width=160;canvas.height=90;
+   const stream=canvas.captureStream(10), gravador=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'});
+   const pronto=new Promise(resolve=>gravador.ondataavailable=e=>resolve(e.data));
+   gravador.start();
+   for(let i=0;i<10;i++){canvas.getContext('2d').fillRect(i*4,0,4,12);await new Promise(r=>setTimeout(r,85))}
+   gravador.stop();
+   const dados=await pronto;
+   stream.getTracks().forEach(t=>t.stop());
+   window.testeAula='https://aulas.invalid/#teste';
+   window.pedidos=[];
+   const original=window.fetch;
+   window.fetch=async(url,o)=>{
+     if(url!=='https://aulas.invalid/conteudo')return original(url,o);
+     window.pedidos.push(JSON.parse(o.body).n);
+     return new Response(dados,{headers:{'Content-Type':'video/mp4'}});
+   };
+ });
+ await menuNura.getByRole('button',{name:'Pastagem',exact:true}).click();
+ const centro=p.getByRole('region',{name:'Aula selecionada'});
+ await centro.getByRole('button',{name:/Vacinação e clima/}).click();
+ await centro.getByRole('heading',{name:'NURA Preventiva 360°'}).waitFor();
+ await menuNura.getByRole('button',{name:'Engorda',exact:true}).click();
+ await centro.getByRole('button',{name:/Meat Intelligence/}).click();
+ await centro.getByRole('heading',{name:'Meat Intelligence 360°'}).waitFor();
+ const link=centro.getByRole('link',{name:/Abrir módulo/});
+ if(await link.getAttribute('target')!=='_blank'||await link.getAttribute('href')!=='/pt/meat-intelligence')throw Error('Destino incorreto');
+ const video=centro.locator('video');
+ await video.waitFor();
+ await video.evaluate(async v=>{window.anterior=v;v.muted=true;await v.play()});
+ await p.waitForFunction(()=>window.anterior.currentTime>0.05);
+ await centro.getByRole('button',{name:/Abrir guia/}).click();
+ await video.waitFor({state:'hidden'});
+ if(!await video.evaluate(v=>v.paused))throw Error('Guia manteve áudio ativo');
+ await centro.getByRole('button',{name:/Voltar à aula/}).click();
+ await video.waitFor();
+ if(!await video.evaluate(v=>v===window.anterior&&v.currentTime>0&&window.pedidos.filter(n=>n===113).length===1))throw Error('Vídeo recarregado');
+ console.log('OK atalhos, reprodução, pausa no guia e retorno sem download repetido');
  await open('director');await shot('audit','Auditoria das fontes');await shot('controle','Controladoria financeira');await shot('chat','Consultoria NURA');
  if(await p.locator('textarea').count())await p.locator('textarea').first().fill('Quais registros ainda preciso conferir antes de fechar o mês?');
  await shot('chatbox',null,'textarea');

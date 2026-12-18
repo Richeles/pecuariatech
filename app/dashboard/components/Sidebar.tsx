@@ -86,9 +86,9 @@ export default function Sidebar({
   const aulas = process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && !isAdmin &&
     (isRtv || (!loading && (gestorCooperativa || (temAula && plano !== "starter")))) ? (
       <Link href={`/${lang}/nura-audiovisual${isRtv ? "?perfil=rtv" : gestorCooperativa ? "?perfil=cooperativa" : ""}`}
-        prefetch={false} onClick={() => setMobileOpen(false)}
+        target="_blank" rel="noopener noreferrer" title="Abrir a NURA em outra aba" prefetch={false} onClick={() => setMobileOpen(false)}
         className="flex min-h-12 items-center gap-3 rounded-xl px-4 py-3 font-bold text-emerald-200 hover:bg-[#214734]">
-        <span aria-hidden="true">▷</span> NURA Audiovisual
+        <span aria-hidden="true">▷</span> NURA Audiovisual <span aria-hidden="true">↗</span>
       </Link>
     ) : null;
   const isDominus = plano === "dominus";

@@ -1,6 +1,7 @@
 "use server";
 
 import { createHmac } from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { requireAdminMaster } from "@/app/services/admin/requireAdminMaster";
 import { getRtvContext } from "@/app/api/rtv/_lib/context";
@@ -31,7 +32,8 @@ export async function campanha(modo: "consultar" | "publicar" | "privar") {
 
 type Perfil = "plano" | "cooperativa" | "rtv" | "master";
 
-async function escopo(perfil: Perfil) {
+// Reutilizar a autorização só durante a renderização deste pedido. Cada vídeo revalida a sessão.
+const escopo = cache(async (perfil: Perfil) => {
   try {
     let aula: number | "master" | undefined;
     if (perfil === "master") {
@@ -53,7 +55,7 @@ async function escopo(perfil: Perfil) {
     }
     return aula ?? null;
   } catch { return null; }
-}
+});
 
 // Somente o servidor filtra e entrega os roteiros autorizados.
 const trilha: [number,string,string,string,string][] = [
