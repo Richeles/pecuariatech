@@ -169,7 +169,7 @@ async function run(){
  await p.getByLabel('Prévia por perfil').selectOption('0');
  console.log('OK NURA visual desktop, celular, perfis e módulos');
  await shot('estudio',/Estúdio audiovisual/);await shot('campanha',/Controle de publicação/);
- await p.getByRole('navigation',{name:'Módulos de vídeo'}).waitFor();
+ await menuNura.waitFor();
  await p.getByText(/Vídeo indisponível nesta sessão/).waitFor();
  await open('director');await shot('audit','Auditoria das fontes');await shot('controle','Controladoria financeira');await shot('chat','Consultoria NURA');
  if(await p.locator('textarea').count())await p.locator('textarea').first().fill('Quais registros ainda preciso conferir antes de fechar o mês?');
