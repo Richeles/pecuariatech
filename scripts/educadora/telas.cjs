@@ -23,6 +23,7 @@ async function run(){
  await p.route('**/*',r=>r.abort());
  await p.setContent('<body style="background:#102d20;color:white"><div id="root"></div></body>');
  await p.addStyleTag({path:'style.css'});
+ await p.evaluate(rows=>{window.aulas=rows.map(([minimo,titulo,...passos],i)=>({id:i+1,minimo,titulo,passos}))},rows);
  await p.addScriptTag({content:outputFiles[0].text});
  async function shot(name,target,sel){
    const el=(sel?p.locator(sel):p.getByText(target,{exact:typeof target==='string'})).filter({visible:true}).first();
@@ -148,8 +149,27 @@ async function run(){
  }
  await open('rtv');await shot('copiar','Copiar link');await shot('funil','Funil das minhas indicações');await shot('carteira','Minha carteira');await shot('atividade','Registrar atividade');
  await open('coop');await shot('pacote','Pacote e pagamento');await shot('convites','Carteira e convites');await shot('vagas',/vagas/i);
- await open('admin');await shot('master','NURA Educadora 360°');await shot('perfil',null,'select');await shot('estudio',/Estúdio audiovisual/);await shot('campanha',/Controle de publicação/);
- await p.getByRole('navigation',{name:'Módulos de vídeo'}).waitFor();
+ await open('admin');await shot('master','NURA Audiovisual');await shot('perfil',null,'select');
+ const menuNura=p.getByRole('navigation',{name:'Módulos e funções'});
+ for(const [nome,funcao] of [['Planilha Operacional','Baixar Excel ou PDF'],['Linha do Tempo','Filtrar por módulo'],['Meat Intelligence 360°','Marmoreio sem lote'],['Rebanho','Sanidade & Campanhas'],['NURA Preventiva 360°','Radar regional'],['Pastagem','Cadastrar um piquete']]){
+   await menuNura.getByRole('button',{name:nome,exact:true}).click();
+   await menuNura.getByRole('button',{name:new RegExp(funcao)}).click();
+   await p.getByRole('heading',{name:funcao,exact:true}).waitFor();
+ }
+ await p.getByLabel('Prévia por perfil').selectOption('2');
+ await menuNura.getByRole('button',{name:'Meat Intelligence 360°',exact:true}).click();
+ await p.getByText("Comparar planos",{exact:true}).waitFor();
+ if(await p.locator("video").count())throw Error("Mídia restrita");
+ await p.setViewportSize({width:375,height:780});
+ await p.getByLabel("Módulo",{exact:true}).selectOption({label:"NURA Preventiva 360°"});
+ await p.getByLabel("Função",{exact:true}).selectOption({label:"Guia · Sanidade"});
+ await p.getByRole("heading",{name:"Sanidade",exact:true}).waitFor();
+ if(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error("Largura no celular");
+ await p.setViewportSize({width:1440,height:840});
+ await p.getByLabel('Prévia por perfil').selectOption('0');
+ console.log('OK NURA visual desktop, celular, perfis e módulos');
+ await shot('estudio',/Estúdio audiovisual/);await shot('campanha',/Controle de publicação/);
+ await menuNura.waitFor();
  await p.getByText(/Vídeo indisponível nesta sessão/).waitFor();
  await open('director');await shot('audit','Auditoria das fontes');await shot('controle','Controladoria financeira');await shot('chat','Consultoria NURA');
  if(await p.locator('textarea').count())await p.locator('textarea').first().fill('Quais registros ainda preciso conferir antes de fechar o mês?');

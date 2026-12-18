@@ -1,11 +1,11 @@
-import { PainelCampanha } from "@/app/dashboard/educadora/Painel";
 import Link from "next/link";
 import RtvAdminEntry from "@/app/dashboard/admin/rtv/RtvAdminEntry";
 import { getAdminSession } from "@/app/services/admin/getAdminSession";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage() {
+export default async function AdminPage({ params }: { params: Promise<{ lang?: string }> }) {
+  const lang = (await params)?.lang === "es" ? "es" : "pt";
   const admin = await getAdminSession();
 
   if (!admin.is_admin) {
@@ -46,6 +46,12 @@ export default async function AdminPage() {
       title: "Auditoria Operacional",
       description: "Integridade das fontes e evidências operacionais.",
     },
+    ...(process.env.VERCEL_ENV === "preview" || process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" ? [{
+      href: `/${lang}/nura-audiovisual`,
+      icon: "▶",
+      title: "NURA Audiovisual",
+      description: "Aulas por módulo, prévia dos planos e estúdio.",
+    }] : []),
     {
       href: "/dashboard/admin/nura",
       icon: "🧠",
@@ -86,6 +92,8 @@ export default async function AdminPage() {
         {shortcuts.map((item) => (
           <Link
             key={item.title}
+            id={item.title === "NURA Audiovisual" ? "educadora" : undefined}
+            prefetch={item.title === "NURA Audiovisual" ? false : undefined}
             href={item.href}
             className="group flex min-h-[112px] items-center gap-3 rounded-2xl border border-[#8da995] bg-[#d1ddd3] px-4 py-4 shadow-sm transition hover:-translate-y-0.5 hover:border-[#477b58] hover:bg-[#dbe7dd] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2f7950] focus-visible:ring-offset-2"
           >
@@ -107,7 +115,6 @@ export default async function AdminPage() {
         ))}
       </section>
 
-      {(process.env.VERCEL_ENV === "preview" || process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1") && <PainelCampanha />}
       <Link href="/pt/meat-intelligence" className="block rounded-2xl border border-emerald-700 bg-[#173828] p-5 font-bold text-emerald-50">
         Abrir Meat Intelligence
       </Link>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { abrirEducadora, campanha, biblioteca, vitrine } from "./acoes";
+import { modulos } from "./guia";
+import { abrirEducadora, campanha, type biblioteca } from "./acoes";
 
 function Central({ perfil, es = false, id }: { perfil: Parameters<typeof abrirEducadora>[0]; es?: boolean; id:number }) {
   const [ocupado,aguarde] = useState(false);
@@ -28,7 +29,6 @@ function Central({ perfil, es = false, id }: { perfil: Parameters<typeof abrirEd
 
 
 type Perfil = Parameters<typeof biblioteca>[0];
-type Props = { perfil: Exclude<Perfil,"master">; es?: boolean };
 const perfis = ["Básico","Profissional","Ultra","Empresarial","Dominus 360°","Cooperativa","RTV","Admin Master"];
 
 function Video({perfil,id}:{perfil:Perfil;id:number}){
@@ -59,87 +59,107 @@ function Video({perfil,id}:{perfil:Perfil;id:number}){
  return url?<video controls playsInline preload="metadata" aria-label="Videoaula da NURA" src={url} onError={()=>erro(true)} className="aspect-video w-full rounded-xl bg-black"/>:<p className="p-6" role="status">Carregando vídeo…</p>
 }
 
-const grupos=["","Início","Início","Rebanho","Pastagem","Financeiro","Financeiro","Engorda","Nutrição","CFO","Planilha","Linha do Tempo","Gestão","Meat Intelligence","Cooperativa","RTV","Admin Master","Rebanho","Pastagem","Diretoria","Meat Intelligence","Nutrição","Meat Intelligence","Meat Intelligence"];
-type Item={id:number;titulo:string;minimo:number;passos?:string[]};
-const descricoes=["","","","","","","Compare o resultado do mês com a receita e confira a margem antes de exportar.","Acompanhe as pesagens e o ganho médio diário do lote.","Consulte a NURA sobre dietas, aplicações e custos.","Interprete o radar financeiro e as recomendações do CFO.","Importe uma planilha e confira quantos registros entraram.","Reconstrua a sequência de eventos da propriedade.","Cruze indicadores operacionais e financeiros na revisão da gestão.","Compare o peso vivo e o peso de carcaça quente por lote.","","","","","","","Diferencie fotos de carcaça e de corte e confira o marmoreio.","Organize o catálogo de insumos e confira o custo das aplicações.","Registre a escala, a nota e os dados do laudo do frigorífico.","Calcule o retorno do grupo sem somar bonificações duas vezes."];
-function Biblioteca({perfil,es=false}:{perfil:Perfil;es?:boolean}){
- const [previa,mudar]=useState(6);
- const [lista,carregar]=useState<Item[]|null>(null);
- const [id,selecionar]=useState(0);
- useEffect(()=>{
-  let atual=true;
-  carregar(null);selecionar(0);
-  Promise.all([biblioteca(perfil,perfil==="master"?previa:undefined),perfil==="plano"?vitrine(perfil):Promise.resolve([])])
-   .then(([a,b])=>{
-    if(!atual)return;
-    const itens:Item[]=[...a,...b.filter(x=>!a.some(y=>y.id===x.id))];
-    const destaque=itens.find(x=>x.minimo===7||x.minimo===8);
-    carregar(itens);selecionar(destaque?.id??a[0]?.id??0);
-   }).catch(()=>{if(atual)carregar([])});
-  return ()=>{atual=false}
- },[perfil,previa]);
- const aula=lista?.find(x=>x.id===id);
- const comercial=perfil==="rtv"||perfil==="cooperativa"||(perfil==="master"&&[7,8].includes(previa));
- const secoes=Array.from(new Set(lista?.map(x=>grupos[x.id])));
- return <div lang="pt-BR" className="mt-4 min-w-0 space-y-4 rounded-xl bg-[#092d23] p-3 text-white">
-  {perfil==="master"&&<label className="block text-sm">Prévia por perfil
-    <select className="mt-1 block w-full rounded-lg bg-white p-2 text-emerald-950" value={previa} onChange={ev=>{carregar(null);mudar(+ev.target.value)}}>
-     {perfis.map((nome,i)=><option key={nome} value={i+2}>{nome}</option>)}
-    </select></label>}
-  {comercial&&<div className="space-y-2 text-sm"><strong>Como apresentar os planos ao pecuarista</strong>
-   <p>Comece pela tarefa que ele quer resolver. Escolha o módulo e mostre o vídeo. A etiqueta indica o primeiro plano com essa aula. Confirme os benefícios na página de planos antes de oferecer.</p>
-   <p>{(perfil==="rtv"||perfil==="master"&&previa===8)?"Use seu link de indicação e confira o funil após a contratação.":"Confira as vagas do pacote e os convites já enviados antes de chamar um cooperado."}</p></div>}
-  {!lista?<p role="status">Consultando aulas…</p>:!aula?<p role="status">Não foi possível confirmar as aulas deste perfil.</p>:
-   <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(10rem,14rem)_minmax(0,1fr)]">
-    <nav aria-label="Módulos de vídeo" className="max-h-48 space-y-3 overflow-y-auto pr-1 lg:max-h-[34rem]">
-     {secoes.map(g=><div key={g}>
-       <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-emerald-300">{g}</h3>
-       {lista.filter(x=>grupos[x.id]===g).map(x=><button type="button" key={x.id} aria-pressed={id===x.id}
-         onClick={()=>selecionar(x.id)} className={"block w-full rounded-lg p-2 text-left text-sm "+(id===x.id?"bg-emerald-200 text-emerald-950":"hover:bg-emerald-900")}>
-         {x.passos?"▷ ":""}{x.titulo.split(" · ").at(-1)}
-         <span className="block text-xs opacity-90">{x.passos?"":"Disponível a partir de "}{perfis[x.minimo-2]}</span>
-       </button>)}
-     </div>)}
-    </nav>
-    <div className="min-w-0 space-y-3">
-     <h3 className="text-lg font-bold">{aula.titulo}</h3>
-     {aula.passos?<><Video key={perfil+"-"+previa+"-"+id} perfil={perfil} id={id}/>
-      <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed">{aula.passos.map((p,i)=><li key={i}>{p}</li>)}</ol>
-      {id===22&&<p className="text-sm">Sem lote, use Conferir marmoreio sem lote para consultar uma foto ou verificar a faixa da nota.</p>}</>:
-      <div className="space-y-4 rounded-xl border border-emerald-700 p-5">
-       <p>{descricoes[id]}</p><p>Esta aula faz parte do plano {perfis[aula.minimo-2]} e dos planos superiores.</p>
-       <a href={es?"/es/planos":"/pt/planos"} className="inline-block rounded-lg bg-emerald-200 p-3 font-bold text-emerald-950">Comparar planos</a>
-      </div>}
-    </div>
-   </div>}
- </div>
-}
+type Item = {id:number; titulo:string; minimo:number; passos?:string[]};
 
-export function Aula({perfil,es=false}:Props){
-  const [aberta, abrir]=useState(false);
-  return <div className="min-w-0">
-    <button type="button" aria-expanded={aberta} onClick={()=>abrir(!aberta)}
-      className="rounded-lg px-3 py-3 text-left text-sm font-bold text-emerald-200 hover:bg-emerald-900">
-      {aberta?"−":"▷"} NURA Educadora{es?" (PT)":""}
-    </button>
-    {aberta && <Biblioteca perfil={perfil} es={es}/>}
-  </div>;
-}
-
-export function CardEducadora({perfil,es=false}:Props) {
-  const [aberta, abrir]=useState(false);
-  if(process.env.NEXT_PUBLIC_NURA_EDUCADORA!=="1") return null;
-  return <section className="rounded-2xl border border-emerald-700 bg-[#103729] p-4 text-white">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="font-bold">{es?"Aprende con NURA":"NURA Audiovisual · Aprenda a usar o painel"}</h2>
-        <p className="text-sm text-emerald-100">{es?"Guía paso a paso en portugués":perfil==="rtv"?"Da indicação à carteira de clientes":perfil==="cooperativa"?"Pacotes, convites e ativações":"Escolha um módulo e assista à demonstração passo a passo."}</p>
+export function Biblioteca({perfil,itens,lang}:{perfil:Perfil;itens:Item[];lang:"pt"|"es"}) {
+  const [previa,mudar] = useState(0);
+  const [escolha,selecionar] = useState(0);
+  const [passo,ler] = useState(-1);
+  const mestre = perfil === "master";
+  const nivel = mestre ? previa : perfil === "rtv" ? 8 : perfil === "cooperativa" ? 7 : 0;
+  const lista = itens.filter(x => !mestre || !nivel || x.minimo <= 6 || x.minimo === nivel);
+  const mod = modulos.filter(m => m.aulas.some(id => lista.some(x => x.id === id)));
+  const destaque = nivel === 7 ? 14 : nivel === 8 ? 15 : nivel === 9 ? 16 : 1;
+  const aula = lista.find(x => x.id === escolha) ?? lista.find(x => x.id === destaque) ?? lista[0];
+  if (!aula) return <p role="status">Não há aulas para este perfil.</p>;
+  const grupo = mod.find(m => m.aulas.includes(aula.id))!;
+  const acesso = (x:Item) => !!x.passos && (!mestre || !nivel || x.minimo <= nivel);
+  const outras = lista.filter(x => grupo.aulas.includes(x.id));
+  const guia = grupo.guia[passo];
+  const nome = (x:Item) => x.titulo.split(" · ").at(-1);
+  function escolher(id:number, indice=-1) {
+    selecionar(id); ler(indice);
+    window.scrollTo(0,0);
+  }
+  const cor = (ativo:boolean) => ativo ? "bg-emerald-200 text-emerald-950" : "text-emerald-50 hover:bg-emerald-900";
+  return <div className="grid min-w-0 gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
+    <aside className="min-w-0 space-y-3">
+      {mestre && <label className="block text-sm font-semibold">Prévia por perfil
+        <select className="mt-2 block w-full rounded-lg border border-emerald-700 bg-[#103729] p-2 text-white"
+          aria-label="Prévia por perfil" value={previa} onChange={ev=>{selecionar(0);ler(-1);mudar(Number(ev.target.value))}}>
+          <option value={0}>Todas as aulas</option>
+          {perfis.map((n,i)=><option key={n} value={i+2}>{n}</option>)}
+        </select>
+      </label>}
+      <div className="grid gap-2 sm:grid-cols-2 lg:hidden">
+        <label className="min-w-0 text-sm font-bold">Módulo
+          <select className="mt-1 block w-full rounded-lg bg-emerald-100 p-3 text-emerald-950"
+            aria-label="Módulo" value={grupo.nome} onChange={ev=>escolher(mod.find(m=>m.nome===ev.target.value)!.aulas[0])}>
+            {mod.map(m=><option key={m.nome}>{m.nome}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 text-sm font-bold">Função
+          <select className="mt-1 block w-full rounded-lg bg-emerald-100 p-3 text-emerald-950"
+            aria-label="Função" value={guia?-passo-1:aula.id} onChange={ev=>{const v=Number(ev.target.value);v>0?escolher(v):escolher(aula.id,-v-1)}}>
+            {outras.map(x=><option key={x.id} value={x.id}>{acesso(x)?"Vídeo":"Plano"} · {nome(x)}</option>)}
+            {grupo.guia.map(([n],i)=><option key={n} value={-i-1}>Guia · {n}</option>)}
+          </select>
+        </label>
       </div>
-      <button type="button" aria-expanded={aberta} onClick={()=>abrir(!aberta)} className="rounded-xl bg-emerald-200 px-4 py-2 text-sm font-bold text-emerald-950">
-        {aberta?(es?"Cerrar":"Fechar"):(es?"Ver guía":"Assistir às aulas")}
-      </button>
-    </div>
-    {aberta && <Biblioteca perfil={perfil} es={es}/>}
-  </section>;
+      <nav aria-label="Módulos e funções" className="hidden space-y-1 lg:block">
+        {mod.map(m=><div key={m.nome}>
+          <button type="button" aria-pressed={m===grupo} onClick={()=>escolher(m.aulas[0])}
+            className={"flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm font-bold "+cor(m===grupo)}>
+            {m.nome}<span aria-hidden="true">{m===grupo?"▾":"›"}</span>
+          </button>
+          {m===grupo && <div className="ml-3 border-l border-emerald-800 py-1 pl-2 text-sm">
+            {outras.map(x=><button key={x.id} type="button" aria-pressed={!guia && x.id===aula.id}
+              onClick={()=>escolher(x.id)} className={"block w-full rounded-lg p-2 text-left "+cor(!guia&&aula.id===x.id)}>
+              {acesso(x)?"▷ Vídeo":"Plano"} · {nome(x)}</button>)}
+            {grupo.guia.map(([titulo],i)=><button type="button" key={titulo} aria-pressed={i===passo}
+              onClick={()=>escolher(aula.id,i)} className={"block w-full rounded-lg p-2 text-left "+cor(i===passo)}>
+              {i+1}. {titulo}</button>)}
+          </div>}
+        </div>)}
+      </nav>
+    </aside>
+    <section className="min-w-0 space-y-4 pb-5 lg:sticky lg:top-4 lg:self-start" aria-label="Aula selecionada">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-2xl font-bold">{grupo.nome}</h2>
+        {acesso(aula) && grupo.rota && (perfil==="plano" || mestre && !nivel) &&
+          <a className="text-sm font-semibold text-emerald-200 underline underline-offset-4" href={`/${lang}/${grupo.rota}`}>Abrir módulo →</a>}
+      </div>
+      <p className="max-w-3xl leading-relaxed text-emerald-100">{grupo.resumo}</p>
+      {(nivel===7 || nivel===8) && <p className="rounded-lg bg-[#143c30] p-3 text-sm">Para apresentar ao pecuarista, escolha a tarefa e confira o plano indicado em cada aula. Confirme as condições comerciais antes de oferecer.</p>}
+      <div className="flex flex-wrap gap-2">
+        {outras.map(x=><button key={x.id} type="button" aria-pressed={!guia && x.id===aula.id}
+          onClick={()=>escolher(x.id)} className={"rounded-lg border border-emerald-700 px-3 py-2 text-left text-sm font-medium first-letter:uppercase "+cor(!guia&&x.id===aula.id)}>
+          {nome(x)} · {perfis[x.minimo-2]}
+        </button>)}
+      </div>
+      {guia ? <article aria-live="polite" className="space-y-4 rounded-2xl border border-emerald-800 bg-[#103729] p-5 sm:p-8">
+        <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">Guia · {passo+1} de {grupo.guia.length}</p>
+        <h3 className="text-2xl font-bold">{guia[0]}</h3>
+        <ol className="list-decimal space-y-3 pl-5 leading-relaxed marker:text-emerald-300">{guia[1].split(/(?<=\.) /).map((s,i)=><li key={i}>{s}</li>)}</ol>
+        <div className="flex flex-wrap gap-5 text-sm font-bold text-emerald-200">
+          {passo>0 && <button onClick={()=>escolher(aula.id,passo-1)}>← Anterior</button>}
+          {passo+1<grupo.guia.length && <button onClick={()=>escolher(aula.id,passo+1)}>Próxima função →</button>}
+          {acesso(aula)&&<button onClick={()=>escolher(aula.id)}>▷ Voltar à aula</button>}
+        </div>
+      </article> : acesso(aula) && <div className="space-y-4">
+        <div className="mx-auto max-w-[900px]"><Video key={perfil+"-"+previa+"-"+aula.id} perfil={perfil} id={aula.id}/></div>
+        <h3 className="text-lg font-bold">Passo a passo</h3>
+        <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed marker:font-bold marker:text-emerald-300">
+          {aula.passos?.map((p,i)=><li key={i}>{p}</li>)}
+        </ol>
+      </div>}
+      {!acesso(aula) && <div className="space-y-3 rounded-xl border border-emerald-700 bg-[#103729] p-5">
+        <p>O vídeo “{aula.titulo}” está disponível a partir do plano {perfis[aula.minimo-2]}. Os guias deste módulo estão abertos para consulta.</p>
+        <a href={`/${lang}/planos`} className="inline-block rounded-lg bg-emerald-200 px-4 py-2 font-bold text-emerald-950">Comparar planos</a>
+      </div>}
+      {!guia && <button className="rounded-lg border border-emerald-600 px-4 py-2 text-sm font-semibold text-emerald-100" onClick={()=>escolher(aula.id,0)}>Abrir guia · {grupo.guia[0][0]} →</button>}
+    </section>
+  </div>;
 }
 
 function Estudio(){
@@ -171,9 +191,7 @@ export function PainelCampanha(){
     try {estado(await campanha(publicar?"publicar":publica?"privar":"consultar"))} catch {estado(null)} finally {aguarde(false)}
   }
   return <section className="rounded-2xl border border-emerald-700 bg-[#103729] p-5 text-white">
-    <h2 id="educadora" className="scroll-mt-8 text-xl font-bold">NURA Educadora 360°</h2>
-    <p className="text-sm text-emerald-100">NURA Audiovisual · Selecione um perfil e uma aula para assistir à demonstração.</p>
-    <Biblioteca perfil="master"/>
+    <h2 className="text-xl font-bold">Revisão e campanha institucional</h2>
     <Estudio/>
     <div className="mt-4 border-t border-emerald-700 pt-4">
       <h3 className="font-bold">Controle de publicação · campanha institucional</h3>
