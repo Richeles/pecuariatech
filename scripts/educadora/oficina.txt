@@ -20,7 +20,7 @@ import Upload from "./app/dashboard/components/UploadPlanilha";
 import Rtv from "./app/dashboard/rtv/RtvDashboardClient";
 import Coop from "./app/components/cooperativas/PainelConvenio";
 import Director from "./app/dashboard/admin/nura/NuraDirectorChat";
-import {PainelCampanha} from "./app/dashboard/educadora/Painel";
+import {Biblioteca,PainelCampanha} from "./app/dashboard/educadora/Painel";
 const lote={id:'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',lote:'Baixada',status:'ativo',peso_atual:300,peso_inicial:285,gmd:0.5};
 const item={id:'s',nome:'Suplemento mineral',tipo:'mineral',unidade_medida:'kg',custo_unitario_rs:4,ativo:true};
 const ap={id:'ap',item_id:'s',item_nome:item.nome,dose_dia:1,unidade_dose:'kg',data_inicio:'2026-11-01',ativo:true};
@@ -45,7 +45,7 @@ const pages={
  prevent:<div className="grid grid-cols-[280px_1fr] gap-5"><aside className="rounded-2xl bg-[#143727] p-5"><h1 className="font-bold text-2xl">NURA</h1><Nav/></aside><Prevent acessoEngorda={false} acessoAcoesPreventivas={false}/></div>,
  grass:<div className="space-y-5"><Resumo resumo={{qtd_piquetes:1,area_ativa_ha:20,ua_total:18,ua_por_ha_atual:0.9,ua_por_ha_suportada:1.2,ultima_movimentacao_em:'10/12/2026'}}/><Piquetes piquetes={piquetes}/><IA/><Alertas alertas={[{tipo:'atencao',titulo:'Conferir lotação',detalhe:'Verifique a última movimentação no piquete Baixada.'}]}/></div>,
  finance:<Finance/>,feed:<Feed/>,food:<Food/>,meat:<Meat lang="pt"/>,cfo:<CFO/>,timeline:<Timeline/>,upload:<Upload tipo="auto"/>,
- rtv:<div className="bg-[#eef4ef] text-[#173222] p-6"><Rtv/></div>,coop:<Coop/>,admin:<PainelCampanha/>,
+ rtv:<div className="bg-[#eef4ef] text-[#173222] p-6"><Rtv/></div>,coop:<Coop/>,admin:<><h1>NURA Audiovisual</h1><Biblioteca perfil="master" lang="pt" itens={window.aulas}/><PainelCampanha/></>,
  director:<div className="grid grid-cols-[300px_1fr] gap-6"><aside className="bg-[#173828] p-5 rounded-xl"><h1 className="font-bold text-2xl">NURA</h1>__NAV__</aside><Director/></div>
 };
 window.plan='basico';

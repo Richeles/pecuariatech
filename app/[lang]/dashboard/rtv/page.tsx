@@ -1,4 +1,3 @@
-import { CardEducadora } from "@/app/dashboard/educadora/Painel";
 import { redirect } from "next/navigation";
 import { createSSRClient } from "@/app/lib/supabase/server";
 import RtvDashboardClient from "@/app/dashboard/rtv/RtvDashboardClient";
@@ -44,7 +43,6 @@ export default async function RtvDashboardPage({
         <h1 className="mt-3 text-3xl font-black">Painel RTV</h1>
         <p className="mt-2 text-sm text-green-100/80">Olá, {rtv.nome}. Aqui estão sua carteira e suas atividades comerciais.</p>
       </header>
-      <CardEducadora perfil="rtv" es={safeLang === "es"} />
       <RtvDashboardClient lang={safeLang} />
     </main>
   );

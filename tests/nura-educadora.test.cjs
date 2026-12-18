@@ -62,6 +62,8 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   master=true;
   assert.match(await abrir("master"),/#master\./);
   assert.deepEqual((await biblioteca("master")).map(a=>a.id),[16,19]);
+  assert.equal((await biblioteca("master",0)).length,23);
+  assert.deepEqual(await biblioteca("plano",0),[]);
   assert.equal((await biblioteca("master",6)).length,19);
   assert.deepEqual(await biblioteca("master",10),[]);
   assert.equal(await campanha("publicar"),null);
@@ -70,9 +72,26 @@ test("Aulas por perfil e publicação restrita ao Master", async () => {
   assert.equal(await campanha("privar"),false);
 });
 
-test("prévia restrita ao painel administrativo",()=>{
+test("Acesso único e página independente",()=>{
   const sidebar=readFileSync("app/dashboard/components/Sidebar.tsx","utf8");
-  assert.doesNotMatch(sidebar,/perfil="master"|Prévia geral/);
-  assert.match(sidebar,/!isAdmin && !isRtv && !loading && temAula/);
-  assert.match(readFileSync("app/dashboard/admin/page.tsx","utf8"),/<PainelCampanha/);
+  assert.doesNotMatch(sidebar,/perfil="master"|admin#educadora|<Aula /);
+  assert.match(sidebar,/NEXT_PUBLIC_NURA_EDUCADORA === "1" && !isAdmin/);
+  assert.match(sidebar,/temAula && plano !== "starter"/);
+  const admin=readFileSync("app/dashboard/admin/page.tsx","utf8");
+  assert.ok(admin.includes("NURA Audiovisual")&&admin.indexOf("NURA Audiovisual")<admin.indexOf("NURA Executiva"));
+  assert.doesNotMatch(admin,/<PainelCampanha/);
+  const page=readFileSync("app/[lang]/nura-audiovisual/page.tsx","utf8");
+  assert.match(page,/perfil === "master" && <PainelCampanha/);
+  assert.doesNotMatch(page,/Sidebar/);
+});
+
+test("Catálogo completo e nove funções preventivas",()=>{
+  const src=readFileSync("app/dashboard/educadora/guia.ts","utf8");
+  const out={};
+  new Function("exports",ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(out);
+  assert.deepEqual(out.modulos.flatMap(m=>m.aulas).sort((a,b)=>a-b),Array.from({length:23},(_,i)=>i+1));
+  const prev=out.modulos.find(m=>m.aulas.includes(17));
+  const nav=readFileSync("app/dashboard/rebanho/components/NuraRebanhoNavigation.tsx","utf8");
+  assert.deepEqual(prev.guia.map(g=>g[0]),Array.from(nav.matchAll(/label: "([^"]+)"/g),m=>m[1]));
+  for(const item of out.modulos) if(item.rota) assert.ok(require("node:fs").existsSync("app/[lang]/"+item.rota+"/page.tsx"),item.rota);
 });

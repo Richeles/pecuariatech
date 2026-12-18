@@ -72,7 +72,7 @@ const trilha: [number,string,string,string,string][] = [
   [6,"Meat Intelligence · rendimento de carcaça","No Dominus, entre em Engorda e clique em Meat Intelligence. Escolha o lote em Comparar lotes.","Em Dados e fotos, confira o peso vivo e o peso de carcaça quente do mesmo grupo.","Volte a Comparar lotes. Se o peso vivo foi de cinco mil quilos e a carcaça somou dois mil e setecentos, o rendimento foi de cinquenta e quatro por cento."],
   [7,"Cooperativa · acompanhar convites","Em Pacote e pagamento, confira o pacote ativo e as vagas.","Abra Carteira e convites. Confira o destinatário e veja se já há convite para ele.","Compare os convites com as ativações antes de reenviar."],
   [8,"RTV · indicação e carteira","Em Meu link individual de indicação, clique em Copiar link.","Confira o Funil das minhas indicações. Uma indicação ainda não confirma a venda.","Abra Minha carteira e confira Assinaturas atribuídas. Use Registrar atividade para anotar o contato."],
-  [9,"Master · revisar antes de publicar","Em Admin Master, abra NURA Educadora 360°. Escolha a prévia do perfil.","Confira o roteiro e assista à prévia no estúdio. Revise a legenda, o áudio e cada clique.","Mantenha as aulas privadas. Use apenas material comercial aprovado em campanhas externas."],
+  [9,"Master · revisar antes de publicar","No Painel Master, abra NURA Audiovisual. Escolha a prévia do perfil.","Confira o roteiro e assista à prévia no estúdio. Revise a legenda, o áudio e cada clique.","Mantenha as aulas privadas. Use apenas material comercial aprovado em campanhas externas."],
   [2,"NURA Rebanho · prevenção","Em Rebanho, abra a Nura Preventiva. Ela reúne alertas e mostra o que ainda precisa ser conferido.","Clique em Vacinação. Compare o brinco e a data com a ficha do animal. Um registro ausente não prova que a vacina está atrasada.","Abra Clima e conforto e confira a atualização. Depois, em Dados pendentes, veja o que falta para a análise."],
   [2,"Pastagem · inteligência biológica","Abra Pastagem e confira a lotação. Veja se os animais continuam nos piquetes indicados.","A inteligência biológica usa os registros disponíveis. Se faltam dados de clima ou recuperação do pasto, a análise pode ficar incompleta.","Confira os alertas e visite o piquete antes de movimentar o lote. Conexão ativa, por si só, não garante pasto disponível."],
   [9,"NURA Executiva · decisão do Master","No painel Master, abra a Nura Executiva. Comece por Auditoria das fontes.","Consulte a Controladoria financeira. Confira o período e veja quais registros sustentam os valores.","Em Consultoria Nura, pergunte o que precisa de revisão. A Nura recomenda. A decisão continua com a diretoria."],
@@ -86,6 +86,9 @@ export async function biblioteca(perfil: Perfil, previa?: number) {
   const autorizado = await escopo(perfil);
   if (!autorizado || (previa !== undefined && autorizado !== "master")) return [];
   const nivel = autorizado === "master" ? (previa ?? 9) : autorizado;
+  if (autorizado === "master" && previa === 0) {
+    return trilha.map(([minimo,titulo,...passos],i)=>({id:i+1,titulo,passos,minimo,versao:i>=21?2:1}));
+  }
   if (!Number.isInteger(nivel) || nivel < 2 || nivel > 9) return [];
   return trilha.flatMap(([minimo,titulo,...passos],i) =>
     (nivel <= 6 ? minimo <= nivel : minimo === nivel || (nivel<=8 && minimo<=6))

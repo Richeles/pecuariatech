@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getModulesForPlan } from "@/app/lib/planos";
 
-import { Aula } from "@/app/dashboard/educadora/Painel";
 
 const pecuariaTheme = {
   sidebar: {
@@ -25,7 +24,6 @@ const allItems = [
   { labelPT: "Engorda", labelES: "Engorde", href: "/engorda", icon: "⚡" },
   { labelPT: "Planilha Operacional", labelES: "Hoja de Cálculo", href: "/planilha-operacional", icon: "📊" },
   { labelPT: "Linha do Tempo", labelES: "Línea de Tiempo", href: "/linha-do-tempo", icon: "⏳" },
-  // NURA removida permanentemente
   { labelPT: "Planos", labelES: "Planes", href: "/assinatura/plano", icon: "🔒" },
 ];
 
@@ -85,9 +83,14 @@ export default function Sidebar({
         return allowedModules.includes(item.href);
       });
 
-  const aulas = process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" &&
-    !isAdmin && !isRtv && !loading && temAula && plano && plano !== "starter"
-      ? <Aula perfil="plano" es={lang === "es"} /> : null;
+  const aulas = process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && !isAdmin &&
+    (isRtv || (!loading && (gestorCooperativa || (temAula && plano !== "starter")))) ? (
+      <Link href={`/${lang}/nura-audiovisual${isRtv ? "?perfil=rtv" : gestorCooperativa ? "?perfil=cooperativa" : ""}`}
+        prefetch={false} onClick={() => setMobileOpen(false)}
+        className="flex min-h-12 items-center gap-3 rounded-xl px-4 py-3 font-bold text-emerald-200 hover:bg-[#214734]">
+        <span aria-hidden="true">▷</span> NURA Audiovisual
+      </Link>
+    ) : null;
   const isDominus = plano === "dominus";
 
   return (
@@ -201,7 +204,7 @@ export default function Sidebar({
                     <span className="font-medium">Equipe RTV</span>
                   </Link>
                 )}
-                {isAdmin && (process.env.NEXT_PUBLIC_NURA_EDUCADORA==="1" || process.env.NEXT_PUBLIC_VERCEL_ENV==="preview") && <Link className="block px-4 py-3 font-bold text-emerald-200" href={`/${lang}/dashboard/admin#educadora`} onClick={()=>setMobileOpen(false)}>▷ NURA Audiovisual</Link>}
+
               {aulas}
               </nav>
               {!isDominus && !isAdmin && !isRtv && plano !== "master" && !loading && (
@@ -318,7 +321,7 @@ export default function Sidebar({
                 <span className="font-medium">Equipe RTV</span>
               </Link>
             )}
-            {isAdmin && (process.env.NEXT_PUBLIC_NURA_EDUCADORA==="1" || process.env.NEXT_PUBLIC_VERCEL_ENV==="preview") && <Link className="block px-4 py-3 font-bold text-emerald-200" href={`/${lang}/dashboard/admin#educadora`} onClick={()=>setMobileOpen(false)}>▷ NURA Audiovisual</Link>}
+
               {aulas}
           </div>
         </nav>
