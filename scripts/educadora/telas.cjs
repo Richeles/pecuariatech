@@ -54,6 +54,8 @@ async function run(){
  await open('meat','premium_dominus');
  if(await p.locator('select').count()){
    await p.locator('select').first().selectOption('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa');
+   await p.getByText('54%',{exact:true}).first().waitFor();
+   await shot('painel','Meat Intelligence 360°');
    await shot('escolher',null,'select');await shot('rende','Rendimento de carcaça quente');
    await shot('compara','Comparar lotes');
    await p.getByText('Dados e fotos',{exact:true}).click();
@@ -108,7 +110,7 @@ async function run(){
  await open('director');await shot('audit','Auditoria das fontes');await shot('controle','Controladoria financeira');await shot('chat','Consultoria NURA');
  if(await p.locator('textarea').count())await p.locator('textarea').first().fill('Quais registros ainda preciso conferir antes de fechar o mês?');
  await shot('chatbox',null,'textarea');
- for(const file of fs.readdirSync('estudio'))if(!['historico','qual','rom','escala','gordura','dieta','bonus','custo','saldo','baixar','abrir','fotoLocal'].includes(file.split('.')[0]))fs.unlinkSync('estudio/'+file);
+ for(const file of fs.readdirSync('estudio'))if(!['painel','historico','qual','rom','escala','gordura','dieta','bonus','custo','saldo','baixar','abrir','fotoLocal'].includes(file.split('.')[0]))fs.unlinkSync('estudio/'+file);
  fs.writeFileSync('estudio/telas.json',JSON.stringify(screens));
  }finally{await browser.close()}
 }

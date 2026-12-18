@@ -201,7 +201,8 @@ export default function Sidebar({
                     <span className="font-medium">Equipe RTV</span>
                   </Link>
                 )}
-                {aulas}
+                {isAdmin && (process.env.NEXT_PUBLIC_NURA_EDUCADORA==="1" || process.env.NEXT_PUBLIC_VERCEL_ENV==="preview") && <Link className="block px-4 py-3 font-bold text-emerald-200" href={`/${lang}/dashboard/admin#educadora`} onClick={()=>setMobileOpen(false)}>▷ NURA Audiovisual</Link>}
+              {aulas}
               </nav>
               {!isDominus && !isAdmin && !isRtv && plano !== "master" && !loading && (
                 <Link
@@ -317,7 +318,8 @@ export default function Sidebar({
                 <span className="font-medium">Equipe RTV</span>
               </Link>
             )}
-            {aulas}
+            {isAdmin && (process.env.NEXT_PUBLIC_NURA_EDUCADORA==="1" || process.env.NEXT_PUBLIC_VERCEL_ENV==="preview") && <Link className="block px-4 py-3 font-bold text-emerald-200" href={`/${lang}/dashboard/admin#educadora`} onClick={()=>setMobileOpen(false)}>▷ NURA Audiovisual</Link>}
+              {aulas}
           </div>
         </nav>
 

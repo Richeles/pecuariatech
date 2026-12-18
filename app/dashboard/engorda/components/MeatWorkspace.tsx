@@ -185,9 +185,12 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
     return registro ? [{ registro, bloco: "ABC"[i], ...indicadoresCarcaca(registro) }] : [];
   });
 
+  const vivo=registros.reduce((s,x)=>s+x.registro.peso_vivo_kg,0);
+  const quente=registros.reduce((s,x)=>s+x.registro.carcaca_kg,0);
+  const processados=registros.reduce((s,x)=>s+x.registro.recebidos-x.registro.descarte_frigorifico,0);
   return (
     <main className="min-h-screen bg-[#102d21] p-4 text-emerald-50 sm:p-6">
-      <div className="mx-auto grid max-w-7xl gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className="mx-auto grid max-w-[1480px] gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <aside className={card + " self-start lg:sticky lg:top-5"}>
           <Link href={"/" + lang + "/dashboard/engorda"} className="text-sm font-bold text-emerald-200 underline">Voltar à Engorda</Link>
           <nav aria-label="Meat Intelligence" className="grid gap-1">
@@ -199,7 +202,24 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
           </nav>
         </aside>
         <div className="min-w-0 space-y-5">
-          <header className={card}><h1 className="text-3xl font-black">Meat Intelligence</h1></header>
+          <header className={card}>
+            <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">NURA · Engorda</p>
+            <h1 className="text-3xl font-black">Meat Intelligence 360°</h1>
+            {dados && !carregando && aba==="Comparar lotes" && <>
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+                {[
+                  ["Lotes disponíveis",String(dados.lotes.length)],
+                  ["Processados",processados?numero.format(processados):"—"],
+                  ["Carcaça quente",quente?numero.format(quente)+" kg":"—"],
+                  ["Rendimento conjunto",vivo?numero.format(100*quente/vivo)+"%":"—"]
+                ].map(([titulo,valor])=><div className="rounded-xl border border-emerald-800 bg-[#0b291f] p-4" key={titulo}>
+                  <p className="text-sm text-emerald-100">{titulo}</p>
+                  <p className="mt-2 text-2xl font-bold text-emerald-300">{valor}</p>
+                </div>)}
+              </div>
+              <p className="text-sm">{registros.length?registros.length+" de "+ids.length+" lotes selecionados com apuração. O rendimento usa a soma dos pesos de carcaça dividida pela soma dos pesos vivos.":"Os indicadores aparecem após selecionar um lote com romaneio salvo."}</p>
+            </>}
+          </header>
           {erro && <p role="alert" className="text-amber-200">{erro}</p>}
           {mensagem && <p role="status">{mensagem}</p>}
           {carregando && <p role="status">Consultando lotes…</p>}
@@ -219,9 +239,19 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
                   </select>
                 </label>)}
               </div>
-              {!dados.lotes.length && <p className="text-sm">Cadastre um lote na Engorda para começar.</p>}
+              {!dados.lotes.length && <Link href={"/"+lang+"/dashboard/engorda"} className={botao+" inline-block"}>Cadastrar lote na Engorda →</Link>}
             </section>
           )}
+          {dados && !carregando && aba==="Comparar lotes" && <section className={card}>
+            <h2 className="text-xl font-bold">Do lote ao resultado</h2>
+            <div className="grid gap-3 md:grid-cols-3">
+              {([["Dados e fotos","01 · Romaneio","Pesos, descartes e fotos da carcaça e do corte."],["Qualidade","02 · Laudo e marmoreio","Escala, nota, peso frio, pH e resultado sobre o custo."],["Dossiê","03 · Origem do lote","Confira brincos, origem e datas de entrada."]] as const).map(([destino,titulo,detalhe])=>
+                <button key={titulo} type="button" className="rounded-xl border border-emerald-700 p-4 text-left hover:bg-emerald-900" onClick={()=>setAba(destino)}>
+                  <strong className="text-emerald-300">{titulo} →</strong>
+                  <span className="mt-2 block text-sm">{detalhe}</span>
+                </button>)}
+            </div>
+          </section>}
           {dados && !carregando && aba === "Comparar lotes" && !!ids.length && (
             <section className={card}>
               <h2 className="text-xl font-bold">Rendimento e descarte por lote</h2>

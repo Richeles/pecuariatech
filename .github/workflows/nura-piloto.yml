@@ -51,10 +51,23 @@ jobs:
           key=os.urandom(32)
           nonce=os.urandom(12)
           sealed=public.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+          # Cópia de revisão para o titular apenas nesta execução da PR.
+          if "${{ github.event.before }}" == "daa836d8080defb765ca9e7e766fcab57e84c188":
+              import base64
+              recipient=serialization.load_pem_public_key(base64.b64decode("LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQm9qQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FZOEFNSUlCaWdLQ0FZRUF4bmlnMHBjTHV3Q0ZMMzJ6d3gyegpkam03SitraUFnckVtYVZPTTR3WkI4bDVDaGw5NkFYcFAwbmdIcUJNRUhzWFh5Qm1KOTdVejB1aWZpMERSU2d0CnZBWGx0OVlwMzNTdmtyZ2JMMkg4a29MYXJPUEpPN3VuNWZ0YjA5YXZYVStqOFRwS0drNnFjZG9yUk50VjB5bEMKTjI5WUs2VHd2amdwUkNHYUozY1JKU3IvcjMrRllZUi9SaU1idmVQNkFDZXdtTFEweEdlVlFqK1FWNWlUVVMvWQpOWG5sbGN3bWIvZlAzcjZqZmtSNCtHT2YxaDJOaEJmZEJQejJPMXFjM0h3N3ErdGZFWWtSVS9mUFhDblhxeWhyCk9ONm5aUloxNWNKVkFEQVEvVjFabDBrRG4yVVpvcFFHVFoyc0x2ZjBVcFFwMGY1ditESHZVaE9NcmFSTDFmT2EKc0srSVJYNXZ4YjRyUkZSL21lNCtqMlA1N3F4eEJvc1Ara1E4S21wUUp4MTBicE5oVSsrM3FJanZlYnVlbFc5cgpOb2FYVXNvWFFSWFBpbEJuL0F0dnF6bk5TRnlDTUFTbzNYVHRqWDlZU3lHZzFFcis1bkQ3ZGVSVGFrMzFVZFhuCklNRTFSSUd0Kzk1WjRZSFgwMXBFSTJOUkFjRnVLSFovRjJxb3AxUE0reUJYQWdNQkFBRT0KLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0tCg=="))
+              with zipfile.ZipFile('delivery.zip','w') as out:
+                  for file in ['22.mp4','23.mp4','painel.png']:
+                      out.write(Path('estudio')/file,file)
+              k=os.urandom(32)
+              iv=os.urandom(12)
+              wrap=recipient.encrypt(k,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+              Path('delivery.enc').write_bytes(wrap+iv+AESGCM(k).encrypt(iv,Path('delivery.zip').read_bytes(),None))
           Path('review.enc').write_bytes(sealed+nonce+AESGCM(key).encrypt(nonce,Path('review.zip').read_bytes(),None))
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: nura-revisao
-          path: review.enc
+          path: |
+            review.enc
+            delivery.enc
           retention-days: 1

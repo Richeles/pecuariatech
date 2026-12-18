@@ -32,7 +32,7 @@ type Props = { perfil: Exclude<Perfil,"master">; es?: boolean };
 const perfis = ["Básico","Profissional","Ultra","Empresarial","Dominus 360°","Cooperativa","RTV","Admin Master"];
 
 function Biblioteca({perfil, es=false}: {perfil:Perfil; es?:boolean}) {
-  const [previa, mudar] = useState(9);
+  const [previa, mudar] = useState(6);
   const [aulas, carregar] = useState<Awaited<ReturnType<typeof biblioteca>> | null>(null);
   const [indice, selecionar] = useState(0);
   const [passo, avancar] = useState(0);
@@ -107,7 +107,7 @@ export function CardEducadora({perfil,es=false}:Props) {
 function Estudio(){
   const [url, definir]=useState("");
   useEffect(()=>()=>{if(url) URL.revokeObjectURL(url)},[url]);
-  return <details className="mt-4">
+  return <details open className="mt-4">
     <summary className="cursor-pointer font-bold">Estúdio audiovisual · revisão</summary>
     <label className="my-3 block text-sm">Prévia de MP4 neste dispositivo. O arquivo não é enviado.
       <input type="file" accept="video/mp4" className="mt-2 block w-full" onChange={e=>{
@@ -133,7 +133,7 @@ export function PainelCampanha(){
     try {estado(await campanha(publicar?"publicar":publica?"privar":"consultar"))} catch {estado(null)} finally {aguarde(false)}
   }
   return <section className="rounded-2xl border border-emerald-700 bg-[#103729] p-5 text-white">
-    <h2 className="text-xl font-bold">NURA Educadora 360°</h2>
+    <h2 id="educadora" className="scroll-mt-8 text-xl font-bold">NURA Educadora 360°</h2>
     <p className="text-sm text-emerald-100">Governança audiovisual e capacitação</p>
     <Biblioteca perfil="master"/>
     <Estudio/>
