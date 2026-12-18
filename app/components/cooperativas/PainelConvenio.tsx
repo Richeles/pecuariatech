@@ -203,8 +203,8 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
       {!admin && pacote && (
         <nav aria-label="Seções da cooperativa" className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold text-emerald-200">
           <a className="underline underline-offset-4" href="#pacote">Pacote e pagamento</a>
-          {process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <Link prefetch={false}
-            className="underline underline-offset-4" href={`/${lang}/nura-audiovisual?perfil=cooperativa`}>▷ NURA Audiovisual</Link>}
+          {process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <Link prefetch={false} target="_blank" rel="noopener noreferrer" title="Abrir em outra aba"
+            className="underline underline-offset-4" href={`/${lang}/nura-audiovisual?perfil=cooperativa`}>▷ NURA Audiovisual ↗</Link>}
           <a className="underline underline-offset-4" href="#carteira">Carteira e convites</a>
           {ativo && carteira?.acompanhamento && <a className="underline underline-offset-4" href="#acompanhamento">Acompanhamento</a>}
         </nav>
