@@ -119,6 +119,19 @@ async function run(){
    await p.locator('input[accept*="webp"]').setInputFiles({name:'cor.png',mimeType:'image/png',buffer:Buffer.from(pixels,'base64')});
    await p.locator('canvas').click();await p.getByText(/50,0% de pixels/).waitFor();
    console.log("OK laudo, cálculo, isolamento, foto");
+   await p.evaluate(()=>{
+    const original=window.fetch;
+    window.fetch=(url,opts)=>String(url).includes('/engorda/animais?')?Promise.resolve(Response.json({associations:[{id:"a17",animal:"A17",origem:"Piquete 1"}]})):original(url,opts);
+   });
+   await p.getByText(/Meta de venda · mercado/).click();
+   await p.getByLabel('Mercado de destino').selectOption({label:'Japão'});
+   await p.getByLabel('Carcaça ou corte').selectOption({label:'Ancho'});
+   await p.getByLabel('Qualidade desejada').fill('Faixa indicada no contrato');
+   await p.getByLabel('Lote da meta').selectOption({label:'Baixada'});
+   await p.getByLabel(/Rebanho e Pastagem · vínculo/).selectOption('a17');
+   await p.getByText('Guardar meta nesta aba').click();
+   await p.getByText(/Abrir qualidade de Baixada/).click();
+   console.log("OK meta, destino comercial e vínculo A17");
  }
  await open('cfo','ultra');await shot('cfo','CFO Inteligente');await shot('radar',/Radar Financeiro/);await shot('recomenda',/Recomendação Executiva/);
  await open('timeline','ultra');await shot('tempo','Linha do Tempo Operacional');await shot('evento','Pesagem · A17');await shot('eventos','Eventos e alterações registradas');

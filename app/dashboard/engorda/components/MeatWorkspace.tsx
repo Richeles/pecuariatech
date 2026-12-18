@@ -186,6 +186,16 @@ export default function MeatWorkspace({ lang, titular }: { lang: "pt" | "es"; ti
   });
 
   const [destino,verDestino]=useState(false);
+  const [novo,retorno]=useState("");
+  useEffect(()=>{
+    if(!dados)return;
+    const url=new URL(window.location.href);
+    const id=url.searchParams.get("novo");
+    if(!id||!dados.lotes.some(l=>l.id===id))return;
+    url.searchParams.delete("novo");
+    window.history.replaceState(window.history.state,"",url);
+    retorno(id);setSelecao([id,"",""]);setAba("Qualidade");verDestino(true);
+  },[dados]);
   const vivo=registros.reduce((s,x)=>s+x.registro.peso_vivo_kg,0);
   const quente=registros.reduce((s,x)=>s+x.registro.carcaca_kg,0);
   const processados=registros.reduce((s,x)=>s+x.registro.recebidos-x.registro.descarte_frigorifico,0);
@@ -245,7 +255,7 @@ export default function MeatWorkspace({ lang, titular }: { lang: "pt" | "es"; ti
                 <p>Você ainda não tem lotes na Engorda. Para conferir uma foto do corte ou a escala do laudo, não precisa cadastrar bovinos.</p>
                 <div className="flex flex-wrap gap-3">
                   {aba!=="Qualidade" && <button type="button" className={botao} onClick={()=>setAba("Qualidade")}>Conferir marmoreio sem lote</button>}
-                  <Link href={"/"+lang+"/dashboard/engorda"} className="rounded-lg border border-emerald-500 px-4 py-2 text-sm font-bold">Cadastrar lote na Engorda →</Link>
+                  <Link href={"/dashboard/engorda/novo?meat="+lang} className="rounded-lg border border-emerald-500 px-4 py-2 text-sm font-bold">Cadastrar lote na Engorda →</Link>
                 </div>
               </>}
               {aba==="Qualidade" && !carregando && ids.some(id=>!registros.some(x=>x.registro.engorda_id===id)) &&
@@ -355,7 +365,7 @@ export default function MeatWorkspace({ lang, titular }: { lang: "pt" | "es"; ti
             <button type="button" className="text-left text-lg font-bold text-emerald-200" aria-expanded={destino}
              onClick={()=>verDestino(!destino)}>{destino?"−":"+"} Meta de venda · mercado, corte e qualidade</button>
             <p className="text-sm">Defina o que seu comprador exige antes do abate. Você pode começar sem lote.</p>
-            <div hidden={!destino}><Meta key={titular} titular={titular} lotes={dados.lotes} lang={lang}
+            <div hidden={!destino}><Meta novo={novo} key={titular} titular={titular} lotes={dados.lotes} lang={lang}
               selecionar={id=>{setPrevia(null);setLoteEdicao(id);setSelecao([id,"",""]);setAba("Qualidade");window.scrollTo(0,0)}}/></div>
           </section>}
           {dados && <div hidden={aba !== "Qualidade" || carregando}>
@@ -371,9 +381,9 @@ export default function MeatWorkspace({ lang, titular }: { lang: "pt" | "es"; ti
 
 const mercados=["Brasil","União Europeia","Estados Unidos","Japão","Coreia do Sul","Outros mercados asiáticos","Outro mercado"];
 const cortes=["Carcaça","Contrafilé","Ancho","Picanha","Filé-mignon","Outro corte"];
-type Alvo={mercado:string;corte:string;padrao:string;criterio:string;lote:string};
-const vazio:Alvo={mercado:"",corte:"",padrao:"",criterio:"",lote:""};
-function Meta({titular,lotes,lang,selecionar}:{titular?:string;lotes:Lote[];lang:string;selecionar:(id:string)=>void}){
+type Alvo={mercado:string;corte:string;padrao:string;criterio:string;lote:string;vinculo:string};
+const vazio:Alvo={mercado:"",corte:"",padrao:"",criterio:"",lote:"",vinculo:""};
+function Meta({novo,titular,lotes,lang,selecionar}:{novo:string;titular?:string;lotes:Lote[];lang:string;selecionar:(id:string)=>void}){
  const [meta,set]=useState(vazio);
  const [aviso,msg]=useState("");
  const [salva,marcar]=useState(false);
@@ -387,10 +397,31 @@ function Meta({titular,lotes,lang,selecionar}:{titular?:string;lotes:Lote[];lang
    }
   }catch{msg("O navegador não permite recuperar a meta nesta aba.")}
  },[chave,titular]);
- function alterar(k:keyof Alvo,v:string){set({...meta,[k]:v});marcar(false);msg("")}
+ function alterar(k:keyof Alvo,v:string){set({...meta,[k]:v,...(k==="lote"?{vinculo:""}:{})});marcar(false);msg("")}
+ useEffect(()=>{
+  if(novo){set(m=>({...m,lote:novo,vinculo:""}));marcar(false);msg("Novo lote selecionado. Confira a meta e guarde para confirmar o vínculo.")}
+ },[novo]);
+ const [fontes,origens]=useState<{id:string;animal:string|null;origem:string|null}[]>([]);
+ const [status,info]=useState("");
+ useEffect(()=>{
+  const c=new AbortController();
+  origens([]);info("");
+  if(!meta.lote)return;
+  info("Consultando vínculos do lote…");
+  fetch("/api/engorda/animais?visao=meat-intelligence&lote_id="+encodeURIComponent(meta.lote),{cache:"no-store",signal:c.signal})
+   .then(async r=>{if(!r.ok)throw Error();return r.json()})
+   .then(x=>{
+    if(c.signal.aborted)return;
+    if(!Array.isArray(x.associations))throw Error();
+    origens(x.associations);
+    info(x.proximo_cursor?"Exibindo os primeiros 100 vínculos. Confira os demais no Dossiê.":x.associations.length?"":"Sem vínculo individual registrado. É possível manter a meta para o lote.");
+   }).catch(()=>{if(!c.signal.aborted)info("Vínculos indisponíveis. Confira o Dossiê.")});
+  return ()=>c.abort();
+ },[meta.lote]);
  const alvo=lotes.find(l=>l.id===meta.lote);
  function salvar(){
   if(!meta.mercado||!meta.corte||!meta.criterio.trim())return msg("Escolha o mercado e o corte e informe o objetivo de qualidade.");
+  if(meta.vinculo&&!fontes.some(x=>x.id===meta.vinculo))return msg("Revise o vínculo do bovino com o lote.");
   if(meta.lote&&!alvo)return msg("Selecione um lote disponível.");
   try{
    if(titular)sessionStorage.setItem(chave,JSON.stringify(meta));
@@ -408,14 +439,21 @@ function Meta({titular,lotes,lang,selecionar}:{titular?:string;lotes:Lote[];lang
    <label className="grid gap-1">Lote da meta<select className={campo} value={alvo?meta.lote:""} onChange={e=>alterar("lote",e.target.value)}>
     <option value="">Vincular depois</option>{lotes.map(x=><option key={x.id} value={x.id}>{x.lote||x.id}</option>)}</select></label>
   </div>
+  {alvo&&<div><p className="text-sm">{status}</p>
+   {!!fontes.length&&<label className="grid gap-1">Rebanho e Pastagem · vínculo de referência
+    <select value={meta.vinculo} className={campo} onChange={e=>alterar("vinculo",e.target.value)}>
+     <option value="">Lote inteiro</option>
+     {fontes.map(x=><option key={x.id} value={x.id}>{x.animal||"Sem brinco"} · {x.origem||"Origem pendente"}</option>)}
+    </select></label>}
+  </div>}
   <p className="text-sm">A meta fica nesta aba até você fechá-la. Uma nova meta substitui a anterior. Confirme os critérios com o comprador. A escolha não comprova a habilitação para exportar.</p>
   <div className="flex flex-wrap items-center gap-3">
    <button type="button" className={botao} onClick={salvar}>Guardar meta nesta aba</button>
    {salva&&alvo&&<button type="button" className={botao} onClick={()=>selecionar(alvo.id)}>Abrir qualidade de {alvo.lote||alvo.id}</button>}
-   {salva&&!alvo&&<Link href={"/"+lang+"/dashboard/engorda"} className="underline">Cadastrar lote na Engorda</Link>}
+   {salva&&!alvo&&<Link href={"/dashboard/engorda/novo?meat="+lang} className="underline">Cadastrar lote na Engorda</Link>}
    <button type="button" className="underline" onClick={()=>{set(vazio);marcar(false);msg("");try{if(titular)sessionStorage.removeItem(chave)}catch{msg("Feche a aba para apagar a meta.")}}}>Limpar meta</button>
   </div>
   <p role="status">{aviso}</p>
-  {salva&&<p>{meta.mercado} · {meta.corte} · {meta.padrao||"Padrão a confirmar"} · {meta.criterio}. {alvo?"Em Qualidade, confira os animais e piquetes no histórico após salvar a apuração.":"Após cadastrar, volte nesta aba, selecione o lote correto e guarde novamente."}</p>}
+  {salva&&<p>{meta.mercado} · {meta.corte} · {meta.padrao||"Padrão a confirmar"} · {meta.criterio}. {alvo?"Em Qualidade, confira os animais e piquetes no histórico após salvar a apuração.":"Cadastre o lote pelo atalho para voltar com ele selecionado."}</p>}
  </div>
 }
