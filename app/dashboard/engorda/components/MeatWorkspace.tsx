@@ -225,6 +225,7 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
           {carregando && <p role="status">Consultando lotes…</p>}
           {dados && (aba === "Comparar lotes" || aba === "Dados e fotos" || aba === "Qualidade") && (
             <section className={card}>
+              {dados.lotes.length>0 ? <>
               <h2 className="font-bold">Selecione até três lotes</h2>
               <div className="grid gap-3 sm:grid-cols-3">
                 {selecao.map((id, i) => <label key={i} className="grid gap-1 text-sm">
@@ -239,14 +240,27 @@ export default function MeatWorkspace({ lang }: { lang: "pt" | "es" }) {
                   </select>
                 </label>)}
               </div>
-              {!dados.lotes.length && <Link href={"/"+lang+"/dashboard/engorda"} className={botao+" inline-block"}>Cadastrar lote na Engorda →</Link>}
+              </> : <>
+                <p>Você ainda não tem lotes na Engorda. Para conferir uma foto do corte ou a escala do laudo, não precisa cadastrar bovinos.</p>
+                <div className="flex flex-wrap gap-3">
+                  {aba!=="Qualidade" && <button type="button" className={botao} onClick={()=>setAba("Qualidade")}>Conferir marmoreio sem lote</button>}
+                  <Link href={"/"+lang+"/dashboard/engorda"} className="rounded-lg border border-emerald-500 px-4 py-2 text-sm font-bold">Cadastrar lote na Engorda →</Link>
+                </div>
+              </>}
+              {aba==="Qualidade" && !carregando && ids.some(id=>!registros.some(x=>x.registro.engorda_id===id)) &&
+                <div className="space-y-2">
+                  <p>Para vincular a ficha ao lote, salve o romaneio em Dados e fotos.</p>
+                  {ids.filter(id=>!registros.some(x=>x.registro.engorda_id===id)).map(id=>
+                    <button className={botao+" mr-2"} key={id} type="button" onClick={()=>{setLoteEdicao(id);setPrevia(null);setAba("Dados e fotos")}}>Preencher romaneio · {nomeLote(id)}</button>)}
+                </div>}
+              {aba==="Dados e fotos" && !loteAtual && dados.lotes.length>0 && <p>Escolha um lote acima para preencher o romaneio.</p>}
             </section>
           )}
           {dados && !carregando && aba==="Comparar lotes" && <section className={card}>
             <h2 className="text-xl font-bold">Do lote ao resultado</h2>
             <div className="grid gap-3 md:grid-cols-3">
               {([["Dados e fotos","01 · Romaneio","Pesos, descartes e fotos da carcaça e do corte."],["Qualidade","02 · Laudo e marmoreio","Escala, nota, peso frio, pH e resultado sobre o custo."],["Dossiê","03 · Origem do lote","Confira brincos, origem e datas de entrada."]] as const).map(([destino,titulo,detalhe])=>
-                <button key={titulo} type="button" className="rounded-xl border border-emerald-700 p-4 text-left hover:bg-emerald-900" onClick={()=>setAba(destino)}>
+                <button key={titulo} type="button" className="rounded-xl border border-emerald-700 p-4 text-left hover:bg-emerald-900" onClick={()=>{setAba(destino);window.scrollTo(0,0)}}>
                   <strong className="text-emerald-300">{titulo} →</strong>
                   <span className="mt-2 block text-sm">{detalhe}</span>
                 </button>)}

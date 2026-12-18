@@ -51,7 +51,30 @@ async function run(){
  const q=p.locator('#nura-nutricao-assistant textarea');
  if(await q.count())await q.fill('Quais dados faltam para comparar o custo das dietas do lote Baixada?');
  await shot('pergunta',null,'#nura-nutricao-assistant textarea');await shot('consultar','Consultar assistente');
+ await p.evaluate(()=>{
+   const real=window.fetch;
+   window.fetch=(url,opts)=>String(url).includes('/carcacas')?Promise.resolve(Response.json({lotes:[],registros:[],fotos:{}})):real(url,opts);
+   window.restaurar=()=>{window.fetch=real};
+ });
  await open('meat','premium_dominus');
+ await p.getByText(/02 · Laudo e marmoreio/).click();
+ await p.getByText('Marmoreio · conferência sem romaneio').waitFor();
+ await p.getByLabel('Escala do laudo').selectOption({label:'JMGA BMS'});
+ await p.getByLabel('Nota informada').fill('13');
+ await p.getByText(/BMS japonês exige/).waitFor();
+ await p.getByLabel('Nota informada').fill('8');
+ await p.getByText(/Nota dentro da faixa/).waitFor();
+   const pixels=await p.evaluate(()=>{let c=document.createElement('canvas');c.width=c.height=240;let ctx=c.getContext('2d');ctx.fillStyle='#912222';ctx.fillRect(0,0,120,240);ctx.fillStyle='#ffffff';ctx.fillRect(120,0,120,240);return c.toDataURL().split(',')[1]});
+   await p.locator('input[accept*="webp"]').setInputFiles({name:'cor.png',mimeType:'image/png',buffer:Buffer.from(pixels,'base64')});
+   await p.locator('canvas').click();await p.getByText(/50,0% de pixels/).waitFor();
+ await p.getByText('Comparar lotes',{exact:true}).click();
+ await p.getByText('Conferir marmoreio sem lote',{exact:true}).click();
+ await p.getByText(/Imagem local/).waitFor();
+ console.log('OK conta sem lote: atalho, escala e foto local');
+ await p.evaluate(()=>window.restaurar());
+ await open('home');
+ await open('meat','premium_dominus');
+ await p.locator('select').first().waitFor();
  if(await p.locator('select').count()){
    await p.locator('select').first().selectOption('aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa');
    await p.getByText('54%',{exact:true}).first().waitFor();

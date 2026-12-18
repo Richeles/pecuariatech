@@ -43,7 +43,7 @@ function validar(f:Ficha, quente:number){
  return "";
 }
 
-function Amostra(){
+function Amostra({aberta=false}:{aberta?:boolean}){
  const tela=useRef<HTMLCanvasElement>(null);
  const [aviso,msg]=useState("");
  const [pts,pontos]=useState<number[][]>([]);
@@ -65,7 +65,7 @@ function Amostra(){
    }finally{img.close()}
   }catch{if(n===seq.current)msg("Use JPG, PNG ou WebP nítido de até 12 MB.")}
  }
- return <details className="mt-4 space-y-3">
+ return <details open={aberta} className="mt-4 space-y-3">
   <summary className="cursor-pointer font-semibold">Foto do corte · leitura experimental</summary>
   <p>Use a imagem original sem reflexos. Toque no centro do músculo, longe da borda. A janela quadrada mede apenas pixels claros com pouca variação de cor. Luz e tecido conjuntivo interferem. Sem calibração para classificar marmoreio.</p>
   <label>Imagem local, sem envio<input className="block max-w-full" type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{const file=e.target.files?.[0];if(file)void carregar(file);e.target.value=""}}/></label>
@@ -100,7 +100,7 @@ export default function Qualidade({registros,nome}:{registros:ApuracaoCarcaca[];
  const [escolha,escolher]=useState("");
  const chave=(r:ApuracaoCarcaca)=>JSON.stringify([r.engorda_id,r.referencia,r.data_abate,r.frigorifico,r.peso_vivo_kg,r.carcaca_kg,r.recebidos,r.descarte_frigorifico]);
  const r=registros.find(t=>chave(t)===escolha)??registros[0];
- if(!r)return <p>Selecione um lote com apuração salva em Dados e fotos.</p>;
+ if(!r)return <ConferenciaAvulsa/>;
  const id=chave(r), ficha=fichas[id]??{};
  const erroFicha=validar(ficha,r.carcaca_kg);
  async function abrir(file:File){
@@ -173,4 +173,28 @@ function Contexto({r}:{r:ApuracaoCarcaca}){
  }
  return <div><button type="button" className={estilo} disabled={texto==="Consultando…"} onClick={consultar}>Conferir histórico do lote</button>
  <p role="status">{texto}</p></div>
+}
+
+function ConferenciaAvulsa(){
+ const [escala,definirEscala]=useState("");
+ const [nota,definirNota]=useState("");
+ const aviso=validar({escala,nota},0);
+ return <section className="space-y-4 rounded-2xl border border-emerald-700 bg-[#103729] p-5">
+  <h2 className="text-xl font-bold">Marmoreio · conferência sem romaneio</h2>
+  <p>Abra uma foto sem cadastrar bovino ou lote. A leitura experimental mostra pixels claros e não determina a nota de marmoreio.</p>
+  <Amostra aberta/>
+  <h3 className="font-bold">Conferir a nota do laudo</h3>
+  <div className="grid gap-3 sm:grid-cols-2">
+   <label className="grid gap-1">Escala do laudo
+    <select className={estilo} value={escala} onChange={e=>{definirEscala(e.target.value);definirNota("")}}>
+     <option value="">Escolha a escala</option><option>JMGA BMS</option><option>MSA</option>
+    </select>
+   </label>
+   <label className="grid gap-1">Nota informada
+    <input className={estilo} inputMode="numeric" maxLength={4} value={nota} onChange={e=>definirNota(e.target.value)}/>
+   </label>
+  </div>
+  <p role="status" className="text-emerald-100">{aviso||(nota?"Nota dentro da faixa da escala selecionada. A conferência não certifica o laudo.":"Use a escala indicada pelo frigorífico.")}</p>
+  <p className="text-sm">Foto e nota ficam somente nesta tela. Para preencher a ficha por lote, selecione um lote com apuração salva. A conferência avulsa não é transferida para a ficha.</p>
+ </section>
 }
