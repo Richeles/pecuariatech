@@ -1,46 +1,98 @@
-name: Demonstrações pt-BR sem mídia no aplicativo
+name: Narração privada NURA
 on:
   push:
     branches: [test/nura-ptbr-20261218]
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  vozes:
+  voz:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        voice: [F3, Lua]
     env:
       HF_HUB_DISABLE_XET: '1'
-      OMP_NUM_THREADS: '2'
-      TEXTO: "Eu sou a Nura. Antes de mudar o lote de piquete, confira a área disponível e a quantidade de animais. Agora, abra Pastagem e selecione Análise da Pastagem."
+      OMP_NUM_THREADS: '3'
+      MODELO: ${{ matrix.voice }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: app/dashboard/educadora
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Preparar geração local
+      - name: Preparar modelo de voz
         run: |
-          mkdir amostras
-          sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
-          pip install -q huggingface_hub onnxruntime soundfile scipy phonemizer num2words
-      - name: Lua Nova
+          mkdir estudio
+          pip install -q soundfile cryptography scipy
+          if [ "$MODELO" = "Lua" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y espeak-ng libsndfile1
+            pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
+            pip install -q huggingface_hub onnxruntime phonemizer num2words librosa truststore matplotlib
+          else
+            pip install -q supertonic
+          fi
+      - name: Gravar roteiro em trechos
         run: |
-          pip install -q torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu
-          pip install -q librosa truststore matplotlib
           python - <<'PY'
-          from huggingface_hub import snapshot_download
+          import json,sys,os,time,subprocess
           from pathlib import Path
-          import sys,os,tomllib,subprocess
-          snapshot_download('oProfM/LuaNovaV1',local_dir='lua',allow_patterns=['code/*','onnx/*'])
-          root=Path('lua/code')
-          deps=tomllib.loads((root/'pyproject.toml').read_text())['project']['dependencies']
-          print(deps)
-          print(list(Path('lua/onnx').iterdir()))
-          sys.path[:0]=[str(root/'src'),str(root)]
-          from lua_nova_v1 import OnnxSynthesizer
-          ox=OnnxSynthesizer('lua/onnx/cfm_v5_fast2.onnx','lua/onnx/bigvgan_base_ft.onnx',threads=2)
-          ox.save_wav('amostras/LuaNova.wav', ox.speak(os.environ['TEXTO']))
+          import soundfile as sf
+          from huggingface_hub import snapshot_download
+          import numpy as np
+          def baixar(nome,**kwargs):
+              for t in [0,20,55]:
+                  time.sleep(t)
+                  try:return snapshot_download(nome,**kwargs)
+                  except Exception as e:
+                      if t==55:raise
+          if os.environ["MODELO"]=="Lua":
+              baixar("oProfM/LuaNovaV1",local_dir="lua",allow_patterns=["code/*","onnx/*"])
+              sys.path[:0]=["lua/code/src","lua/code"]
+              from lua_nova_v1 import OnnxSynthesizer
+              m=OnnxSynthesizer("lua/onnx/cfm_v5_fast2.onnx","lua/onnx/bigvgan_base_ft.onnx",threads=3)
+              def voz(p,s): m.save_wav(p,m.speak(s))
+          else:
+              from supertonic import TTS
+              m=TTS(auto_download=True)
+              estilo=m.get_voice_style(voice_name=os.environ["MODELO"])
+              def voz(p,s):
+                  wav,d=m.synthesize(s,voice_style=estilo,lang="pt")
+                  m.save_audio(wav,p)
+          rows=[json.loads(line.strip().rstrip(",")) for line in Path("app/dashboard/educadora/acoes.ts").read_text().splitlines() if line.startswith("  [") and line[3].isdigit()]
+          assert len(rows)==23
+          subs={"NURA":"Nura","pH":"pê agá","Meat Intelligence":"Mít Intélidjens","π":"pi","CSV":"cê ésse vê","CFO":"cê éfe ó","RTV":"érre tê vê","Dashboard":"painel","285":"duzentos e oitenta e cinco","300":"trezentos","30 dias":"trinta dias","Admin Master":"Admín Máster","Master":"Máster","Dominus":"Dôminus"}
+          for n,row in enumerate(rows,1):
+              for i,text in enumerate(row[2:],1):
+                  for k,v in subs.items():text=text.replace(k,v)
+                  p=f"estudio/{n:02}-{i}.wav"
+                  voz(p,text)
+                  a,sr=sf.read(p)
+                  assert np.isfinite(a).all() and np.max(abs(a))>0.01 and len(a)>sr
+              print("OK aula",n,flush=True)
+          voz("estudio/exemplo.wav","Eu sou a Nura. Antes de mudar o lote de piquete, confira a área disponível e a quantidade de animais. Agora, abra Pastagem e selecione Análise da Pastagem.")
+          PY
+      - name: Proteger prévia para revisão privada
+        run: |
+          python - <<'PY'
+          from cryptography.hazmat.primitives import hashes,serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          from pathlib import Path
+          import os,zipfile
+          public=serialization.load_pem_public_key(b'-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxnig0pcLuwCFL32zwx2z\ndjm7J+kiAgrEmaVOM4wZB8l5Chl96AXpP0ngHqBMEHsXXyBmJ97Uz0uifi0DRSgt\nvAXlt9Yp33SvkrgbL2H8koLarOPJO7un5ftb09avXU+j8TpKGk6qcdorRNtV0ylC\nN29YK6TwvjgpRCGaJ3cRJSr/r3+FYYR/RiMbveP6ACewmLQ0xGeVQj+QV5iTUS/Y\nNXnllcwmb/fP3r6jfkR4+GOf1h2NhBfdBPz2O1qc3Hw7q+tfEYkRU/fPXCnXqyhr\nON6nZRZ15cJVADAQ/V1Zl0kDn2UZopQGTZ2sLvf0UpQp0f5v+DHvUhOMraRL1fOa\nsK+IRX5vxb4rRFR/me4+j2P57qxxBosP+kQ8KmpQJx10bpNhU++3qIjvebuelW9r\nNoaXUsoXQRXPilBn/AtvqznNSFyCMASo3XTtjX9YSyGg1Er+5nD7deRTak31UdXn\nIME1RIGt+95Z4YHX01pEI2NRAcFuKHZ/F2qop1PM+yBXAgMBAAE=\n-----END PUBLIC KEY-----\n')
+          with zipfile.ZipFile('review.zip','w') as z:
+              for name in Path('estudio').glob('*'): z.write(name)
+          key=os.urandom(32)
+          nonce=os.urandom(12)
+          sealed=public.encrypt(key,padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+          Path('review.enc').write_bytes(sealed+nonce+AESGCM(key).encrypt(nonce,Path('review.zip').read_bytes(),None))
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: teste-voz
-          path: amostras/*.wav
-          if-no-files-found: error
+          name: nura-${{ matrix.voice }}
+          path: review.enc
           retention-days: 1
