@@ -11,7 +11,7 @@ create table public.financeiro_arquivos_permanentes (
   check ((fase='armazenado') = (versao is not null))
 );
 alter table public.financeiro_arquivos_permanentes enable row level security;
-revoke all on public.financeiro_arquivos_permanentes from public,anon,authenticated;
+revoke all on public.financeiro_arquivos_permanentes from public,anon,authenticated,service_role;
 grant select,insert,update on public.financeiro_arquivos_permanentes to service_role;
 
 create function public.reservar_financeiro_permanente(p_titular uuid,p_sha256 text,p_tipo text,p_bytes bigint)
@@ -73,7 +73,7 @@ create table public.financeiro_conciliacao_vinculos (
   foreign key (titular,extrato_sha256) references public.financeiro_arquivos_permanentes(titular,sha256)
 );
 alter table public.financeiro_conciliacao_vinculos enable row level security;
-revoke all on public.financeiro_conciliacao_vinculos from public, anon, authenticated;
+revoke all on public.financeiro_conciliacao_vinculos from public, anon, authenticated, service_role;
 grant select, insert on public.financeiro_conciliacao_vinculos to service_role;
 
 create function public.confirmar_conciliacao_integral(
