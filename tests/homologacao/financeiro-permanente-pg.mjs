@@ -22,6 +22,8 @@ try {
   `);
   await db.exec(sql('../../supabase/migrations/20261205130000_unificar_fontes_financeiro_views.sql'));
   await db.exec('grant select on public.financeiro_movimentos_unificados_view,public.financeiro_mensal_view,public.vw_financeiro_resumo,public.financeiro_lancamentos_classificados_v2 to service_role');
+  // Replica o ACL padrão de produção (ALL para service_role nas novas tabelas).
+  await db.exec('alter default privileges grant all on tables to service_role');
   await db.exec(sql('./financeiro-permanente.sql'));
   const call=async(args=base)=> (await db.query('select public.confirmar_conciliacao_integral($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) as r',args)).rows[0].r;
   const ok=(actual,expected)=>{assert.deepEqual(actual,expected);total++};
@@ -34,6 +36,11 @@ try {
   await db.exec('set role authenticated');await assert.rejects(call());total++;
   await assert.rejects(db.query('select * from public.financeiro_conciliacao_vinculos'));total++;
   await db.exec('set role service_role');
+  for(const [table,privilege] of [
+    ['financeiro_arquivos_permanentes','DELETE'],['financeiro_arquivos_permanentes','TRUNCATE'],
+    ['financeiro_conciliacao_vinculos','DELETE'],['financeiro_conciliacao_vinculos','UPDATE'],
+    ['financeiro_conciliacao_vinculos','TRUNCATE']
+  ])ok((await db.query("select has_table_privilege('service_role',$1,$2) as allowed",['public.'+table,privilege])).rows[0].allowed,false);
   for(const [i,value] of [[0,null],[1,'malformado'],[2,null],[3,null],[4,'2026-12-20'],[5,0],[5,-1],[6,'custo'],[7,''],[8,''],[9,'Dinheiro'],[10,null],[11,'fake']])ok((await call(patch([[i,value]]))).status,'invalido');
   ok(await count(),0);
   ok((await call()).status,'evidencia_pendente');
