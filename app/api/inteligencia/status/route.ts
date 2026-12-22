@@ -1,81 +1,14 @@
-import { NextResponse } from "next/server";
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { financeiroJson, lerFluxoRegistrado } from "@/app/api/financeiro/_lib/fluxo";
 
-export async function GET() {
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
   try {
-    const cookieStore = await cookies();
-
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          getAll() {
-            return cookieStore.getAll();
-          },
-          setAll() {
-            // necessário para evitar warning SSR (não quebra)
-          },
-        },
-      }
-    );
-
-    // 🔐 REGRA Z (AUTH)
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return NextResponse.json(
-        { ok: false, reason: "no_session" },
-        { status: 401 }
-      );
-    }
-
-    // 📊 EQUAÇÃO Y (VIEW)
-    const { data, error } = await supabase
-      .from("fluxo_caixa_projetado_view")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("data", { ascending: true });
-
-    if (error) {
-      return NextResponse.json(
-        { ok: false, reason: "db_error", details: error.message },
-        { status: 500 }
-      );
-    }
-
-    // 🧠 MOTOR DE INTELIGÊNCIA
-    let risco = "SAUDAVEL";
-    let recomendacao = "MANTER_OPERACAO";
-
-    if (data && data.length > 0) {
-      const menorSaldo = Math.min(...data.map((d) => d.saldo_acumulado));
-
-      if (menorSaldo < 0) {
-        risco = "CRITICO";
-        recomendacao = "ANTECIPAR_RECEITA_OU_REDUZIR_CUSTOS";
-      } else if (menorSaldo <= 5000) {
-        risco = "ATENCAO";
-        recomendacao = "CONTROLAR_CUSTOS";
-      }
-    }
-
-    return NextResponse.json({
-      ok: true,
-      indicadores: {
-        risco,
-        recomendacao,
-      },
-    });
-
-  } catch (err) {
-    return NextResponse.json(
-      { ok: false, reason: "internal_error" },
-      { status: 500 }
-    );
+    const result = await lerFluxoRegistrado(request);
+    if ("response" in result) return result.response;
+    return financeiroJson({ ok: true, indicadores: result.resumo,
+      data_status: result.data_status, source: result.source, limitation: result.limitation });
+  } catch {
+    return financeiroJson({ ok: false, reason: "source_unavailable" }, 503);
   }
 }

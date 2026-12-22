@@ -1,33 +1,15 @@
-import { createClient } from "@supabase/supabase-js";
+import { createSSRClient } from "@/app/lib/supabase/server";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
-
+// Mantém o formato legado, mas nunca consulta indicadores globais.
 export async function getIndicadoresFinanceiros() {
   try {
-    const { data, error } = await supabase
-      .from("financeiro_resumo_view")
-      .select("*")
-      .single();
-
-    if (error) {
-      console.error(
-        "Erro financeiro_resumo_view:",
-        error.message
-      );
-
-      return null;
-    }
-
-    return data;
-  } catch (error) {
-    console.error(
-      "Erro estrutural financeiro:",
-      error
-    );
-
+    const db = await createSSRClient();
+    const { data: auth, error: authError } = await db.auth.getUser();
+    if (authError || !auth.user) return null;
+    const { data, error } = await db.from("financeiro_resumo_view")
+      .select("*").eq("user_id", auth.user.id).maybeSingle();
+    return error ? null : data;
+  } catch {
     return null;
   }
 }

@@ -945,7 +945,7 @@ export default function PlanilhaOperacionalHub() {
             <SectionTitle
               eyebrow="Financeiro • lançamentos"
               title="Fluxo registrado mais recente"
-              description="A view existente apresenta entradas e saídas assinadas; o saldo é o acumulado da fonte."
+              description="Últimos lançamentos registrados. O acumulado não é saldo bancário conciliado nem previsão de caixa."
             />
           </div>
           <div className="overflow-x-auto">
@@ -954,8 +954,8 @@ export default function PlanilhaOperacionalHub() {
                 <tr>
                   <th className="p-3">Data</th>
                   <th className="p-3 text-right">Movimento</th>
-                  <th className="p-3 text-right">Saldo acumulado</th>
-                  <th className="p-3">Situação da fonte</th>
+                  <th className="p-3 text-right">Acumulado dos lançamentos</th>
+                  <th className="p-3">Sinal do acumulado</th>
                 </tr>
               </thead>
               <tbody>
@@ -968,7 +968,7 @@ export default function PlanilhaOperacionalHub() {
                         {formatCurrency(value)}
                       </td>
                       <td className="p-3 text-right">{formatCurrency(numberOrNull(row.saldo_acumulado))}</td>
-                      <td className="p-3">{row.status_caixa ?? "—"}</td>
+                      <td className="p-3">{row.status_caixa === "ACUMULADO_NEGATIVO" ? "Negativo" : row.status_caixa === "ACUMULADO_NAO_NEGATIVO" ? "Não negativo" : "—"}</td>
                     </tr>
                   );
                 })}

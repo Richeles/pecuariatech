@@ -1,95 +1,37 @@
-// CAMINHO: app/api/ultrachat/cfo/indicadores/route.ts
-// PecuariaTech Autônomo — UltraChat CFO
-// Linguagem natural + dados financeiros reais (Fonte Y)
+import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
+import { inteligenciaFinanceiro } from "@/app/lib/inteligencia/engine";
 
-import { NextRequest, NextResponse } from "next/server";
+const json = (data: object, status = 200) => Response.json(data, {
+  status, headers: { "Cache-Control": "private, no-store" },
+});
 
-type Indicadores = {
-  receita_total: number;
-  custo_total: number;
-  resultado_operacional: number;
-  margem_percentual: number;
-};
-
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   try {
-    const authHeader = req.headers.get("authorization");
-
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return NextResponse.json(
-        { error: "Token ausente" },
-        { status: 401 }
-      );
+    const op = await requireNonRtvOperationalAccess();
+    if (op.allowed === false) return json({ error: op.reason }, op.status);
+    const gate = await requireBenefitSSR("cfo", req);
+    if (!gate.allowed) return json({ error: gate.reason }, gate.httpStatus);
+    const body = await req.json().catch(() => null);
+    const pergunta = body?.pergunta;
+    if (typeof pergunta !== "string" || !pergunta.trim() || pergunta.length > 2000) return json({ error: "Pergunta inválida" }, 400);
+    const dto = await inteligenciaFinanceiro();
+    if (!dto.ok || dto.data_status !== "available" || !(dto.kpis.movimentacoes && dto.kpis.movimentacoes > 0)) {
+      return json({ status: "sem_dados", pergunta, data_status: dto.data_status === "available" ? "empty" : dto.data_status,
+        resposta: "Não há dados financeiros validados suficientes para responder. Confira os lançamentos da conta.",
+        base: dto.source }, dto.data_status === "unavailable" ? 503 : 200);
     }
-
-    const token = authHeader.replace("Bearer ", "");
-    const { pergunta } = await req.json();
-
-    if (!pergunta || typeof pergunta !== "string") {
-      return NextResponse.json(
-        { error: "Pergunta inválida" },
-        { status: 400 }
-      );
-    }
-
-    // ===============================
-    // BUSCAR INDICADORES REAIS (Fonte Y)
-    // ===============================
-    const indicadoresResp = await fetch(
-      `${process.env.NEXT_PUBLIC_BASE_URL}/api/financeiro/indicadores-avancados`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    );
-
-    if (!indicadoresResp.ok) {
-      return NextResponse.json(
-        { error: "Falha ao obter dados financeiros" },
-        { status: 500 }
-      );
-    }
-
-    const json = await indicadoresResp.json();
-    const indicadores: Indicadores = json.indicadores;
-
-    // ===============================
-    // MOTOR DE INTERPRETAÇÃO (V1)
-    // ===============================
-    let resposta = "Analisando seus números financeiros, ";
-
-    if (indicadores.resultado_operacional < 0) {
-      resposta +=
-        "o resultado está negativo. Recomendo atenção imediata aos custos operacionais e revisão de despesas recorrentes.";
-    } else if (indicadores.margem_percentual < 10) {
-      resposta +=
-        "a margem está baixa. Há espaço para melhorar eficiência ou renegociar insumos.";
-    } else {
-      resposta +=
-        "o desempenho financeiro é saudável. O foco agora deve ser consistência e escala controlada.";
-    }
-
-    resposta += ` Atualmente, sua margem é de ${indicadores.margem_percentual.toFixed(
-      2
-    )}% e o resultado operacional é de R$ ${indicadores.resultado_operacional.toFixed(
-      2
-    )}.`;
-
-    // ===============================
-    // RESPOSTA FINAL
-    // ===============================
-    return NextResponse.json({
-      status: "ok",
-      pergunta,
-      resposta,
-      base: "dados financeiros reais do usuário",
-    });
-  } catch (err) {
-    console.error("UltraChat CFO erro:", err);
-    return NextResponse.json(
-      { error: "Erro interno do UltraChat CFO" },
-      { status: 500 }
-    );
+    const { resultado_operacional: resultado, margem_operacional_pct: margem } = dto.kpis;
+    const format = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+    // Comentário descritivo; resultado por competência não comprova liquidez.
+    const resposta = [
+      dto.resumo_executivo,
+      resultado !== null ? "Resultado registrado: " + format.format(resultado) + "." : null,
+      margem !== null ? "Margem sobre receita: " + margem.toFixed(2) + "%." : "Margem indisponível.",
+      "Este resumo não comprova saldo bancário, dívida ou saúde financeira.",
+    ].filter(Boolean).join(" ");
+    return json({ status: "ok", pergunta, resposta, base: dto.source, data_status: dto.data_status, periodo: dto.periodo });
+  } catch {
+    return json({ error: "source_unavailable" }, 503);
   }
 }

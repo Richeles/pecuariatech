@@ -4,11 +4,12 @@ import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOper
 
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
 
     // MPVEC_RTV_OPERATIONAL_GUARD: GET
@@ -22,9 +23,15 @@ export async function GET() {
         }
       );
     }
+    const gate = await requireBenefitSSR("cfo", request);
+    if (!gate.allowed) return NextResponse.json({ ok: false, error: gate.reason }, {
+      status: gate.httpStatus,
+      headers: { "Cache-Control": "private, no-store" },
+    });
     const supabase = createClient(
-      process.env.SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
+      (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL)!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }
     );
 
     const baseQuery = supabase
@@ -45,9 +52,9 @@ export async function GET() {
       return NextResponse.json({ erro: "Erro interno" }, { status: 500 });
     }
 
-    return NextResponse.json({ decisao: data });
+    return NextResponse.json({ decisao: data }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
-    console.error("Erro decisão CFO:", err);
+    console.error("Erro decisão CFO:", err instanceof Error ? err.name : "unknown");
     return NextResponse.json({ erro: "Erro interno" }, { status: 500 });
   }
 }
