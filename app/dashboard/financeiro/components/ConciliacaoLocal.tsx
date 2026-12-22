@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { cpfCnpj, lerArquivo, lerNfe, lerOfx, unir, sugerir, compativel } from "@/app/lib/financeiro/conciliacao-local";
+import { cpfCnpj, lerArquivo, lerNfe, unir, sugerir, compativel } from "@/app/lib/financeiro/conciliacao-local";
+import { lerExtratoBancario } from "@/app/lib/financeiro/extratos-bancarios";
+import type { OpcoesCsv } from "@/app/lib/financeiro/extratos-bancarios";
 import type { Nota, Extrato } from "@/app/lib/financeiro/conciliacao-local";
 
 type Revisao = { descricao?: string; pagamento?: string; excluida?: boolean; extratoId?: string };
@@ -17,6 +19,9 @@ export default function ConciliacaoLocal() {
   const [mensagem, setMensagem] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [pagina, setPagina] = useState(0);
+  const [contaCsv, setContaCsv] = useState("");
+  const [decimalCsv, setDecimalCsv] = useState<OpcoesCsv["decimal"]>("virgula");
+  const [codificacao, setCodificacao] = useState<"auto" | "utf-8" | "windows-1252">("auto");
   const validas = notas.filter(n => !revisoes[n.id]?.excluida);
   const usados = new Set(validas.map(n => revisoes[n.id]?.extratoId).filter(Boolean));
   const conciliadas = validas.filter(n => !!revisoes[n.id]?.extratoId);
@@ -32,7 +37,7 @@ export default function ConciliacaoLocal() {
       return { ...prev, [id]: { ...prev[id], ...patch } };
     });
   }
-  async function importar(files: File[], tipo: "xml" | "ofx") {
+  async function importar(files: File[], tipo: "xml" | "extrato") {
     if (!files.length || ocupado) return;
     setOcupado(true);
     setMensagem("");
@@ -41,13 +46,13 @@ export default function ConciliacaoLocal() {
       if (tipo === "xml" && !/^(?:\d{11}|\d{14})$/.test(cpfCnpj(titular))) throw new Error("Informe o CPF ou CNPJ titular antes do XML.");
       if (tipo === "xml") {
         const novos: Nota[] = [];
-        for (const f of files) novos.push(lerNfe(await lerArquivo(f), titular));
+        for (const f of files) novos.push(lerNfe(await lerArquivo(f, codificacao), titular));
         const unidas = unir(notas, novos);
         setNotas(unidas);
         setMensagem("Notas lidas: " + novos.length + ". Novas nesta conferência: " + (unidas.length - notas.length) + ".");
       } else {
         let novos: Extrato[] = [];
-        for (const f of files) novos = unir(novos, lerOfx(await lerArquivo(f)));
+        for (const f of files) novos = unir(novos, await lerExtratoBancario(await lerArquivo(f, codificacao), f.name, { conta: contaCsv, decimal: decimalCsv }));
         const unidos = unir(extratos, novos);
         setExtratos(unidos);
         setMensagem("Transações lidas: " + novos.length + ". Novas nesta conferência: " + (unidos.length - extratos.length) + ".");
@@ -76,8 +81,20 @@ export default function ConciliacaoLocal() {
     </label>
     <div className="grid gap-3 md:grid-cols-2">
       <label className="text-sm">Importar NF-e XML<input className={campos + " mt-1 block w-full"} type="file" accept=".xml" multiple disabled={ocupado} onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void importar(f, "xml"); }} /></label>
-      <label className="text-sm">Importar extrato OFX<input className={campos + " mt-1 block w-full"} type="file" accept=".ofx" multiple disabled={ocupado} onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void importar(f, "ofx"); }} /></label>
+      <label className="text-sm">Importar extrato bancário<input className={campos + " mt-1 block w-full"} type="file" accept=".ofx,.qfx,.qbo,.csv,.tsv,.xml,.ret,.cnab,.txt" multiple disabled={ocupado} onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void importar(f, "extrato"); }} /></label>
     </div>
+    <div className="grid gap-3 md:grid-cols-3">
+      <label className="text-sm">Conta para CSV/TSV (nome único)
+        <input className={campos + " mt-1 block w-full"} value={contaCsv} maxLength={80} disabled={ocupado} placeholder="Ex.: Banco / conta agrícola" onChange={e => setContaCsv(e.target.value)} />
+      </label>
+      <label className="text-sm">Separador decimal CSV/TSV
+        <select className={campos + " mt-1 block w-full"} disabled={ocupado} value={decimalCsv} onChange={e => setDecimalCsv(e.target.value as OpcoesCsv["decimal"])}><option value="virgula">Vírgula (1.234,56)</option><option value="ponto">Ponto (1234.56)</option></select>
+      </label>
+      <label className="text-sm">Codificação do arquivo
+        <select className={campos + " mt-1 block w-full"} disabled={ocupado} value={codificacao} onChange={e => setCodificacao(e.target.value as typeof codificacao)}><option value="auto">Automática / UTF-8</option><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252 / ANSI</option></select>
+      </label>
+    </div>
+    <p className="text-xs text-emerald-100/75">OFX, QFX, QBO compatíveis com OFX; CSV/TSV com Data, Descrição, Valor com sinal ou Crédito/Débito e ID opcional; XML camt.053 (v03, v08, v09); CNAB240 extrato segmento E (layout 033). Não importe a mesma conta/período em formatos diferentes: duplicidades entre formatos ou períodos sobrepostos precisam de conferência. Débito/crédito bancário não é classificação contábil.</p>
     <p role="status" className="text-sm">{ocupado ? "Lendo arquivos..." : mensagem}</p>
     <p className="text-sm">Notas incluídas: {validas.length} · Extratos: {extratos.length} · Conferidas: {conciliadas.length} · Transações sem vínculo: {extratos.length - usados.size}</p>
     {contas.length > 0 && <p className="text-sm">Contas identificadas nesta sessão: {contas.join(", ")}</p>}
@@ -105,6 +122,6 @@ export default function ConciliacaoLocal() {
     })}
     {notas.length > 25 && <div className="flex gap-2 items-center"><button className={botao} disabled={pagina === 0} onClick={() => setPagina(p => p - 1)}>Anterior</button><span>{pagina + 1} / {Math.ceil(notas.length / 25)}</span><button className={botao} disabled={(pagina + 1) * 25 >= notas.length} onClick={() => setPagina(p => p + 1)}>Próxima</button></div>}
     <details className="text-sm"><summary>Transações bancárias pendentes ({extratos.length - usados.size})</summary><div className="max-h-64 overflow-auto">{extratos.filter(e => !usados.has(e.id)).map(e => <p className="border-b border-emerald-400/10 py-2" key={e.id}>{e.data} · {e.conta} · {e.natureza} · {brl(e.centavos)} · {e.descricao}</p>)}</div></details>
-    <div className="flex flex-wrap gap-2"><button className={botao} disabled={ocupado || (!notas.length && !extratos.length)} onClick={exportar}>Baixar relatório de conferência</button><button className="rounded-lg border border-emerald-400/40 px-3 py-2" disabled={ocupado} onClick={() => { setNotas([]); setExtratos([]); setRevisoes({}); setTitular(""); setMensagem(""); setPagina(0); }}>Limpar sessão</button></div>
+    <div className="flex flex-wrap gap-2"><button className={botao} disabled={ocupado || (!notas.length && !extratos.length)} onClick={exportar}>Baixar relatório de conferência</button><button className="rounded-lg border border-emerald-400/40 px-3 py-2" disabled={ocupado} onClick={() => { setNotas([]); setExtratos([]); setRevisoes({}); setTitular(""); setContaCsv(""); setDecimalCsv("virgula"); setCodificacao("auto"); setMensagem(""); setPagina(0); }}>Limpar sessão</button></div>
   </section>;
 }

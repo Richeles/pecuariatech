@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
+import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +24,9 @@ export async function GET(req: NextRequest) {
     if ("reason" in access) {
       return json({ erro: access.reason }, access.status);
     }
+
+    const benefit = await requireBenefitSSR("cfo", req);
+    if (!benefit.allowed) return json({ erro: benefit.reason }, benefit.httpStatus);
 
     const { searchParams } = new URL(req.url);
     const requestedUserId = searchParams.get("user_id");

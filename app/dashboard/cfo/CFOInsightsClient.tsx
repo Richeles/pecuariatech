@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import FinanceiroAtalho from "../financeiro/components/FinanceiroAtalho";
 import { useDashboard } from "../DashboardContext";
 import {
   RadarChart,
@@ -277,6 +278,7 @@ export default function CFOInsightsClient() {
             CFO ULTRA Runtime
           </div>
           <h1 className="mt-6 text-5xl font-black tracking-tight text-white">CFO Inteligente</h1>
+          <div className="mt-4"><FinanceiroAtalho /></div>
           <p className="mt-3 max-w-3xl text-lg leading-relaxed text-emerald-100/80">
             Análise financeira cognitiva com dados em tempo real
           </p>

@@ -6,12 +6,13 @@ import assert from "node:assert/strict";
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require("@playwright/test")); } catch { ({ chromium } = require("playwright")); }
-const source = stripTypeScriptTypes(readFileSync(new URL("../app/lib/financeiro/conciliacao-local.ts", import.meta.url), "utf8")).replace(/^export /gm, "");
+const read = path => stripTypeScriptTypes(readFileSync(new URL(path, import.meta.url), "utf8")).replace(/^export /gm, "").replace(/^import .*;$/gm, "");
+const source = read("../app/lib/financeiro/conciliacao-local.ts") + "\n" + read("../app/lib/financeiro/extratos-bancarios.ts");
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : {}), args: ["--no-sandbox"] });
 try {
   const page = await browser.newPage();
   await page.route("**/*", route => route.abort());
-  await page.addScriptTag({ content: source + "\nwindow.pecuariaTeste = { lerNfe, lerOfx, unir, sugerir, lerArquivo };" });
+  await page.addScriptTag({ content: source + "\nwindow.pecuariaTeste = { lerNfe, lerOfx, unir, sugerir, lerArquivo, lerCamt053 };" });
   const results = await page.evaluate(async () => {
     const p = window.pecuariaTeste;
     const chave = "1".repeat(44);
@@ -22,7 +23,14 @@ try {
     const nota = p.lerNfe(xml, cpf);
     const extrato = p.lerOfx(ofx)[0];
     const xmlProc = '<nfeProc>' + xml + '<protNFe><infProt><chNFe>' + chave + '</chNFe><cStat>100</cStat></infProt></protNFe></nfeProc>';
+    const camt = '<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.08"><BkToCstmrStmt><Stmt><Acct><Id><Othr><Id>123456</Id></Othr></Id><Ccy>BRL</Ccy><Svcr><FinInstnId><BICFI>TESTBRSP</BICFI></FinInstnId></Svcr></Acct><Ntry><Amt Ccy="BRL">159.90</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts><BookgDt><Dt>2026-12-03</Dt></BookgDt><AcctSvcrRef>teste-01</AcctSvcrRef></Ntry></Stmt></BkToCstmrStmt></Document>';
     const results = {
+      camt053: p.lerCamt053(camt)[0].centavos === 15990 && p.lerCamt053(camt)[0].natureza === "despesa",
+      camt054: rejeita(() => p.lerCamt053(camt.replace("053.001","054.001"))),
+      camtPendente: rejeita(() => p.lerCamt053(camt.replace("BOOK","PDNG"))),
+      camtOutroCambio: rejeita(() => p.lerCamt053(camt.replace('Ccy="BRL"','Ccy="USD"'))),
+      camtEstorno: rejeita(() => p.lerCamt053(camt.replace("</Ntry>","<RvslInd>true</RvslInd></Ntry>"))),
+      camtAgregado: rejeita(() => p.lerCamt053(camt.replace("</Ntry>","<NtryDtls><TxDtls/><TxDtls/></NtryDtls></Ntry>"))),
       xml: nota.centavos === 15990 && nota.natureza === "despesa" && nota.data === "2026-12-01",
       xmlProc: p.lerNfe(xmlProc, cpf).id === chave,
       protocoloInvalido: rejeita(() => p.lerNfe(xmlProc.replace("<cStat>100", "<cStat>101"), cpf)),

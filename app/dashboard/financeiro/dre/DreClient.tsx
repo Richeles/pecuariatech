@@ -1,9 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createClient } from "@/app/lib/supabase-browser";
-
-const supabase = createClient();
 
 type DreLinha = {
   mes_referencia: string;
@@ -15,30 +12,21 @@ type DreLinha = {
 export default function DreClient() {
   const [dados, setDados] = useState<DreLinha[]>([]);
   const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
     async function carregarDre() {
       try {
-        const { data, error } = await supabase
-          .from("dre_mensal_view")
-          .select("*")
-          .order("mes_referencia", {
-            ascending: false,
-          });
-
-        if (error) {
-          console.error(
-            "Erro ao carregar DRE:",
-            error
-          );
-
-          setDados([]);
-          return;
-        }
-
-        if (data) {
-          setDados(data);
-        }
+        const res = await fetch("/api/financeiro?visao=dre", { cache: "no-store" });
+        if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "DRE disponível para conta autenticada com benefício Financeiro Profissional." : "Não foi possível consultar o DRE nesta sessão.");
+        const body = await res.json();
+        if (!Array.isArray(body?.data)) throw new Error("Fonte financeira inválida.");
+        const rows = body.data.map((r: Record<string, unknown>) => {
+          const valores = [r.receita_bruta, r.despesas_operacionais, r.resultado_operacional];
+          if (typeof r.mes_referencia !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(r.mes_referencia) || valores.some(v => v == null || (typeof v !== "string" && typeof v !== "number") || (typeof v === "string" && !v.trim()) || !Number.isFinite(Number(v)))) throw new Error("DRE contém valores indisponíveis ou inválidos.");
+          return { mes_referencia:r.mes_referencia, receita_bruta:Number(r.receita_bruta), despesas_operacionais:Number(r.despesas_operacionais), resultado_operacional:Number(r.resultado_operacional) };
+        });
+        setDados(rows);
       } catch (err) {
         console.error(
           "Erro inesperado no DRE:",
@@ -46,6 +34,7 @@ export default function DreClient() {
         );
 
         setDados([]);
+        setErro(err instanceof Error ? err.message : "DRE indisponível.");
       } finally {
         setLoading(false);
       }
@@ -71,6 +60,8 @@ export default function DreClient() {
       </div>
     );
   }
+
+  if (erro) return <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{erro}</p>;
 
   if (dados.length === 0) {
     return (
@@ -153,6 +144,7 @@ export default function DreClient() {
                     {
                       month: "long",
                       year: "numeric",
+                      timeZone: "UTC",
                     }
                   )}
                 </td>

@@ -203,12 +203,15 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
       {!admin && pacote && (
         <nav aria-label="Seções da cooperativa" className="flex flex-wrap gap-x-6 gap-y-2 text-sm font-bold text-emerald-200">
           <a className="underline underline-offset-4" href="#pacote">Pacote e pagamento</a>
+          <Link href={`/${lang}/dashboard/financeiro#importacao-financeira`} prefetch={false} className="underline underline-offset-4">{lang === "es" ? "Finanzas de mi cuenta" : "Financeiro da minha conta"}</Link>
           {process.env.NEXT_PUBLIC_NURA_EDUCADORA === "1" && <Link prefetch={false} target="_blank" rel="noopener noreferrer" title="Abrir em outra aba"
             className="underline underline-offset-4" href={`/${lang}/nura-audiovisual?perfil=cooperativa`}>▷ NURA Audiovisual ↗</Link>}
           <a className="underline underline-offset-4" href="#carteira">Carteira e convites</a>
           {ativo && carteira?.acompanhamento && <a className="underline underline-offset-4" href="#acompanhamento">Acompanhamento</a>}
         </nav>
       )}
+
+      {!admin && pacote && <p className="text-xs text-emerald-100/80">{lang === "es" ? "La financiación de planes no da acceso a las facturas, cuentas bancarias ni extractos de los cooperados. Los beneficios de cada productor se rigen por su propio plan vigente." : "O patrocínio de planos não concede acesso às notas fiscais, contas bancárias ou extratos dos cooperados. Os benefícios de cada produtor seguem seu próprio plano vigente."}</p>}
 
       {erro && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-950 p-3">{erro}</p>}
       {mensagem && <p role="status" className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-emerald-950 p-3">{mensagem}</p>}
@@ -473,3 +476,4 @@ export default function PainelConvenio({ admin = false, lang = "pt", pacoteInici
     </main>
   );
 }
+

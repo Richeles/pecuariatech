@@ -48,7 +48,7 @@ function getSupabaseAdmin() {
   });
 }
 
-async function requireFinanceiroAccess(req: NextRequest) {
+async function requireFinanceiroAccess(req: NextRequest, beneficio: "financeiro" | "financeiro_profissional" = "financeiro") {
   const authClient = await createSSRClient();
 
   const {
@@ -63,7 +63,7 @@ async function requireFinanceiroAccess(req: NextRequest) {
     };
   }
 
-  const acesso = await requireBenefitSSR("financeiro", req);
+  const acesso = await requireBenefitSSR(beneficio, req);
 
   if (!acesso.allowed) {
     return {
@@ -214,10 +214,26 @@ export async function GET(req: NextRequest) {
       );
     }
 
-const acesso = await requireFinanceiroAccess(req);
+const { searchParams } = new URL(req.url);
+    const dre = searchParams.get("visao") === "dre";
+    const acesso = await requireFinanceiroAccess(req, dre ? "financeiro_profissional" : "financeiro");
     if (!acesso.ok) return acesso.response;
 
-    const { searchParams } = new URL(req.url);
+    // O DRE segue a mesma fonte mensal do CFO, limitado à conta autenticada.
+    // Nenhum parâmetro de titular é aceito para esta consulta.
+    if (dre) {
+      const { data, error } = await acesso.db.from("financeiro_mensal_view")
+        .select("periodo,receita_total,custo_total,resultado_operacional")
+        .eq("user_id", acesso.userId).order("periodo", { ascending: false }).limit(120);
+      if (error) return tratarErro("DRE", error);
+      const rows = (data ?? []).map(row => ({
+        mes_referencia: typeof row.periodo === "string" && /^\d{4}-\d{2}$/.test(row.periodo) ? row.periodo + "-01" : row.periodo,
+        receita_bruta: row.receita_total,
+        despesas_operacionais: row.custo_total,
+        resultado_operacional: row.resultado_operacional,
+      }));
+      return NextResponse.json({ ok: true, data: rows }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const solicitado = Number(searchParams.get("limit") ?? 100);
     const limit = Number.isFinite(solicitado)
       ? Math.min(300, Math.max(1, Math.trunc(solicitado)))
@@ -385,3 +401,4 @@ const acesso = await requireFinanceiroAccess(req);
     return tratarErro("DELETE", error);
   }
 }
+

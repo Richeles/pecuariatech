@@ -6,19 +6,19 @@ export type Natureza = "receita" | "despesa";
 export type Nota = { id: string; data: string; centavos: number; descricao: string; natureza: Natureza };
 export type Extrato = { id: string; data: string; centavos: number; descricao: string; natureza: Natureza; conta: string };
 
-function texto(v: string | null | undefined, max = 200) {
+export function texto(v: string | null | undefined, max = 200) {
   return (v ?? "").trim().slice(0, max);
 }
 export function cpfCnpj(valor: string) {
   return valor.replace(/\D/g, "");
 }
-function dataValida(v: string) {
+export function dataValida(v: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error("Data inválida.");
   const parsed = new Date(v + "T00:00:00Z");
   if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== v) throw new Error("Data inválida.");
   return v;
 }
-function centavos(v: string) {
+export function centavos(v: string) {
   if (!/^-?\d{1,10}(?:\.\d{1,2})?$/.test(v)) throw new Error("Valor monetário inválido.");
   const negativo = v.startsWith("-");
   const [inteiro, decimal = ""] = v.replace(/^-/, "").split(".");
@@ -26,7 +26,7 @@ function centavos(v: string) {
   if (!Number.isSafeInteger(total) || total === 0) throw new Error("Valor monetário inválido ou zero.");
   return negativo ? -total : total;
 }
-function validarTexto(raw: string) {
+export function validarTexto(raw: string) {
   if (!raw.length || raw.length > LIMITE_ARQUIVO || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(raw)) throw new Error("Arquivo vazio, muito grande ou com declaração XML não permitida.");
 }
 function filhos(el: Element, nome: string): Element[] {
@@ -139,11 +139,11 @@ export function sugerir(notas: Nota[], extratos: Extrato[]): Record<string, stri
   return Object.fromEntries(Array.from(porNota).flatMap(([id, candidatos]) =>
     candidatos.count === 1 && porExtrato.get(candidatos.id) === 1 ? [[id, candidatos.id]] : []));
 }
-export async function lerArquivo(file: File) {
+export async function lerArquivo(file: File, codificacao: "auto" | "utf-8" | "windows-1252" = "auto") {
   if (file.size < 1 || file.size > LIMITE_ARQUIVO) throw new Error("Use arquivos de até 2 MB nesta etapa.");
   const buffer = await file.arrayBuffer();
   const amostra = new TextDecoder("windows-1252").decode(buffer.slice(0, 512));
   const latin = /(?:CHARSET\s*:\s*(?:1252|8859-1)|encoding\s*=\s*["'](?:windows-1252|iso-8859-1)["'])/i.test(amostra);
-  try { return new TextDecoder(latin ? "windows-1252" : "utf-8", { fatal: true }).decode(buffer); }
+  try { return new TextDecoder(codificacao === "auto" ? (latin ? "windows-1252" : "utf-8") : codificacao, { fatal: true }).decode(buffer); }
   catch { throw new Error("Codificação não suportada. Exporte em UTF-8 ou Windows-1252."); }
 }

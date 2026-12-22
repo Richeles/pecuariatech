@@ -96,12 +96,13 @@ type Props = {
   onSuccess?: () => void;
   onError?: (msg: string) => void;
   formatosNura?: boolean;
+  onStatusPlano?: (status: unknown) => void;
 };
 
 // ============================================================
 // COMPONENTE PRINCIPAL – IMPLANTAR FAZENDA (EQUAÇÃO X)
 // ============================================================
-export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura = false }: Props) {
+export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura = false, onStatusPlano }: Props) {
   const idArquivo = useId();
   const [loading, setLoading] = useState(false);
   const [arquivos, setArquivos] = useState<File[]>([]);
@@ -172,9 +173,10 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
           cache: "no-store",
         });
 
-        if (!response.ok) return;
+        if (!response.ok) { onStatusPlano?.(null); return; }
 
         const data = await response.json();
+        onStatusPlano?.(data);
 
         if (data?.ativo !== true || !data?.plano) return;
 
@@ -189,12 +191,13 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
         setPlano(mapeado.codigo);
         setNomePlano(mapeado.exibicao);
       } catch (error) {
+        onStatusPlano?.(null);
         console.error("Erro ao buscar plano:", error);
       }
     };
 
     fetchPlano();
-  }, []);
+  }, [onStatusPlano]);
 
   // ============================================================
   // VALIDAÇÃO DE FORMATO
@@ -1050,3 +1053,4 @@ export default function UploadPlanilha({ tipo, onSuccess, onError, formatosNura 
     </div>
   );
 }
+

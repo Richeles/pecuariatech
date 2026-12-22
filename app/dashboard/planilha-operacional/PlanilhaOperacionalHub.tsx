@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { useDashboard } from "../DashboardContext";
 import UploadPlanilha from "../components/UploadPlanilha";
+import FinanceiroAtalho from "../financeiro/components/FinanceiroAtalho";
 
 type FlowRow = {
   data?: string;
@@ -1038,6 +1039,7 @@ export default function PlanilhaOperacionalHub() {
               Destinos atualmente homologados: Financeiro e Rebanho
             </span>
           </div>
+          {state.benefits.financeiro && <FinanceiroAtalho />}
           <UploadPlanilha tipo="auto" />
           <p className="text-[11px] leading-relaxed text-[#A7F3D0]/45">
             Pastagem, piquetes e Engorda já são consultados nas APIs próprias acima.

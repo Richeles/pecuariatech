@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 import { useDashboard } from "../../DashboardContext";
 import UploadPlanilha from "../../components/UploadPlanilha";
+import { acessoImportacaoFinanceira } from "@/app/lib/financeiro/acesso-importacao";
 import {
   RadarChart,
   PolarGrid,
@@ -25,6 +26,8 @@ export default function FinanceiroClient() {
   // ✅ Agora inclui dashboardRefreshKey para reagir a uploads de qualquer módulo
   const { data, loading, dashboardRefreshKey } = useDashboard();
   const [mostrarConciliacao, setMostrarConciliacao] = useState(false);
+  const [statusPlano, setStatusPlano] = useState<unknown>(null);
+  const acesso = acessoImportacaoFinanceira(statusPlano);
 
   const percentual = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1, style: "percent" });
   const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
@@ -119,9 +122,14 @@ export default function FinanceiroClient() {
       </div>
 
       {/* IMPORTAÇÃO DE DADOS – AGORA COM DETECÇÃO AUTOMÁTICA DE TIPO */}
-      <UploadPlanilha tipo="auto" />
-      <button type="button" aria-expanded={mostrarConciliacao} className="rounded-xl border border-emerald-400/30 bg-[#1A3F2A]/60 px-4 py-3 font-semibold text-emerald-200" onClick={() => setMostrarConciliacao(true)}>Conferir NF-e (XML) e extrato (OFX)</button>
-      {mostrarConciliacao && <ConciliacaoLocal />}
+      <div id="importacao-financeira" className="scroll-mt-8 space-y-4">
+      <UploadPlanilha tipo="auto" formatosNura={acesso === "avancado"} onStatusPlano={setStatusPlano} />
+      {acesso === "avancado" && <>
+        <button type="button" aria-expanded={mostrarConciliacao} className="rounded-xl border border-emerald-400/30 bg-[#1A3F2A]/60 px-4 py-3 font-semibold text-emerald-200" onClick={() => setMostrarConciliacao(v => !v)}>{mostrarConciliacao ? "Fechar conferência (limpa a sessão)" : "Conferir NF-e e extratos bancários"}</button>
+        {mostrarConciliacao && <ConciliacaoLocal />}
+      </>}
+      {acesso === "essencial" && <p className="text-xs text-emerald-100/80">Pré-conciliação fiscal e bancária disponível a partir do plano Profissional.</p>}
+      </div>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
         {metricas.map(({ titulo, valor }) => (
