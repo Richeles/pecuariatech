@@ -267,15 +267,68 @@ export async function POST(req: NextRequest) {
       );
     }
 
-const acesso = await requireFinanceiroAccess(req);
+const conferir = new URL(req.url).searchParams.get("visao") === "conciliacao";
+    const acesso = await requireFinanceiroAccess(req, conferir ? "financeiro_profissional" : "financeiro");
     if (!acesso.ok) return acesso.response;
 
     let body: unknown;
 
     try {
-      body = await req.json();
+      if (conferir) {
+        // Limite também para requisições sem Content-Length.
+        const reader = req.body?.getReader();
+        if (!reader) return respond(null, "JSON inválido.", 400);
+        let total = 0;
+        const decoder = new TextDecoder("utf-8", { fatal: true });
+        let raw = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > 8192) {
+            await reader.cancel();
+            return respond(null, "Requisição muito grande.", 413);
+          }
+          raw += decoder.decode(value, { stream: true });
+        }
+        body = JSON.parse(raw + decoder.decode());
+      } else {
+        body = await req.json();
+      }
     } catch {
       return respond(null, "JSON inválido.", 400);
+    }
+
+    // Consulta explícita e somente leitura das duas fontes já unificadas.
+    // Nenhum CPF, chave fiscal, conta bancária ou identificador de outro titular é necessário.
+    if (conferir) {
+      const pares = body && typeof body === "object" && "pares" in body ? body.pares : null;
+      if (!Array.isArray(pares) || pares.length < 1 || pares.length > 25) return respond(null, "Confira até 25 vínculos por vez.", 400);
+      const dia = (v: string) => Date.parse(v + "T00:00:00Z") / 86400000;
+      const iso = (v: number) => new Date(v * 86400000).toISOString().slice(0, 10);
+      const registros: { inicio: number; fim: number; centavos: number; natureza: string }[] = [];
+      for (const p of pares) {
+        if (!p || typeof p !== "object" || !["receita", "despesa"].includes(p.natureza) ||
+            !Number.isSafeInteger(p.centavos) || p.centavos <= 0 || p.centavos > 999999999999 ||
+            typeof p.nota !== "string" || typeof p.extrato !== "string" || !validarData(p.nota) || !validarData(p.extrato) ||
+            p.nota < "1900-01-01" || p.extrato < "1900-01-01" || p.nota > "9998-12-31" || p.extrato > "9998-12-31")
+          return respond(null, "Vínculo financeiro inválido.", 400);
+        registros.push({ inicio: Math.min(dia(p.nota), dia(p.extrato)) - 7,
+          fim: Math.max(dia(p.nota), dia(p.extrato)) + 7, centavos: p.centavos, natureza: p.natureza });
+      }
+      const inicio = Math.min(...registros.map(p => p.inicio));
+      const fim = Math.max(...registros.map(p => p.fim));
+      if (fim - inicio > 76) return respond(null, "Confira períodos de até 62 dias por vez.", 400);
+      const { data, error } = await acesso.db.from("financeiro_movimentos_unificados_view")
+        .select("data,tipo,valor").eq("user_id", acesso.userId)
+        .gte("data", iso(inicio)).lte("data", iso(fim))
+        .in("valor", [...new Set(registros.map(p => p.centavos / 100))]).limit(201);
+      if (error || !Array.isArray(data) || data.length > 200) return respond(null, "Consulta incompleta. Reduza o período ou tente novamente.", 503);
+      const possiveis = registros.map(p => data.filter(row => {
+        const d = typeof row.data === "string" ? dia(row.data) : NaN;
+        return row.tipo === p.natureza && Math.round(Number(row.valor) * 100) === p.centavos && d >= p.inicio && d <= p.fim;
+      }).length);
+      return NextResponse.json({ ok: true, data: { possiveis, contabilizado: false } }, { headers: { "Cache-Control": "private, no-store" } });
     }
 
     const parsed = parseLancamento(body);

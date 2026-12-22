@@ -293,6 +293,7 @@ test("a pré-conciliação reaproveita apenas a cópia B2 autorizada e optativa"
   assert.match(fonte, /origemB2 && <CopiaTemporaria/);
   assert.match(fonte, /limiteMB=\{2\}/);
   assert.match(fonte, /revisar=\{arquivo => \{ void importar\(\[arquivo\], origemB2\); \}\}/);
-  assert.match(fonte, /setOrigemB2\(""\); setNotas\(\[\]\)/);
-  assert.doesNotMatch(fonte, /fetch\(|\.insert\(|\.upsert\(/);
+  assert.match(fonte, /setOrigemB2\(""\); setConferencia\(\{\}\); setNotas\(\[\]\)/);
+  assert.deepEqual([...fonte.matchAll(/fetch\("([^"]+)"/g)].map(m => m[1]), ["/api/financeiro?visao=conciliacao"]);
+  assert.doesNotMatch(fonte, /\.insert\(|\.upsert\(/);
 });

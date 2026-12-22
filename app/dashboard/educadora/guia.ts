@@ -60,11 +60,12 @@ export const modulos:Modulo[] = [
       ["Qualidade e origem","Confira escala, peso frio, acabamento, gordura, área de olho de lombo, pH e horário. Consulte o histórico, a Rastreabilidade e o Dossiê para revisar brincos, piquetes de origem e datas."],
       ["NURA e resultado do lote","Compare dieta e raça em lotes com a mesma escala. Confira bônus e descontos já incluídos no líquido. O resultado local desconta o custo total e não cria lançamento financeiro. Use Baixar ficha para guardar a análise."]
     ]},
-  {nome:"Financeiro", aulas:[5,6], relacionadas:[9,10], rota:"dashboard/financeiro",
+  {nome:"Financeiro", aulas:[5,6,24], relacionadas:[9,10], rota:"dashboard/financeiro",
     resumo:"Confira o fluxo de caixa e identifique o que alterou o resultado do período.",
     guia:[
       ["Conferir lançamentos","Compare data, categoria e valor com a nota ou comprovante. Verifique as entradas de vendas e as saídas de insumos antes de lançar novamente."],
-      ["Interpretar o resultado","Compare meses fechados. Separe variação de quantidade e de preço. Confira os relatórios liberados no plano antes de exportar."]
+      ["Interpretar o resultado","Compare meses fechados. Separe variação de quantidade e de preço. Confira os relatórios liberados no plano antes de exportar."],
+      ["Pré-conciliação fiscal e bancária","A partir do Profissional, importe a NF-e XML e o extrato compatível. Confira titular, forma de pagamento e vínculos. Consulte possíveis registros existentes e baixe o relatório; a conferência não contabiliza nem consulta a SEFAZ."]
     ]},
   {nome:"CFO Inteligente", aulas:[9], relacionadas:[5,10], rota:"dashboard/cfo",
     resumo:"Use indicadores e alertas para localizar despesas que merecem revisão e conferir as recomendações da NURA.",
