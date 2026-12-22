@@ -1,6 +1,6 @@
 // app/api/cfo/indicadores/route.ts
 // PecuariaTech CFO — Indicadores Financeiros
-// Fonte Y: dre_mensal_view, sempre limitada ao escopo do usuário autorizado.
+// Fonte Y: financeiro_mensal_view, sempre limitada ao escopo do usuário autorizado.
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -58,10 +58,10 @@ export async function GET(req: NextRequest) {
     });
 
     const { data, error } = await supabase
-      .from("dre_mensal_view")
-      .select("*")
+      .from("financeiro_mensal_view")
+      .select("mes_referencia:periodo,receita_bruta:receita_total,despesas_operacionais:custo_total,resultado_operacional")
       .eq("user_id", userId)
-      .order("mes_referencia", { ascending: false })
+      .order("periodo", { ascending: false })
       .limit(1)
       .maybeSingle();
 
@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
       : null;
 
     return json({
-      mes: data.mes_referencia,
+      mes: typeof data.mes_referencia === "string" && /^\d{4}-\d{2}$/.test(data.mes_referencia) ? data.mes_referencia + "-01" : data.mes_referencia,
       receita,
       despesas,
       resultado,

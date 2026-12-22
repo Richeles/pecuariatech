@@ -37,7 +37,8 @@
       "feat/checklist-cooperados": false,
       "feat/meat-apuracao-carcasas": false,
       "feat/fila-importacao-operacional": false,
-      "feat/piloto-armazenamento-importacao": false
+      "feat/piloto-armazenamento-importacao": false,
+      "feat/conciliacao-local-esr-20261222": false
     }
   }
 }

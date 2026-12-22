@@ -1,0 +1,110 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { cpfCnpj, lerArquivo, lerNfe, lerOfx, unir, sugerir, compativel } from "@/app/lib/financeiro/conciliacao-local";
+import type { Nota, Extrato } from "@/app/lib/financeiro/conciliacao-local";
+
+type Revisao = { descricao?: string; pagamento?: string; excluida?: boolean; extratoId?: string };
+const campos = "min-w-0 rounded-lg border border-emerald-400/25 bg-[#0F2A1A] p-2 text-white";
+const botao = "rounded-lg bg-emerald-400 px-3 py-2 font-semibold text-[#0F2A1A] disabled:opacity-50";
+const brl = (centavos: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(centavos / 100);
+
+export default function ConciliacaoLocal() {
+  const [titular, setTitular] = useState("");
+  const [notas, setNotas] = useState<Nota[]>([]);
+  const [extratos, setExtratos] = useState<Extrato[]>([]);
+  const [revisoes, setRevisoes] = useState<Record<string, Revisao>>({});
+  const [mensagem, setMensagem] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [pagina, setPagina] = useState(0);
+  const validas = notas.filter(n => !revisoes[n.id]?.excluida);
+  const usados = new Set(validas.map(n => revisoes[n.id]?.extratoId).filter(Boolean));
+  const conciliadas = validas.filter(n => !!revisoes[n.id]?.extratoId);
+  const sugestoes = useMemo(() => sugerir(
+    notas.filter(n => !revisoes[n.id]?.excluida && !revisoes[n.id]?.extratoId),
+    extratos.filter(e => !notas.some(n => !revisoes[n.id]?.excluida && revisoes[n.id]?.extratoId === e.id))
+  ), [notas, extratos, revisoes]);
+  const contas = Array.from(new Set(extratos.map(e => e.conta)));
+
+  function atualizar(id: string, patch: Revisao) {
+    setRevisoes(prev => {
+      if (patch.extratoId && Object.entries(prev).some(([key, r]) => key !== id && !r.excluida && r.extratoId === patch.extratoId)) return prev;
+      return { ...prev, [id]: { ...prev[id], ...patch } };
+    });
+  }
+  async function importar(files: File[], tipo: "xml" | "ofx") {
+    if (!files.length || ocupado) return;
+    setOcupado(true);
+    setMensagem("");
+    try {
+      if (files.length > 20 || files.reduce((s, f) => s + f.size, 0) > 10 * 1024 * 1024) throw new Error("Importe até 20 arquivos e 10 MB por seleção.");
+      if (tipo === "xml" && !/^(?:\d{11}|\d{14})$/.test(cpfCnpj(titular))) throw new Error("Informe o CPF ou CNPJ titular antes do XML.");
+      if (tipo === "xml") {
+        const novos: Nota[] = [];
+        for (const f of files) novos.push(lerNfe(await lerArquivo(f), titular));
+        const unidas = unir(notas, novos);
+        setNotas(unidas);
+        setMensagem("Notas lidas: " + novos.length + ". Novas nesta conferência: " + (unidas.length - notas.length) + ".");
+      } else {
+        let novos: Extrato[] = [];
+        for (const f of files) novos = unir(novos, lerOfx(await lerArquivo(f)));
+        const unidos = unir(extratos, novos);
+        setExtratos(unidos);
+        setMensagem("Transações lidas: " + novos.length + ". Novas nesta conferência: " + (unidos.length - extratos.length) + ".");
+      }
+    } catch (e) { setMensagem(e instanceof Error ? e.message : "Falha na leitura."); }
+    finally { setOcupado(false); }
+  }
+  function exportar() {
+    // Relatório para revisão do próprio usuário, nunca arquivo de lançamentos automáticos.
+    const dados = { status: "pre_conciliacao_local_nao_contabilizada", notas: notas.map(n => {
+      const r = revisoes[n.id];
+      const e = extratos.find(e => e.id === r?.extratoId);
+      return { ...n, descricao: r?.descricao ?? n.descricao, pagamento: r?.pagamento ?? null, excluida: !!r?.excluida, conciliacao: !r?.excluida && e ? { data: e.data, conta: e.conta, descricao: e.descricao, centavos: e.centavos } : null };
+    }), extratosPendentes: extratos.filter(e => !usados.has(e.id)).map(({ id, ...e }) => e) };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url; a.download = "pre-conciliacao-financeira.json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return <section className="space-y-4 rounded-2xl border border-emerald-400/20 bg-[#1A3F2A]/60 p-4 text-emerald-50">
+    <h2 className="text-xl font-bold">Pré-conciliação fiscal e bancária</h2>
+    <p className="text-sm text-emerald-100/80">Conferência no navegador: não contabiliza, não transmite arquivos e não consulta a SEFAZ. A assinatura e situação fiscal não são verificadas.</p>
+    <label className="block text-sm">CPF/CNPJ titular da nota (somente nesta sessão)
+      <input className={campos + " mt-1 block w-full max-w-xs"} value={titular} inputMode="numeric" maxLength={18} disabled={ocupado || notas.length > 0} onChange={e => setTitular(e.target.value)} />
+    </label>
+    <div className="grid gap-3 md:grid-cols-2">
+      <label className="text-sm">Importar NF-e XML<input className={campos + " mt-1 block w-full"} type="file" accept=".xml" multiple disabled={ocupado} onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void importar(f, "xml"); }} /></label>
+      <label className="text-sm">Importar extrato OFX<input className={campos + " mt-1 block w-full"} type="file" accept=".ofx" multiple disabled={ocupado} onChange={e => { const f = Array.from(e.target.files ?? []); e.target.value = ""; void importar(f, "ofx"); }} /></label>
+    </div>
+    <p role="status" className="text-sm">{ocupado ? "Lendo arquivos..." : mensagem}</p>
+    <p className="text-sm">Notas incluídas: {validas.length} · Extratos: {extratos.length} · Conferidas: {conciliadas.length} · Transações sem vínculo: {extratos.length - usados.size}</p>
+    {contas.length > 0 && <p className="text-sm">Contas identificadas nesta sessão: {contas.join(", ")}</p>}
+    {notas.slice(pagina * 25, pagina * 25 + 25).map(n => {
+      const r = revisoes[n.id] ?? {};
+      const candidatos = extratos.filter(e => compativel(n, e) && (!usados.has(e.id) || e.id === r.extratoId));
+      return <article key={n.id} className="space-y-2 rounded-xl border border-emerald-400/20 p-3">
+        <p className="font-semibold">{n.data} · {n.natureza} · {brl(n.centavos)}</p>
+        <label className="block text-sm">Descrição<input className={campos + " mt-1 block w-full"} value={r.descricao ?? n.descricao} maxLength={200} onChange={e => atualizar(n.id, { descricao: e.target.value })} disabled={ocupado || r.excluida} /></label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!r.excluida} disabled={ocupado} onChange={e => atualizar(n.id, { excluida: e.target.checked, extratoId: undefined })} /> Fora da atividade — excluir da conferência</label>
+        {!r.excluida && <>
+          <label className="block text-sm">Forma de pagamento
+            <select className={campos + " mt-1 block"} value={r.pagamento ?? ""} disabled={ocupado} onChange={e => atualizar(n.id, { pagamento: e.target.value })}>
+              <option value="">Não informada</option>{["Dinheiro","PIX","Transferência","Boleto","Cartão de crédito","Cartão de débito","A prazo","Outros"].map(p => <option key={p}>{p}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm">Vínculo manual — mesmo valor e natureza
+            <select className={campos + " mt-1 block w-full"} value={r.extratoId ?? ""} disabled={ocupado} onChange={e => atualizar(n.id, { extratoId: e.target.value || undefined })}>
+              <option value="">Sem vínculo</option>{candidatos.map(e => <option key={e.id} value={e.id}>{sugestoes[n.id] === e.id ? "Sugestão · " : ""}{e.data} · {e.conta} · {e.descricao}</option>)}
+            </select>
+          </label>
+          <p className="text-xs">{r.extratoId ? "Vínculo conferido nesta sessão" : sugestoes[n.id] ? "Sugestão por valor, natureza e até 7 dias. Confirme na lista." : "Pendente de conferência; pagamentos parciais exigem revisão posterior."}</p>
+        </>}
+      </article>;
+    })}
+    {notas.length > 25 && <div className="flex gap-2 items-center"><button className={botao} disabled={pagina === 0} onClick={() => setPagina(p => p - 1)}>Anterior</button><span>{pagina + 1} / {Math.ceil(notas.length / 25)}</span><button className={botao} disabled={(pagina + 1) * 25 >= notas.length} onClick={() => setPagina(p => p + 1)}>Próxima</button></div>}
+    <details className="text-sm"><summary>Transações bancárias pendentes ({extratos.length - usados.size})</summary><div className="max-h-64 overflow-auto">{extratos.filter(e => !usados.has(e.id)).map(e => <p className="border-b border-emerald-400/10 py-2" key={e.id}>{e.data} · {e.conta} · {e.natureza} · {brl(e.centavos)} · {e.descricao}</p>)}</div></details>
+    <div className="flex flex-wrap gap-2"><button className={botao} disabled={ocupado || (!notas.length && !extratos.length)} onClick={exportar}>Baixar relatório de conferência</button><button className="rounded-lg border border-emerald-400/40 px-3 py-2" disabled={ocupado} onClick={() => { setNotas([]); setExtratos([]); setRevisoes({}); setTitular(""); setMensagem(""); setPagina(0); }}>Limpar sessão</button></div>
+  </section>;
+}

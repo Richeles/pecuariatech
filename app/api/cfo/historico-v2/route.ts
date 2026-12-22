@@ -1,36 +1,13 @@
-// app/api/cfo/historico-v2/route.ts
-// CFO — Histórico Financeiro
-// Fonte Y
-
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-
+import { acessoLegadoCfo, historicoTitular, legadoJson } from "../_lib/legacyAccess";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const supabase = createClient(
-      process.env.SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
-
-    const { data, error } = await supabase
-      .from("dre_mensal_view")
-      .select("*")
-      .order("mes_referencia", { ascending: false })
-      .limit(12);
-
-    if (error) {
-      return NextResponse.json(
-        { erro: "Erro ao buscar histórico" },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({ historico: data });
-  } catch (err) {
-    console.error("Erro histórico CFO:", err);
-    return NextResponse.json({ erro: "Erro interno" }, { status: 500 });
+    const acesso = await acessoLegadoCfo(request);
+    if (!acesso.ok) return acesso.response;
+    return legadoJson({ historico: await historicoTitular(acesso.userId, 12) });
+  } catch {
+    return legadoJson({ erro: "Fonte financeira indisponível" }, 503);
   }
 }
