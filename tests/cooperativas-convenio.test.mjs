@@ -652,6 +652,9 @@ test("o Financeiro mantém zero registrado e não exibe classificações ou tend
   const { default: Financeiro } = loadTypeScript("../app/dashboard/financeiro/components/FinanceiroClient.tsx", {
     "react/jsx-runtime": { jsx: render, jsxs: render },
     "next/link": Componente,
+    "next/dynamic": () => Componente,
+    react: { useState: inicial => [inicial, () => {}] },
+    "@/app/lib/financeiro/acesso-importacao": loadTypeScript("../app/lib/financeiro/acesso-importacao.ts"),
     "../../DashboardContext": { useDashboard: () => ({ data, loading: false, dashboardRefreshKey: 0 }) },
     "../../components/UploadPlanilha": Componente,
     recharts: Object.fromEntries([

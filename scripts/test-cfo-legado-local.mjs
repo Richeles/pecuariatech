@@ -46,4 +46,32 @@ for (const file of ["alertas/enviar/route.ts","alertas/enviar-v2/route.ts"]) {
   assert.match(route,/destino_de_alertas_nao_homologado_por_titular/);
   assert.doesNotMatch(route,/\.insert\(|\.update\(|fetch\(/);
 }
+// Exercita os quatro handlers, sem rede, com dados sintéticos.
+function carregarRota(file, acesso, fonte) {
+  const codigo = stripTypeScriptTypes(readFileSync(new URL("../app/api/cfo/" + file, import.meta.url), "utf8"))
+    .replace(/^import .*;\s*$/gm,"").replace(/^export /gm,"");
+  return new Function("acessoLegadoCfo", "historicoTitular", "legadoJson",
+    codigo + "\nreturn typeof GET === 'function' ? GET : POST;")(acesso, fonte, (data, status=200) => ({data,status}));
+}
+const ok = async () => ({ok:true,actor:"non_rtv",userId:"titular-A"});
+const negar = async () => ({ok:false,response:{status:403}});
+const avaliar = async (row) => carregarRota("alertas/avaliar/route.ts", ok, async (userId, limite) => {
+  assert.equal(userId,"titular-A"); assert.equal(limite,1);
+  return row ? [row] : [];
+})(req());
+assert.equal((await avaliar(null)).data.alerta,null);
+assert.equal((await avaliar({receita_bruta:100,resultado_operacional:-5})).data.alerta.tipo,"critico");
+assert.equal((await avaliar({receita_bruta:100,resultado_operacional:10})).data.alerta.tipo,"atencao");
+assert.equal((await avaliar({receita_bruta:100,resultado_operacional:30})).data.alerta,null);
+assert.equal((await avaliar({receita_bruta:null,resultado_operacional:0})).status,503);
+assert.equal((await carregarRota("historico-v2/route.ts",ok,async (id,n) => {
+  assert.equal(id,"titular-A"); assert.equal(n,12); return [];
+})(req())).status,200);
+for (const file of ["historico-v2/route.ts","alertas/avaliar/route.ts","alertas/enviar/route.ts","alertas/enviar-v2/route.ts"]) {
+  assert.equal((await carregarRota(file,negar,async()=>assert.fail("Leitura sem autorização"))(req())).status,403);
+}
+for (const file of ["alertas/enviar/route.ts","alertas/enviar-v2/route.ts"]) {
+  assert.equal((await carregarRota(file,ok,async()=>assert.fail("Envio não homologado"))(req())).status,403);
+  assert.equal((await carregarRota(file,async()=>({ok:true,actor:"admin_master",userId:"master"}),async()=>assert.fail("Envio não homologado"))(req())).status,503);
+}
 console.log("CFO: autorização, titular, fonte mensal e bloqueio dos envios legados aprovados em testes isolados.");

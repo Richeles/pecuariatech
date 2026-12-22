@@ -286,3 +286,13 @@ test("limpeza diária exige cron e só libera a reserva após confirmar o descar
   assert.deepEqual(removidas,[["validacao-producao/"+dono+"/"+id,"v1"]]);
   assert.deepEqual(liberadas,[id]);
 });
+
+test("a pré-conciliação reaproveita apenas a cópia B2 autorizada e optativa", () => {
+  const fonte = readFileSync(require.resolve("../app/dashboard/financeiro/components/ConciliacaoLocal.tsx"), "utf8");
+  assert.match(fonte, /NEXT_PUBLIC_PILOTO_B2_IMPORTADORES === "1"/);
+  assert.match(fonte, /origemB2 && <CopiaTemporaria/);
+  assert.match(fonte, /limiteMB=\{2\}/);
+  assert.match(fonte, /revisar=\{arquivo => \{ void importar\(\[arquivo\], origemB2\); \}\}/);
+  assert.match(fonte, /setOrigemB2\(""\); setNotas\(\[\]\)/);
+  assert.doesNotMatch(fonte, /fetch\(|\.insert\(|\.upsert\(/);
+});

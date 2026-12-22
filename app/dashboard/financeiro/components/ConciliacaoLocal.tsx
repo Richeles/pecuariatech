@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import CopiaTemporaria from "../../components/CopiaTemporaria";
 import { cpfCnpj, lerArquivo, lerNfe, unir, sugerir, compativel } from "@/app/lib/financeiro/conciliacao-local";
 import { lerExtratoBancario } from "@/app/lib/financeiro/extratos-bancarios";
 import type { OpcoesCsv } from "@/app/lib/financeiro/extratos-bancarios";
@@ -12,6 +13,7 @@ const botao = "rounded-lg bg-emerald-400 px-3 py-2 font-semibold text-[#0F2A1A] 
 const brl = (centavos: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(centavos / 100);
 
 export default function ConciliacaoLocal() {
+  const [origemB2, setOrigemB2] = useState<"" | "xml" | "extrato">("");
   const [titular, setTitular] = useState("");
   const [notas, setNotas] = useState<Nota[]>([]);
   const [extratos, setExtratos] = useState<Extrato[]>([]);
@@ -75,7 +77,7 @@ export default function ConciliacaoLocal() {
 
   return <section className="space-y-4 rounded-2xl border border-emerald-400/20 bg-[#1A3F2A]/60 p-4 text-emerald-50">
     <h2 className="text-xl font-bold">Pré-conciliação fiscal e bancária</h2>
-    <p className="text-sm text-emerald-100/80">Conferência no navegador: não contabiliza, não transmite arquivos e não consulta a SEFAZ. A assinatura e situação fiscal não são verificadas.</p>
+    <p className="text-sm text-emerald-100/80">Conferência no navegador: não contabiliza, não envia os arquivos selecionados localmente e não consulta a SEFAZ. A assinatura e situação fiscal não são verificadas.</p>
     <label className="block text-sm">CPF/CNPJ titular da nota (somente nesta sessão)
       <input className={campos + " mt-1 block w-full max-w-xs"} value={titular} inputMode="numeric" maxLength={18} disabled={ocupado || notas.length > 0} onChange={e => setTitular(e.target.value)} />
     </label>
@@ -94,6 +96,21 @@ export default function ConciliacaoLocal() {
         <select className={campos + " mt-1 block w-full"} disabled={ocupado} value={codificacao} onChange={e => setCodificacao(e.target.value as typeof codificacao)}><option value="auto">Automática / UTF-8</option><option value="utf-8">UTF-8</option><option value="windows-1252">Windows-1252 / ANSI</option></select>
       </label>
     </div>
+    {process.env.NEXT_PUBLIC_PILOTO_B2_IMPORTADORES === "1" && <div className="space-y-2">
+      <label className="block text-sm">Abrir arquivo de uma cópia temporária existente
+        <select className={campos + " mt-1 block w-full"} disabled={ocupado} value={origemB2}
+          onChange={e => setOrigemB2(e.target.value as typeof origemB2)}>
+          <option value="">Não abrir cópia externa</option>
+          <option value="xml">Nota fiscal XML</option>
+          <option value="extrato">Extrato bancário</option>
+        </select>
+      </label>
+      {origemB2 && <CopiaTemporaria key={origemB2}
+        formatos={origemB2 === "xml" ? ["xml"] : ["ofx", "qfx", "qbo", "csv", "tsv", "xml", "ret", "cnab", "txt"]}
+        limiteMB={2} bloqueado={ocupado || (origemB2 === "xml" && !/^(?:\d{11}|\d{14})$/.test(cpfCnpj(titular)))}
+        revisar={arquivo => { void importar([arquivo], origemB2); }} />}
+      <p className="text-xs">Reutiliza a cópia autorizada e conferida pelo SHA-256, sem criar outra. A retenção temporária e o limite do piloto permanecem.</p>
+    </div>}
     <p className="text-xs text-emerald-100/75">OFX, QFX, QBO compatíveis com OFX; CSV/TSV com Data, Descrição, Valor com sinal ou Crédito/Débito e ID opcional; XML camt.053 (v03, v08, v09); CNAB240 extrato segmento E (layout 033). Não importe a mesma conta/período em formatos diferentes: duplicidades entre formatos ou períodos sobrepostos precisam de conferência. Débito/crédito bancário não é classificação contábil.</p>
     <p role="status" className="text-sm">{ocupado ? "Lendo arquivos..." : mensagem}</p>
     <p className="text-sm">Notas incluídas: {validas.length} · Extratos: {extratos.length} · Conferidas: {conciliadas.length} · Transações sem vínculo: {extratos.length - usados.size}</p>
@@ -122,6 +139,6 @@ export default function ConciliacaoLocal() {
     })}
     {notas.length > 25 && <div className="flex gap-2 items-center"><button className={botao} disabled={pagina === 0} onClick={() => setPagina(p => p - 1)}>Anterior</button><span>{pagina + 1} / {Math.ceil(notas.length / 25)}</span><button className={botao} disabled={(pagina + 1) * 25 >= notas.length} onClick={() => setPagina(p => p + 1)}>Próxima</button></div>}
     <details className="text-sm"><summary>Transações bancárias pendentes ({extratos.length - usados.size})</summary><div className="max-h-64 overflow-auto">{extratos.filter(e => !usados.has(e.id)).map(e => <p className="border-b border-emerald-400/10 py-2" key={e.id}>{e.data} · {e.conta} · {e.natureza} · {brl(e.centavos)} · {e.descricao}</p>)}</div></details>
-    <div className="flex flex-wrap gap-2"><button className={botao} disabled={ocupado || (!notas.length && !extratos.length)} onClick={exportar}>Baixar relatório de conferência</button><button className="rounded-lg border border-emerald-400/40 px-3 py-2" disabled={ocupado} onClick={() => { setNotas([]); setExtratos([]); setRevisoes({}); setTitular(""); setContaCsv(""); setDecimalCsv("virgula"); setCodificacao("auto"); setMensagem(""); setPagina(0); }}>Limpar sessão</button></div>
+    <div className="flex flex-wrap gap-2"><button className={botao} disabled={ocupado || (!notas.length && !extratos.length)} onClick={exportar}>Baixar relatório de conferência</button><button className="rounded-lg border border-emerald-400/40 px-3 py-2" disabled={ocupado} onClick={() => { setOrigemB2(""); setNotas([]); setExtratos([]); setRevisoes({}); setTitular(""); setContaCsv(""); setDecimalCsv("virgula"); setCodificacao("auto"); setMensagem(""); setPagina(0); }}>Limpar sessão</button></div>
   </section>;
 }
