@@ -29,18 +29,19 @@ export function centavos(v: string) {
 export function validarTexto(raw: string) {
   if (!raw.length || raw.length > LIMITE_ARQUIVO || /<!\s*(?:DOCTYPE|ENTITY)\b/i.test(raw)) throw new Error("Arquivo vazio, muito grande ou com declaração XML não permitida.");
 }
-function filhos(el: Element, nome: string): Element[] {
+export type ElementoFiscal = { localName: string; children: ArrayLike<ElementoFiscal>; textContent: string | null; getAttribute(nome: string): string | null };
+function filhos(el: ElementoFiscal, nome: string): ElementoFiscal[] {
   return Array.from(el.children).filter(c => c.localName === nome);
 }
-function filho(el: Element, nome: string) {
+function filho(el: ElementoFiscal, nome: string) {
   const encontrados = filhos(el, nome);
   if (encontrados.length !== 1) throw new Error("Estrutura XML NF-e não reconhecida: " + nome);
   return encontrados[0];
 }
-function campo(el: Element, nome: string) {
+function campo(el: ElementoFiscal, nome: string) {
   return texto(filhos(el, nome)[0]?.textContent);
 }
-function documento(el: Element) {
+function documento(el: ElementoFiscal) {
   return cpfCnpj(campo(el, "CPF") || campo(el, "CNPJ"));
 }
 export function lerNfe(raw: string, titular: string): Nota {
@@ -49,7 +50,12 @@ export function lerNfe(raw: string, titular: string): Nota {
   if (!/^(?:\d{11}|\d{14})$/.test(docId)) throw new Error("Informe o CPF ou CNPJ do titular.");
   const doc = new DOMParser().parseFromString(raw, "application/xml");
   if (doc.getElementsByTagName("parsererror").length || doc.documentElement.localName === "parsererror") throw new Error("XML inválido.");
-  const raiz = doc.documentElement;
+  return lerNfeElemento(doc.documentElement, docId);
+}
+
+export function lerNfeElemento(raiz: ElementoFiscal, titular: string): Nota {
+  const docId = cpfCnpj(titular);
+  if (!/^(?:\d{11}|\d{14})$/.test(docId)) throw new Error("Titular inválido.");
   // Apenas XML de NF-e individual; não interpreta eventos, resumos ou arquivos ZIP.
   if (!["NFe", "nfeProc"].includes(raiz.localName)) throw new Error("Formato XML não suportado. Use NF-e individual.");
   const nfe = raiz.localName === "nfeProc" ? filho(raiz, "NFe") : raiz;

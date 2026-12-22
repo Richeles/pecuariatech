@@ -1,18 +1,29 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import CopiaTemporaria from "../../components/CopiaTemporaria";
 import { cpfCnpj, lerArquivo, lerNfe, unir, sugerir, compativel } from "@/app/lib/financeiro/conciliacao-local";
 import { lerExtratoBancario } from "@/app/lib/financeiro/extratos-bancarios";
 import type { OpcoesCsv } from "@/app/lib/financeiro/extratos-bancarios";
 import type { Nota, Extrato } from "@/app/lib/financeiro/conciliacao-local";
 
-type Revisao = { descricao?: string; pagamento?: string; excluida?: boolean; extratoId?: string };
+type Revisao = { categoria?: string; descricao?: string; pagamento?: string; excluida?: boolean; extratoId?: string };
+type Origem = { arquivo: File; codificacao: "auto" | "utf-8" | "windows-1252" };
 const campos = "min-w-0 rounded-lg border border-emerald-400/25 bg-[#0F2A1A] p-2 text-white";
 const botao = "rounded-lg bg-emerald-400 px-3 py-2 font-semibold text-[#0F2A1A] disabled:opacity-50";
 const brl = (centavos: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(centavos / 100);
 
 export default function ConciliacaoLocal() {
+  const [definitivo, setDefinitivo] = useState(false);
+  const [origensNota, setOrigensNota] = useState<Record<string, Origem>>({});
+  const [origensExtrato, setOrigensExtrato] = useState<Record<string, Origem>>({});
+  const [registrados, setRegistrados] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/api/financeiro/conciliacao", { cache: "no-store", signal: ctrl.signal })
+      .then(r => r.ok ? r.json() : null).then(d => { if (d?.ok === true) setDefinitivo(true); }).catch(() => {});
+    return () => ctrl.abort();
+  }, []);
   const [origemB2, setOrigemB2] = useState<"" | "xml" | "extrato">("");
   const [titular, setTitular] = useState("");
   const [notas, setNotas] = useState<Nota[]>([]);
@@ -35,6 +46,7 @@ export default function ConciliacaoLocal() {
   const contas = Array.from(new Set(extratos.map(e => e.conta)));
 
   function atualizar(id: string, patch: Revisao) {
+    if (registrados[id]) return;
     setConferencia({});
     setRevisoes(prev => {
       if (patch.extratoId && Object.entries(prev).some(([key, r]) => key !== id && !r.excluida && r.extratoId === patch.extratoId)) return prev;
@@ -51,15 +63,26 @@ export default function ConciliacaoLocal() {
       if (tipo === "xml" && !/^(?:\d{11}|\d{14})$/.test(cpfCnpj(titular))) throw new Error("Informe o CPF ou CNPJ titular antes do XML.");
       if (tipo === "xml") {
         const novos: Nota[] = [];
-        for (const f of files) novos.push(lerNfe(await lerArquivo(f, codificacao), titular));
+        const origens: Record<string, Origem> = {};
+        for (const f of files) {
+          const nota = lerNfe(await lerArquivo(f, codificacao), titular);
+          novos.push(nota); origens[nota.id] = { arquivo:f, codificacao };
+        }
         const unidas = unir(notas, novos);
         setNotas(unidas);
+        setOrigensNota(prev => ({...origens,...prev}));
         setMensagem("Notas lidas: " + novos.length + ". Novas nesta conferência: " + (unidas.length - notas.length) + ".");
       } else {
         let novos: Extrato[] = [];
-        for (const f of files) novos = unir(novos, await lerExtratoBancario(await lerArquivo(f, codificacao), f.name, { conta: contaCsv, decimal: decimalCsv }));
+        const origens: Record<string, Origem> = {};
+        for (const f of files) {
+          const linhas = await lerExtratoBancario(await lerArquivo(f, codificacao), f.name, { conta: contaCsv, decimal: decimalCsv });
+          novos = unir(novos,linhas);
+          for (const e of linhas) origens[e.id] = { arquivo:f, codificacao };
+        }
         const unidos = unir(extratos, novos);
         setExtratos(unidos);
+        setOrigensExtrato(prev => ({...origens,...prev}));
         setMensagem("Transações lidas: " + novos.length + ". Novas nesta conferência: " + (unidos.length - extratos.length) + ".");
       }
     } catch (e) { setMensagem(e instanceof Error ? e.message : "Falha na leitura."); }
@@ -89,12 +112,37 @@ export default function ConciliacaoLocal() {
     } catch { setMensagem("Consulta indisponível. Nenhum lançamento criado."); }
     finally { setOcupado(false); }
   }
+  async function confirmarDefinitivo(n: Nota) {
+    const r = revisoes[n.id], e = extratos.find(x => x.id === r?.extratoId);
+    const nota = origensNota[n.id], banco = e && origensExtrato[e.id];
+    if (!definitivo || ocupado || registrados[n.id] || !r || r.excluida || !e || !nota || !banco ||
+      !/\.(ofx|qfx|qbo)$/i.test(banco.arquivo.name) || !r.categoria?.trim() || !r.pagamento ||
+      !["PIX","Transferência","Boleto","Cartão de débito","Outros"].includes(r.pagamento)) return;
+    if (!window.confirm("Confirmar este único vínculo, armazenar os dois documentos na sua conta e registrar o lançamento se não houver conflito? Você declara que os documentos correspondem à sua atividade. A SEFAZ não foi consultada.")) return;
+    setOcupado(true); setMensagem("");
+    try {
+      const f = new FormData();
+      f.set("nfe",nota.arquivo); f.set("ofx",banco.arquivo); f.set("titularDoc",titular);
+      f.set("notaId",n.id); f.set("extratoId",e.id); f.set("categoria",r.categoria);
+      f.set("descricao",r.descricao ?? n.descricao); f.set("pagamento",r.pagamento);
+      f.set("codNfe",nota.codificacao); f.set("codOfx",banco.codificacao); f.set("confirmar","sim");
+      const res = await fetch("/api/financeiro/conciliacao",{method:"POST",body:f,cache:"no-store"});
+      const data = await res.json();
+      if (!res.ok || data.contabilizado !== true || data.arquivado !== true) {
+        setMensagem(typeof data.erro === "string" ? data.erro : "Operação não confirmada. Consulte o Financeiro.");
+        return;
+      }
+      setRegistrados(prev => ({...prev,[n.id]:true}));
+      setMensagem(data.status === "existente" ? "Vínculo já registrado; nenhum duplicado criado." : "Documentos verificados e lançamento registrado. Consulte o CFO e a DRE.");
+    } catch { setMensagem("Resposta não confirmada. Consulte os lançamentos antes de repetir."); }
+    finally { setOcupado(false); }
+  }
   function exportar() {
     // Relatório para revisão do próprio usuário, nunca arquivo de lançamentos automáticos.
-    const dados = { status: "pre_conciliacao_local_nao_contabilizada", notas: notas.map(n => {
+    const dados = { status: Object.keys(registrados).length ? "conferencia_com_registros_confirmados" : "pre_conciliacao_local_nao_contabilizada", notas: notas.map(n => {
       const r = revisoes[n.id];
       const e = extratos.find(e => e.id === r?.extratoId);
-      return { ...n, descricao: r?.descricao ?? n.descricao, pagamento: r?.pagamento ?? null, excluida: !!r?.excluida, conciliacao: !r?.excluida && e ? { data: e.data, conta: e.conta, descricao: e.descricao, centavos: e.centavos } : null };
+      return { ...n, contabilizado: registrados[n.id] === true, descricao: r?.descricao ?? n.descricao, pagamento: r?.pagamento ?? null, excluida: !!r?.excluida, conciliacao: !r?.excluida && e ? { data: e.data, conta: e.conta, descricao: e.descricao, centavos: e.centavos } : null };
     }), extratosPendentes: extratos.filter(e => !usados.has(e.id)).map(({ id, ...e }) => e) };
     const url = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: "application/json" }));
     const a = document.createElement("a");
@@ -104,7 +152,7 @@ export default function ConciliacaoLocal() {
 
   return <section className="space-y-4 rounded-2xl border border-emerald-400/20 bg-[#1A3F2A]/60 p-4 text-emerald-50">
     <h2 className="text-xl font-bold">Pré-conciliação fiscal e bancária</h2>
-    <p className="text-sm text-emerald-100/80">Conferência no navegador: não contabiliza, não envia os arquivos selecionados localmente e não consulta a SEFAZ. A assinatura e situação fiscal não são verificadas.</p>
+    <p className="text-sm text-emerald-100/80">A conferência inicial não envia documentos nem contabiliza. {definitivo ? "A confirmação definitiva explícita de NF-e processada + OFX arquiva os documentos e registra o vínculo validado." : "A confirmação definitiva está indisponível."} A assinatura e situação fiscal não são verificadas na SEFAZ.</p>
     <label className="block text-sm">CPF/CNPJ titular da nota (somente nesta sessão)
       <input className={campos + " mt-1 block w-full max-w-xs"} value={titular} inputMode="numeric" maxLength={18} disabled={ocupado || notas.length > 0} onChange={e => setTitular(e.target.value)} />
     </label>
@@ -151,19 +199,29 @@ export default function ConciliacaoLocal() {
       const candidatos = extratos.filter(e => compativel(n, e) && (!usados.has(e.id) || e.id === r.extratoId));
       return <article key={n.id} className="space-y-2 rounded-xl border border-emerald-400/20 p-3">
         <p className="font-semibold">{n.data} · {n.natureza} · {brl(n.centavos)}</p>
-        <label className="block text-sm">Descrição<input className={campos + " mt-1 block w-full"} value={r.descricao ?? n.descricao} maxLength={200} onChange={e => atualizar(n.id, { descricao: e.target.value })} disabled={ocupado || r.excluida} /></label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!r.excluida} disabled={ocupado} onChange={e => atualizar(n.id, { excluida: e.target.checked, extratoId: undefined })} /> Fora da atividade — excluir da conferência</label>
+        <label className="block text-sm">Descrição<input className={campos + " mt-1 block w-full"} value={r.descricao ?? n.descricao} maxLength={200} onChange={e => atualizar(n.id, { descricao: e.target.value })} disabled={ocupado || r.excluida || registrados[n.id]} /></label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!r.excluida} disabled={ocupado || registrados[n.id]} onChange={e => atualizar(n.id, { excluida: e.target.checked, extratoId: undefined })} /> Fora da atividade — excluir da conferência</label>
         {!r.excluida && <>
           <label className="block text-sm">Forma de pagamento
-            <select className={campos + " mt-1 block"} value={r.pagamento ?? ""} disabled={ocupado} onChange={e => atualizar(n.id, { pagamento: e.target.value })}>
+            <select className={campos + " mt-1 block"} value={r.pagamento ?? ""} disabled={ocupado || registrados[n.id]} onChange={e => atualizar(n.id, { pagamento: e.target.value })}>
               <option value="">Não informada</option>{["Dinheiro","PIX","Transferência","Boleto","Cartão de crédito","Cartão de débito","A prazo","Outros"].map(p => <option key={p}>{p}</option>)}
             </select>
           </label>
           <label className="block text-sm">Vínculo manual — mesmo valor e natureza
-            <select className={campos + " mt-1 block w-full"} value={r.extratoId ?? ""} disabled={ocupado} onChange={e => atualizar(n.id, { extratoId: e.target.value || undefined })}>
+            <select className={campos + " mt-1 block w-full"} value={r.extratoId ?? ""} disabled={ocupado || registrados[n.id]} onChange={e => atualizar(n.id, { extratoId: e.target.value || undefined })}>
               <option value="">Sem vínculo</option>{candidatos.map(e => <option key={e.id} value={e.id}>{sugestoes[n.id] === e.id ? "Sugestão · " : ""}{e.data} · {e.conta} · {e.descricao}</option>)}
             </select>
           </label>
+          {definitivo && r.extratoId && /\.(ofx|qfx|qbo)$/i.test(origensExtrato[r.extratoId]?.arquivo.name ?? "") &&
+            <div className="space-y-2">
+              <label className="block text-sm">Categoria contábil
+                <input className={campos + " mt-1 block w-full"} maxLength={150} value={r.categoria ?? ""} disabled={ocupado || registrados[n.id]} onChange={e => atualizar(n.id,{categoria:e.target.value})} />
+              </label>
+              <button type="button" className={botao} disabled={ocupado || registrados[n.id] || !r.categoria?.trim() ||
+                !["PIX","Transferência","Boleto","Cartão de débito","Outros"].includes(r.pagamento ?? "")}
+                onClick={() => void confirmarDefinitivo(n)}>{registrados[n.id] ? "Registro confirmado" : "Arquivar e confirmar lançamento"}</button>
+              <p className="text-xs">Uma nota e uma transação bancária integral. Havendo possível duplicidade, não contabiliza novamente. O arquivo permanente continua privado.</p>
+            </div>}
           {Object.hasOwn(conferencia, n.id) && <p className="text-sm font-medium">{conferencia[n.id] > 0 ? `Possíveis lançamentos existentes: ${conferencia[n.id]}. Revise no Financeiro.` : "Nenhuma correspondência no intervalo consultado. Não é autorização de gravação."}</p>}
           <p className="text-xs">{r.extratoId ? "Vínculo conferido nesta sessão" : sugestoes[n.id] ? "Sugestão por valor, natureza e até 7 dias. Confirme na lista." : "Pendente de conferência; pagamentos parciais exigem revisão posterior."}</p>
         </>}
@@ -171,6 +229,6 @@ export default function ConciliacaoLocal() {
     })}
     {notas.length > 25 && <div className="flex gap-2 items-center"><button className={botao} disabled={pagina === 0} onClick={() => setPagina(p => p - 1)}>Anterior</button><span>{pagina + 1} / {Math.ceil(notas.length / 25)}</span><button className={botao} disabled={(pagina + 1) * 25 >= notas.length} onClick={() => setPagina(p => p + 1)}>Próxima</button></div>}
     <details className="text-sm"><summary>Transações bancárias pendentes ({extratos.length - usados.size})</summary><div className="max-h-64 overflow-auto">{extratos.filter(e => !usados.has(e.id)).map(e => <p className="border-b border-emerald-400/10 py-2" key={e.id}>{e.data} · {e.conta} · {e.natureza} · {brl(e.centavos)} · {e.descricao}</p>)}</div></details>
-    <div className="flex flex-wrap gap-2"><button className={botao} disabled={ocupado || (!notas.length && !extratos.length)} onClick={exportar}>Baixar relatório de conferência</button><button className="rounded-lg border border-emerald-400/40 px-3 py-2" disabled={ocupado} onClick={() => { setOrigemB2(""); setConferencia({}); setNotas([]); setExtratos([]); setRevisoes({}); setTitular(""); setContaCsv(""); setDecimalCsv("virgula"); setCodificacao("auto"); setMensagem(""); setPagina(0); }}>Limpar sessão</button></div>
+    <div className="flex flex-wrap gap-2"><button className={botao} disabled={ocupado || (!notas.length && !extratos.length)} onClick={exportar}>Baixar relatório de conferência</button><button className="rounded-lg border border-emerald-400/40 px-3 py-2" disabled={ocupado} onClick={() => { setOrigemB2(""); setConferencia({}); setOrigensNota({}); setOrigensExtrato({}); setRegistrados({}); setNotas([]); setExtratos([]); setRevisoes({}); setTitular(""); setContaCsv(""); setDecimalCsv("virgula"); setCodificacao("auto"); setMensagem(""); setPagina(0); }}>Limpar sessão</button></div>
   </section>;
 }
