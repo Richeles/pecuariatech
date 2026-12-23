@@ -7,7 +7,7 @@ const {lerOfx}=require('../../app/lib/financeiro/conciliacao-local.ts');
 const {arquivarPermanente,chavePermanente,politicaCompativel,ArquivoPendente,LimiteArquivo}=require('../../app/services/financeiro/permanente.ts');
 const A='10000000-0000-4000-8000-000000000001', B='10000000-0000-4000-8000-000000000002';
 const cpf='12345678901', k='1'.repeat(44);
-const nfe='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe'+k+'"><ide><finNFe>1</finNFe><tpNF>1</tpNF><dhEmi>2026-12-01T10:00:00-03:00</dhEmi><nNF>1</nNF></ide><emit><CNPJ>12345678000199</CNPJ><xNome>Fornecedor</xNome></emit><dest><CPF>'+cpf+'</CPF></dest><total><ICMSTot><vNF>159.90</vNF></ICMSTot></total></infNFe></NFe><protNFe><infProt><chNFe>'+k+'</chNFe><cStat>100</cStat></infProt></protNFe></nfeProc>';
+const nfe='<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe"><NFe><infNFe Id="NFe'+k+'"><ide><tpAmb>1</tpAmb><finNFe>1</finNFe><tpNF>1</tpNF><dhEmi>2026-12-01T10:00:00-03:00</dhEmi><nNF>1</nNF></ide><emit><CNPJ>12345678000199</CNPJ><xNome>Fornecedor</xNome></emit><dest><CPF>'+cpf+'</CPF></dest><total><ICMSTot><vNF>159.90</vNF></ICMSTot></total></infNFe></NFe><protNFe><infProt><tpAmb>1</tpAmb><chNFe>'+k+'</chNFe><cStat>100</cStat></infProt></protNFe></nfeProc>';
 const ofx='<OFX><STMTRS><CURDEF>BRL\n<BANKID>999\n<ACCTID>123\n<STMTTRN><DTPOSTED>20261203\n<TRNAMT>-159.90\n<FITID>teste\n</STMTTRN></STMTRS></OFX>';
 const id=lerOfx(ofx)[0].id;
 let count=0;
@@ -15,6 +15,21 @@ const ok=(a,b)=>{assert.deepEqual(a,b);count++};
 const rejeita=fn=>{assert.throws(fn);count++};
 const falha=async(fn,err)=>{await assert.rejects(fn,err);count++};
 ok(validarPar(nfe,ofx,cpf,k,id).nota.centavos,15990);
+// O ambiente declarado precisa ser produção na nota e no protocolo.
+// A fixture é exclusivamente local; não prova assinatura nem autorização SEFAZ.
+for (const invalido of [
+  nfe.replace('<ide><tpAmb>1', '<ide><tpAmb>2'),
+  nfe.replace('<infProt><tpAmb>1', '<infProt><tpAmb>2'),
+  nfe.replace('<ide><tpAmb>1</tpAmb>', '<ide>'),
+  nfe.replace('<infProt><tpAmb>1</tpAmb>', '<infProt>'),
+  nfe.replace('<ide><tpAmb>1</tpAmb>', '<ide><tpAmb>1</tpAmb><tpAmb>2</tpAmb>'),
+  nfe.replace('<infProt><tpAmb>1</tpAmb>', '<infProt><tpAmb>1</tpAmb><tpAmb>2</tpAmb>'),
+  nfe.replace('<ide><tpAmb>1</tpAmb>', '<ide><tpAmb><x/>1</tpAmb>'),
+  nfe.replace('<cStat>100</cStat>', '<cStat>100</cStat><cStat>101</cStat>'),
+  nfe.replace('</chNFe>', '</chNFe><chNFe>outra</chNFe>'),
+]) rejeita(()=>validarPar(invalido,ofx,cpf,k,id));
+ok(validarPar(nfe.replace('<cStat>100','<cStat>150'),ofx,cpf,k,id).nota.id,k);
+
 for(const [n,o,c,nt,ex] of [[nfe,ofx,'99999999999',k,id],[nfe,ofx,cpf,'2'.repeat(44),id],[nfe,ofx,cpf,k,'outro'],[nfe,ofx.replace('-159.90','-159.91'),cpf,k,id],[nfe,ofx.replace('-159.90','159.90'),cpf,k,id],[nfe,ofx.replace('20261203','20261230'),cpf,k,id],[nfe.replace('<cStat>100','<cStat>101'),ofx,cpf,k,id],[nfe,ofx.replaceAll('STMTRS','CCSTMTRS'),cpf,k,id]]) rejeita(()=>validarPar(n,o,c,nt,ex));
 rejeita(()=>lerNfeServidor('<!DOCTYPE a [<!ENTITY x "a">]>'+nfe,cpf));
 rejeita(()=>lerNfeServidor(nfe.replace('</NFe>',''),cpf));

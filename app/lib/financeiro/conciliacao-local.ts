@@ -41,6 +41,14 @@ function filho(el: ElementoFiscal, nome: string) {
 function campo(el: ElementoFiscal, nome: string) {
   return texto(filhos(el, nome)[0]?.textContent);
 }
+function campoObrigatorio(el: ElementoFiscal, nome: string) {
+  const item = filho(el, nome);
+  if (item.children.length) throw new Error("Campo XML NF-e inválido: " + nome);
+  return texto(item.textContent);
+}
+function exigirAmbienteProducao(el: ElementoFiscal) {
+  if (campoObrigatorio(el, "tpAmb") !== "1") throw new Error("Aceitamos apenas NF-e do ambiente fiscal de produção (tpAmb=1).");
+}
 function documento(el: ElementoFiscal) {
   return cpfCnpj(campo(el, "CPF") || campo(el, "CNPJ"));
 }
@@ -63,10 +71,12 @@ export function lerNfeElemento(raiz: ElementoFiscal, titular: string): Nota {
   const chave = inf.getAttribute("Id") ?? "";
   if (!/^NFe\d{44}$/.test(chave)) throw new Error("Chave de acesso NF-e inválida.");
   const ide = filho(inf, "ide");
+  exigirAmbienteProducao(ide);
   if (campo(ide, "finNFe") !== "1") throw new Error("NF-e não normal (devolução, ajuste ou complemento): revisão específica necessária.");
   if (raiz.localName === "nfeProc") {
     const protocolo = filho(filho(raiz, "protNFe"), "infProt");
-    if (!["100", "150"].includes(campo(protocolo, "cStat")) || campo(protocolo, "chNFe") !== chave.slice(3)) throw new Error("Protocolo de NF-e incompatível ou não autorizado.");
+    exigirAmbienteProducao(protocolo);
+    if (!["100", "150"].includes(campoObrigatorio(protocolo, "cStat")) || campoObrigatorio(protocolo, "chNFe") !== chave.slice(3)) throw new Error("Protocolo de NF-e incompatível ou não autorizado.");
   }
   const emit = filho(inf, "emit");
   const dest = filho(inf, "dest");
