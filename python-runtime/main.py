@@ -2505,3 +2505,13 @@ def root():
         "enterprise_mode": "ATIVO",
         "pai_ai": "ONLINE"
     }
+
+# NURA integrada ao mesmo runtime, sem alterar as rotas legadas.
+# Ativação explícita no servidor Python; não exige serviço ou dependência novos.
+if os.getenv("ENABLE_NURA_RUNTIME", "false").strip().lower() == "true":
+    from nura import nura as nura_nutricao
+    from nura_directoria_app import nura_diretoria, health as nura_health
+
+    app.add_api_route("/nura", nura_nutricao, methods=["POST"], include_in_schema=False)
+    app.add_api_route("/nura/diretoria", nura_diretoria, methods=["POST"], include_in_schema=False)
+    app.add_api_route("/nura/health", nura_health, methods=["GET"], include_in_schema=False)
