@@ -1,3 +1,4 @@
+import { origemFinanceira } from "../_lib/origem";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     // Same-origin explícito: formulário não pode iniciar gravação a partir de outro site.
-    if (req.headers.get("origin") !== req.nextUrl.origin) return json({ok:false,erro:"Origem não permitida."},403);
+    if (!origemFinanceira(req)) return json({ok:false,erro:"Origem não permitida."},403);
     const a = await acesso(req); if ("response" in a) return a.response;
     const tamanho = Number(req.headers.get("content-length"));
     if (!Number.isSafeInteger(tamanho)||tamanho<1||tamanho>4400000) return json({ok:false,erro:"Envie até 2 MB por documento."},413);
@@ -49,13 +50,18 @@ export async function POST(req: NextRequest) {
     let par:ReturnType<typeof validarPar>;
     try { par=validarPar(await lerArquivo(nfe,codNfe),await lerArquivo(ofx,codOfx),titularDoc,notaId,extratoId); }
     catch { return json({ok:false,erro:"Documentos incompatíveis ou vínculo não integral. Confira os arquivos."},422); }
+    const conta = await a.db.from("financeiro_contas_bancarias").select("conta_hash")
+      .eq("titular",a.titular).eq("conta_hash",par.contaHash).maybeSingle();
+    if (conta.error) return json({ok:false,erro:"Cadastro bancário indisponível."},503);
+    if (!conta.data) return json({ok:false,erro:"Cadastre primeiro a conta deste extrato no Financeiro."},409);
     // Validar retenção e escopo antes de reservar; nenhum dado de cliente é enviado nessa consulta.
     await verificarPoliticaB2(a.config);
     const b2=criarArquivoPermanente(a.config);
     const notaSha=await arquivarPermanente(a.db,b2,a.titular,"nfe",new Uint8Array(await nfe.arrayBuffer()));
     const bancoSha=await arquivarPermanente(a.db,b2,a.titular,"ofx",new Uint8Array(await ofx.arrayBuffer()));
     const identidade=(s:string)=>hashDocumento(new TextEncoder().encode(s));
-    const {data,error}=await a.db.rpc("confirmar_conciliacao_integral",{
+    const {data,error}=await a.db.rpc("confirmar_conciliacao_conta",{
+      p_conta_hash:par.contaHash,
       p_titular:a.titular,p_nota_hash:identidade(par.nota.id),p_banco_hash:identidade(par.extrato.id),
       p_data_nota:par.nota.data,p_data_extrato:par.extrato.data,p_centavos:par.nota.centavos,p_natureza:par.nota.natureza,
       p_categoria:categoria,p_descricao:descricao,p_pagamento:pagamento,p_nota_sha256:notaSha,p_extrato_sha256:bancoSha});

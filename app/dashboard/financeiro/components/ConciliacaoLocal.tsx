@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import ContasBancarias from "./ContasBancarias";
 import CopiaTemporaria from "../../components/CopiaTemporaria";
 import { cpfCnpj, lerArquivo, lerNfe, unir, sugerir, compativel } from "@/app/lib/financeiro/conciliacao-local";
 import { lerExtratoBancario } from "@/app/lib/financeiro/extratos-bancarios";
@@ -153,6 +154,8 @@ export default function ConciliacaoLocal() {
   return <section className="space-y-4 rounded-2xl border border-emerald-400/20 bg-[#1A3F2A]/60 p-4 text-emerald-50">
     <h2 className="text-xl font-bold">Pré-conciliação fiscal e bancária</h2>
     <p className="text-sm text-emerald-100/80">A conferência inicial não envia documentos nem contabiliza. {definitivo ? "A confirmação definitiva explícita de NF-e processada + OFX arquiva os documentos e registra o vínculo validado." : "A confirmação definitiva está indisponível."} A assinatura e situação fiscal não são verificadas na SEFAZ.</p>
+    <ContasBancarias />
+    <p className="text-xs text-emerald-100/75">Captura automática de NF-e pela SEFAZ: não configurada. Requer certificado digital válido do titular. A importação manual XML permanece disponível.</p>
     <label className="block text-sm">CPF/CNPJ titular da nota (somente nesta sessão)
       <input className={campos + " mt-1 block w-full max-w-xs"} value={titular} inputMode="numeric" maxLength={18} disabled={ocupado || notas.length > 0} onChange={e => setTitular(e.target.value)} />
     </label>
@@ -220,7 +223,7 @@ export default function ConciliacaoLocal() {
               <button type="button" className={botao} disabled={ocupado || registrados[n.id] || !r.categoria?.trim() ||
                 !["PIX","Transferência","Boleto","Cartão de débito","Outros"].includes(r.pagamento ?? "")}
                 onClick={() => void confirmarDefinitivo(n)}>{registrados[n.id] ? "Registro confirmado" : "Arquivar e confirmar lançamento"}</button>
-              <p className="text-xs">Uma nota e uma transação bancária integral. Havendo possível duplicidade, não contabiliza novamente. O arquivo permanente continua privado.</p>
+              <p className="text-xs">Uma nota e uma transação bancária integral de conta previamente cadastrada. Havendo possível duplicidade, não contabiliza novamente. O arquivo permanente continua privado.</p>
             </div>}
           {Object.hasOwn(conferencia, n.id) && <p className="text-sm font-medium">{conferencia[n.id] > 0 ? `Possíveis lançamentos existentes: ${conferencia[n.id]}. Revise no Financeiro.` : "Nenhuma correspondência no intervalo consultado. Não é autorização de gravação."}</p>}
           <p className="text-xs">{r.extratoId ? "Vínculo conferido nesta sessão" : sugestoes[n.id] ? "Sugestão por valor, natureza e até 7 dias. Confirme na lista." : "Pendente de conferência; pagamentos parciais exigem revisão posterior."}</p>

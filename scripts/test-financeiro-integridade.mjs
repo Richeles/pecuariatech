@@ -50,7 +50,8 @@ const fluxo = load("app/api/financeiro/fluxo/route.ts", ["GET"], flow).GET;
 const status = load("app/api/inteligencia/status/route.ts", ["GET"], flow).GET;
 process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.invalid";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "unit-test-only";
-const contas = load("app/api/financeiro/contas/route.ts", ["GET", "POST"]);
+const origem = load("app/api/financeiro/_lib/origem.ts", ["origemFinanceira"]);
+const contas = load("app/api/financeiro/contas/route.ts", ["GET", "POST"], origem);
 for (const [handler, request, expectedGate] of [
   [advanced, req(), "financeiro_profissional"], [chat, req("", { pergunta: "qual resultado?" }), "cfo"],
   [fluxo, req(), "financeiro"], [status, req(), "financeiro"], [contas.GET, req(), "financeiro"],
@@ -114,4 +115,14 @@ r = await contas.POST(req("", { ...base, user_id: "tenant-B", status: "pago", cl
 check(() => assert.equal(r.status, 201));
 check(() => assert.deepEqual(calls.find(x => x[0] === "insert")[1], { user_id: "tenant-A", descricao: base.descricao, valor: "123.45", tipo: "pagar", vencimento: base.vencimento, status: "pendente", fornecedor: "teste", cliente: null }));
 reset(); dbError = { code: "42501" }; r = await contas.POST(req("", base)); check(() => assert.equal(r.status, 503));
+for (const [url,origin,host,site,expected] of [
+  ["http://localhost:3333/api","http://127.0.0.1:3333","127.0.0.1:3333","same-origin",true],
+  ["http://localhost:3333/api","http://127.0.0.1:3333","evil.invalid","same-origin",false],
+  ["https://pecuariatech.com/api","https://evil.invalid","pecuariatech.com","cross-site",false],
+  ["https://pecuariatech.com/api","https://pecuariatech.com","pecuariatech.com","cross-site",false],
+  ["https://pecuariatech.com/api","https://pecuariatech.com","pecuariatech.com","same-origin",true],
+]) {
+  process.env.NEXT_PUBLIC_SITE_URL="http://127.0.0.1:3333";
+  check(()=>assert.equal(origem.origemFinanceira(new Request(url,{headers:{origin,host,"sec-fetch-site":site}})),expected));
+}
 console.log(tests + " verificações de integridade financeira aprovadas (isoladas, sem banco/credenciais reais).");

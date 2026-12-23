@@ -1,3 +1,4 @@
+import { origemFinanceira } from "../_lib/origem";
 import { createClient } from "@supabase/supabase-js";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
@@ -40,7 +41,7 @@ export async function GET(req: Request) {
 }
 export async function POST(req: Request) {
   try {
-    if (req.headers.get("origin") !== new URL(req.url).origin) return json({ ok: false, error: "origin_forbidden" }, 403);
+    if (!origemFinanceira(req)) return json({ ok: false, error: "origin_forbidden" }, 403);
     const a = await acesso(req);
     if ("response" in a) return a.response;
     if (!req.headers.get("content-type")?.startsWith("application/json")) return json({ ok: false, error: "invalid_format" }, 400);

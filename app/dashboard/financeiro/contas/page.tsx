@@ -1,5 +1,6 @@
 "use client";
 
+import ContasBancarias from "../components/ContasBancarias";
 import { useState, useEffect } from "react";
 type Conta = { id: string; descricao: string; valor: number | string; tipo: string; vencimento: string; status: string | null };
 
@@ -70,6 +71,7 @@ export default function ContasPage() {
         <h1 className="text-3xl font-bold text-white">📋 Contas a Pagar / Receber</h1>
         <p className="text-[#A7F3D0]/60">Gerencie seus compromissos financeiros e programe pagamentos.</p>
 
+        <ContasBancarias />
         {error && <p role="alert" className="text-amber-200">{error}</p>}
         <button type="button" onClick={() => carregarContas()} disabled={loading || saving} className="text-[#34D399] disabled:opacity-50">Atualizar lista</button>
         <form onSubmit={handleSubmit} className="bg-[#1A3F2A]/60 p-6 rounded-2xl border border-[#34D399]/20 space-y-4">

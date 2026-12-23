@@ -46,11 +46,23 @@ export function lerNfeServidor(raw: string, titular: string) {
   return lerNfeElemento(root, cpfCnpj(titular));
 }
 
+// Identidade estável da conta extraída do mesmo OFX utilizado na conciliação.
+export function identificarContaOfx(ofx: string) {
+  if (!/<STMTRS(?:\s[^>]*)?>/i.test(ofx) || /<CCSTMTRS(?:\s[^>]*)?>/i.test(ofx)) throw new Error("Use extrato de conta bancária.");
+  const linhas = lerOfx(ofx);
+  const [identidade] = JSON.parse(linhas[0].id) as [string, string];
+  const [tipo, banco, agencia, conta, modalidade] = JSON.parse(identidade) as string[];
+  if (tipo !== "STMTRS" || !/^[A-Za-z0-9._-]{1,32}$/.test(banco) ||
+    !/^[A-Za-z0-9 ._-]{2,80}$/.test(conta) || !/^[A-Za-z0-9 ._-]{0,32}$/.test(agencia) ||
+    !/^[A-Za-z0-9_-]{0,32}$/.test(modalidade)) throw new Error("Identificação da conta inválida.");
+  return { linhas, hash: hashDocumento(new TextEncoder().encode(identidade)), banco, final: conta.slice(-Math.min(4, conta.length - 1)) };
+}
+
 export function validarPar(nfe: string, ofx: string, titular: string, notaId: string, extratoId: string) {
   const nota = lerNfeServidor(nfe, titular);
   if (nota.id !== notaId) throw new Error("Nota selecionada não corresponde ao XML.");
-  if (!/<STMTRS(?:\s[^>]*)?>/i.test(ofx) || /<CCSTMTRS(?:\s[^>]*)?>/i.test(ofx)) throw new Error("Confirmação definitiva exige extrato OFX de conta bancária.");
-  const transacoes = lerOfx(ofx);
+  const conta = identificarContaOfx(ofx);
+  const transacoes = conta.linhas;
   const candidatas = transacoes.filter(e => e.id === extratoId);
   if (candidatas.length !== 1) throw new Error("Identificador bancário ausente ou repetido.");
   const extrato = candidatas[0];
@@ -58,5 +70,5 @@ export function validarPar(nfe: string, ofx: string, titular: string, notaId: st
       Math.abs(Date.parse(nota.data)-Date.parse(extrato.data)) > 7*86400000) {
     throw new Error("Vínculo exige o mesmo valor e natureza, com até sete dias de diferença.");
   }
-  return { nota, extrato };
+  return { nota, extrato, contaHash: conta.hash };
 }
