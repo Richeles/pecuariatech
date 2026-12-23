@@ -7,6 +7,7 @@ import PastagemPiquetesTable from "./PastagemPiquetesTable";
 import PastagemTriangulo360 from "./PastagemTriangulo360";
 import PastagemClima360 from "./PastagemClima360";
 import PastagemAnalise from "./PastagemAnalise";
+import OrcamentoForrageiro from "./OrcamentoForrageiro";
 
 type Piquete = {
   id: string;
@@ -310,6 +311,8 @@ export default function PastagemClient() {
 
         {/* INTELIGÊNCIA CLIMÁTICA E ADAPTAÇÃO FORRAGEIRA */}
         <PastagemClima360 pastagens={pastagens} onRefresh={refresh} />
+
+        <OrcamentoForrageiro />
 
         {/* TABELA OPERACIONAL */}
         <PastagemPiquetesTable

@@ -175,6 +175,12 @@ export default function EngordaClient() {
               >
                 🌾 Nutrição + NURA
               </Link>
+              <Link
+                href="/dashboard/pastagem#orcamento-forrageiro"
+                className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 font-bold text-emerald-100 transition hover:bg-emerald-500/20"
+              >
+                Orçamento forrageiro
+              </Link>
               {meatDisponivel && (
                 <Link
                   href={`/${lang === "es" ? "es" : "pt"}/meat-intelligence`}

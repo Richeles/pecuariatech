@@ -478,6 +478,10 @@ export default function NutricaoDashboard() {
         </div>
       </section>
 
+      <Link href="/dashboard/pastagem#orcamento-forrageiro" className="inline-flex rounded-xl border border-[#dbe7de] bg-white px-4 py-3 text-sm font-semibold text-[#204631] hover:bg-green-50">
+        Planejar oferta de pasto e consumo do lote
+      </Link>
+
       {/* ERRO DE CONSULTA */}
 
       {erro && (
