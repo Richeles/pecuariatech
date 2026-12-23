@@ -5,6 +5,7 @@ import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOper
 import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
 import { lerArquivo } from "@/app/lib/financeiro/conciliacao-local";
 import { formas, hashDocumento, validarPar } from "@/app/services/financeiro/documentos";
+import { autorizacoesTitularidade, segredoTitularidade, titularidadeAutorizada } from "@/app/services/financeiro/titularidade";
 import { ArquivoPendente, LimiteArquivo, arquivarPermanente, configuracaoPermanente, criarArquivoPermanente, verificarPoliticaB2 } from "@/app/services/financeiro/permanente";
 
 export const runtime = "nodejs";
@@ -18,8 +19,15 @@ async function acesso(req: NextRequest) {
   if (!plano.allowed) return { response: json({ok:false},plano.httpStatus) } as const;
   const config = configuracaoPermanente();
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!config || !url || !key) return {response:json({ok:false,erro:"Confirmação definitiva indisponível."},503)} as const;
-  return { titular:op.userId, config, db:createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}) } as const;
+  const segredo = segredoTitularidade();
+  if (!config || !url || !key || !segredo) return {response:json({ok:false,erro:"Confirmação definitiva indisponível."},503)} as const;
+  const db = createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+  // Consultar o registro administrativo atual, não claims do JWT em cache.
+  const {data,error} = await db.auth.admin.getUserById(op.userId);
+  if (error || data.user?.id !== op.userId) return {response:json({ok:false,erro:"Titularidade indisponível."},503)} as const;
+  const autorizacoes = autorizacoesTitularidade(data.user.app_metadata);
+  if (!autorizacoes.length) return {response:json({ok:false,erro:"A confirmação definitiva exige titularidade fiscal e bancária previamente aprovada."},403)} as const;
+  return { titular:op.userId, config, db, autorizacoes, segredo } as const;
 }
 export async function GET(req: NextRequest) {
   try {
@@ -50,6 +58,9 @@ export async function POST(req: NextRequest) {
     let par:ReturnType<typeof validarPar>;
     try { par=validarPar(await lerArquivo(nfe,codNfe),await lerArquivo(ofx,codOfx),titularDoc,notaId,extratoId); }
     catch { return json({ok:false,erro:"Documentos incompatíveis ou vínculo não integral. Confira os arquivos."},422); }
+    if (!titularidadeAutorizada(a.autorizacoes,a.segredo,a.titular,titularDoc,par.contaHash)) {
+      return json({ok:false,erro:"O CPF/CNPJ e a conta bancária não correspondem a uma titularidade aprovada."},403);
+    }
     const conta = await a.db.from("financeiro_contas_bancarias").select("conta_hash")
       .eq("titular",a.titular).eq("conta_hash",par.contaHash).maybeSingle();
     if (conta.error) return json({ok:false,erro:"Cadastro bancário indisponível."},503);
