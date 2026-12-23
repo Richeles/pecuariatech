@@ -56,6 +56,14 @@ export async function POST(req: NextRequest) {
 
     const pergunta = body.pergunta.trim();
     const calculoBrCorte = body.calculo_brcorte;
+    const contexto = body.contexto_zootecnico;
+    if (contexto !== undefined && (
+      typeof contexto !== "string" || contexto.length > 8500 ||
+      !contexto.startsWith("[NURA_DOMAIN: NUTRICAO_BOVINOS]\n") ||
+      calculoBrCorte !== undefined
+    )) {
+      return NextResponse.json({ error: "Contexto zootécnico inválido." }, { status: 400 });
+    }
 
     if (
       calculoBrCorte !== undefined &&
@@ -135,6 +143,7 @@ export async function POST(req: NextRequest) {
           texto: pergunta,
           fazenda_id: user.id,
           user_id: user.id,
+          ...(contexto !== undefined ? { contexto_zootecnico: contexto } : {}),
           ...(calculoBrCorte !== undefined ? { calculo_brcorte: calculoBrCorte } : {}),
         }),
         signal: controller.signal,
@@ -171,6 +180,10 @@ export async function POST(req: NextRequest) {
         { error: "Resposta inválida do motor NURA." },
         { status: 502 }
       );
+    }
+
+    if (contexto !== undefined && data.metadata?.contexto_zootecnico !== true) {
+      return NextResponse.json({ error: "Motor NURA ainda não compatível com contexto zootécnico." }, { status: 503 });
     }
 
     return NextResponse.json({

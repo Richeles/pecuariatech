@@ -3,40 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
-type Lot = { id: string; lote?: string | null; data_inicio?: string | null };
-type Ficha = {
-  id: string;
-  engorda_id: string;
-  data_referencia: string;
-  quantidade_animais?: number | null;
-  peso_medio_kg?: number | null;
-  raca_grupo_genetico?: string | null;
-  categoria_sexual?: string | null;
-  idade_media_meses?: number | null;
-  sistema_producao?: string | null;
-  objetivo?: string | null;
-  gmd_desejado_kg_dia?: number | null;
-  forragem_base?: string | null;
-  forragem_analise_id?: string | null;
-  observacoes?: string | null;
-};
+import type { LoteNutri as Lot, FichaLoteNutri as Ficha, LaudoNutri as Analysis, LaudoLote } from "@/app/services/nutricao/contextoIntegrado";
 type NutrientItem = { id: string; nome: string };
-type Analysis = {
-  id: string;
-  nome_amostra: string;
-  tipo_amostra: string;
-  origem_dado: string;
-  base_materia: string;
-  data_coleta: string;
-  laboratorio?: string | null;
-  status_validacao: string;
-  proteina_bruta_percent?: number | null;
-  fdn_percent?: number | null;
-  fda_percent?: number | null;
-  ndt_percent?: number | null;
-  energia_mcal_kg?: number | null;
-};
-
 type ApiBody<T> = { ok: boolean; data?: T; error?: string };
 type BrCorteResult = {
   modelo: string;
@@ -156,15 +124,14 @@ function Field({
   );
 }
 
-export default function NutricaoFichaEvidencias() {
-  const [lotes, setLotes] = useState<Lot[]>([]);
-  const [fichas, setFichas] = useState<Ficha[]>([]);
-  const [itens, setItens] = useState<NutrientItem[]>([]);
+export default function NutricaoFichaEvidencias({lotes,fichas,setFichas,itens,loteId,setLoteId,loading,onLaudo,locked}: {
+  lotes:Lot[]; fichas:Ficha[]; setFichas:React.Dispatch<React.SetStateAction<Ficha[]>>;
+  itens:NutrientItem[]; loteId:string; setLoteId:(id:string)=>void; loading:boolean;
+  onLaudo:(value:LaudoLote|null)=>void; locked:boolean;
+}) {
   const [analises, setAnalises] = useState<Analysis[]>([]);
-  const [loteId, setLoteId] = useState("");
   const [ficha, setFicha] = useState(initialFicha);
   const [analise, setAnalise] = useState(initialAnalysis);
-  const [loading, setLoading] = useState(true);
   const [savingFicha, setSavingFicha] = useState(false);
   const [savingAnalise, setSavingAnalise] = useState(false);
   const [calculatingBrCorte, setCalculatingBrCorte] = useState(false);
@@ -183,66 +150,37 @@ export default function NutricaoFichaEvidencias() {
   );
   const ultimaFicha = historicoFicha[0] ?? null;
 
+  const [analisesLote, setAnalisesLote] = useState("");
   useEffect(() => {
-    let active = true;
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const [fichaData, itemsData] = await Promise.all([
-          api<{ lotes: Lot[]; fichas: Ficha[] }>("/api/nutricao/ficha-lote"),
-          api<NutrientItem[]>("/api/nutricao/itens?ativo=true"),
-        ]);
-        if (!active) return;
-        setLotes(fichaData.lotes ?? []);
-        setFichas(fichaData.fichas ?? []);
-        setItens(itemsData ?? []);
-        setLoteId((current) => current || fichaData.lotes?.[0]?.id || "");
-      } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : "Falha ao carregar a ficha.");
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-    void load();
-    return () => { active = false; };
-  }, []);
+    const controller=new AbortController();
+    setAnalises([]); setAnalisesLote(""); setBrCorteResult(null); setBrCorteError(null);
+    setError(null); setNotice(null); setAnalise(initialAnalysis);
+    if (!loteId) return;
+    api<Analysis[]>(`/api/nutricao/analises?engorda_id=${encodeURIComponent(loteId)}&limit=100`,{signal:controller.signal})
+      .then(rows=>{if(!controller.signal.aborted){setAnalises(rows??[]);setAnalisesLote(loteId);}})
+      .catch(err=>{if(!controller.signal.aborted)setError(err instanceof Error?err.message:"Falha ao carregar análises.");});
+    return ()=>controller.abort();
+  }, [loteId]);
 
   useEffect(() => {
-    let active = true;
-    async function loadAnalises() {
-      if (!loteId) {
-        setAnalises([]);
-        setFicha(initialFicha);
-        return;
-      }
-      try {
-        const rows = await api<Analysis[]>(
-          `/api/nutricao/analises?engorda_id=${encodeURIComponent(loteId)}&limit=100`
-        );
-        if (!active) return;
-        setAnalises(rows ?? []);
-        const saved = fichas.find((item) => item.engorda_id === loteId);
-        setFicha(saved ? {
-          quantidade_animais: saved.quantidade_animais?.toString() ?? "",
-          peso_medio_kg: saved.peso_medio_kg?.toString() ?? "",
-          raca_grupo_genetico: saved.raca_grupo_genetico ?? "",
-          categoria_sexual: saved.categoria_sexual ?? "",
-          idade_media_meses: saved.idade_media_meses?.toString() ?? "",
-          sistema_producao: saved.sistema_producao ?? "",
-          objetivo: saved.objetivo ?? "",
-          gmd_desejado_kg_dia: saved.gmd_desejado_kg_dia?.toString() ?? "",
-          forragem_base: saved.forragem_base ?? "",
-          forragem_analise_id: saved.forragem_analise_id ?? "",
-          observacoes: saved.observacoes ?? "",
-        } : initialFicha);
-      } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : "Falha ao carregar análises.");
-      }
-    }
-    void loadAnalises();
-    return () => { active = false; };
-  }, [loteId, fichas]);
+    const saved=ultimaFicha;
+    setFicha(saved ? {
+      quantidade_animais: saved.quantidade_animais?.toString() ?? "",
+      peso_medio_kg: saved.peso_medio_kg?.toString() ?? "",
+      raca_grupo_genetico: saved.raca_grupo_genetico ?? "",
+      categoria_sexual: saved.categoria_sexual ?? "",
+      idade_media_meses: saved.idade_media_meses?.toString() ?? "",
+      sistema_producao: saved.sistema_producao ?? "",
+      objetivo: saved.objetivo ?? "",
+      gmd_desejado_kg_dia: saved.gmd_desejado_kg_dia?.toString() ?? "",
+      forragem_base: saved.forragem_base ?? "",
+      forragem_analise_id: saved.forragem_analise_id ?? "",
+      observacoes: saved.observacoes ?? "",
+    } : initialFicha);
+  }, [loteId,ultimaFicha]);
+  useEffect(()=>{
+    onLaudo(analisesLote===loteId&&loteId ? {loteId,laudo:analises.find(row=>row.id===ultimaFicha?.forragem_analise_id)??null}:null);
+  },[analises,analisesLote,loteId,ultimaFicha,onLaudo]);
 
   function updateFicha(field: keyof typeof initialFicha, value: string) {
     setBrCorteResult(null);
@@ -404,7 +342,7 @@ export default function NutricaoFichaEvidencias() {
         </div>
         <div className="min-w-0 sm:w-72">
           <label className="mb-1.5 block text-sm font-semibold text-slate-700">Lote de Engorda</label>
-          <select className={selectClass} value={loteId} onChange={(event) => { setBrCorteResult(null); setBrCorteError(null); setLoteId(event.target.value); }} disabled={loading || lotes.length === 0}>
+          <select className={selectClass} value={loteId} onChange={(event) => { setBrCorteResult(null); setBrCorteError(null); setLoteId(event.target.value); }} disabled={loading || lotes.length === 0 || savingFicha || savingAnalise || calculatingBrCorte || locked}>
             <option value="">Selecione um lote</option>
             {lotes.map((lot) => <option key={lot.id} value={lot.id}>{lot.lote || lot.id.slice(0, 8)}</option>)}
           </select>
@@ -440,7 +378,7 @@ export default function NutricaoFichaEvidencias() {
               <label className="block text-sm"><span className="mb-1.5 block font-semibold text-slate-700">Laudo de forragem vinculado</span><select className={selectClass} value={ficha.forragem_analise_id} onChange={(e) => updateFicha("forragem_analise_id", e.target.value)}><option value="">Sem laudo vinculado</option>{analises.filter((row) => ["forragem", "pastagem", "silagem", "volumoso"].includes(row.tipo_amostra)).map((row) => <option key={row.id} value={row.id}>{row.nome_amostra} · {row.data_coleta}</option>)}</select></label>
             </div>
             <label className="block text-sm"><span className="mb-1.5 block font-semibold text-slate-700">Observações técnicas</span><textarea className={inputClass} rows={3} maxLength={2000} value={ficha.observacoes} onChange={(e) => updateFicha("observacoes", e.target.value)} /></label>
-            <button type="submit" disabled={savingFicha} className="min-h-11 rounded-xl bg-emerald-800 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:opacity-50">
+            <button type="submit" disabled={savingFicha || analisesLote !== loteId} className="min-h-11 rounded-xl bg-emerald-800 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-900 disabled:opacity-50">
               {savingFicha ? "Salvando..." : "Registrar nova versão da ficha"}
             </button>
             <p className="text-xs leading-relaxed text-slate-500">Cada salvamento gera um novo registro histórico; não sobrescreve a ficha anterior.</p>
@@ -460,7 +398,7 @@ export default function NutricaoFichaEvidencias() {
               O cálculo usa peso médio e GMD registrados na ficha. Salve uma nova versão da ficha após alterar esses campos.
               Não calcula dieta ou dose de suplemento e não aplica correção climática nesta versão.
             </p>
-            <button type="button" onClick={calculateBrCorte} disabled={calculatingBrCorte || !fichaSalvaCorresponde || !ultimaFicha}
+            <button type="button" onClick={calculateBrCorte} disabled={calculatingBrCorte || !fichaSalvaCorresponde || !ultimaFicha || analisesLote !== loteId}
               className="min-h-11 rounded-xl bg-indigo-800 px-5 py-2.5 text-sm font-bold text-white hover:bg-indigo-900 disabled:cursor-not-allowed disabled:opacity-50">
               {calculatingBrCorte ? "Calculando..." : "Calcular exigências BR-CORTE 2023"}
             </button>
@@ -531,7 +469,7 @@ export default function NutricaoFichaEvidencias() {
               <Field label="Referência / caminho do documento" value={analise.documento_referencia} onChange={(v) => updateAnalysis("documento_referencia", v)} placeholder="Referência já existente no Storage (não realiza upload)" />
             </div>
             <label className="block text-sm"><span className="mb-1.5 block font-semibold text-slate-700">Observações</span><textarea className={inputClass} rows={3} maxLength={2000} value={analise.observacoes} onChange={(e) => updateAnalysis("observacoes", e.target.value)} /></label>
-            <button type="submit" disabled={savingAnalise} className="min-h-11 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50">
+            <button type="submit" disabled={savingAnalise || analisesLote !== loteId} className="min-h-11 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-bold text-white hover:bg-slate-800 disabled:opacity-50">
               {savingAnalise ? "Registrando..." : "Registrar evidência laboratorial"}
             </button>
             <p className="text-xs leading-relaxed text-slate-500">O arquivo não é enviado nesta etapa. O campo de referência apenas registra um caminho/identificador informado. O status inicial do laudo é sempre “pendente”.</p>

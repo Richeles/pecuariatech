@@ -119,21 +119,21 @@ export default function RebanhoClient() {
   const pathname = usePathname();
   const lang = pathname.startsWith("/es/") ? "es" : "pt";
 
-  // Atualiza localmente sempre que um upload for concluído (dashboardRefreshKey muda)
-  useEffect(() => {
-    setLocalRefreshKey((prev) => prev + 1);
-  }, [dashboardRefreshKey]);
+  // dashboardRefreshKey já dispara a consulta abaixo; não incrementar uma segunda vez.
 
   useEffect(() => {
     let ativo = true;
+    const controller = new AbortController();
 
     async function load() {
       setLoading(true);
+      setErro(null);
       setSensorSourceStatus("loading");
       try {
         const res = await fetch("/api/rebanho", {
           cache: "no-store",
           credentials: "include",
+          signal: controller.signal,
         });
 
         if (!res.ok) {
@@ -159,6 +159,7 @@ export default function RebanhoClient() {
         }
 
       } catch (e) {
+        if (controller.signal.aborted) return;
         console.error("Erro fetch rebanho:", e);
         if (ativo) setErro("Falha de conexão com o servidor");
       } finally {
@@ -167,7 +168,7 @@ export default function RebanhoClient() {
     }
 
     load();
-    return () => { ativo = false; };
+    return () => { ativo = false; controller.abort(); };
   }, [dashboardRefreshKey, localRefreshKey]); // ← recarrega quando há novo upload
 
   const animals = useMemo<AnimalUI[]>(() => {
@@ -575,9 +576,12 @@ export default function RebanhoClient() {
                     <td className="p-4">
                       {a.engorda_association_status === "available" ? (
                         a.engorda_atual ? (
-                          <span className="inline-flex rounded-full border border-[#83C783]/25 bg-[#83C783]/10 px-3 py-1 text-xs font-semibold text-[#B9E3B6]">
+                          <Link prefetch={false}
+                            href={`/dashboard/engorda/nutricao?lote=${encodeURIComponent(a.engorda_atual.engorda_id)}#nura-zootecnica-evidencias`}
+                            className="inline-flex rounded-full border border-[#83C783]/25 bg-[#83C783]/10 px-3 py-1 text-xs font-semibold text-[#B9E3B6] underline"
+                            title="Abrir ficha do lote na NURA (conforme acesso do plano)">
                             {a.engorda_atual.lote || "Etapa ativa"}
-                          </span>
+                          </Link>
                         ) : (
                           <span className="text-xs text-[#A7F3D0]/45">Sem etapa ativa</span>
                         )

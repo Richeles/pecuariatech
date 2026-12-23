@@ -6,6 +6,9 @@ import remarkGfm from "remark-gfm";
 import NutricaoFichaEvidencias from "./NutricaoFichaEvidencias";
 import DiarioDieta from "./DiarioDieta";
 import ImportacaoOperacional from "@/app/dashboard/components/ImportacaoOperacional";
+import Link from "next/link";
+import {contextoDoLote,montarPerguntaNura,type LoteNutri,type FichaLoteNutri,type LaudoLote,type MedicaoLote} from "@/app/services/nutricao/contextoIntegrado";
+import {opcoesUF,situacoes,perfilUF,VERSAO_REGIONAL} from "@/app/services/pastagem/planejamentoRegional";
 import { DIETA_COLUNAS } from "@/app/lib/importacao-operacional";
 
 /* =====================================================
@@ -201,13 +204,43 @@ export default function NutricaoDashboard() {
   const [erro, setErro] = useState<string | null>(null);
   const [recarregar, setRecarregar] = useState(0);
 
+  const [lotes,setLotes]=useState<LoteNutri[]>([]);
+  const [fichas,setFichas]=useState<FichaLoteNutri[]>([]);
+  const [loteId,setLoteId]=useState("");
+  const [loadingLotes,setLoadingLotes]=useState(true);
+  const [erroLotes,setErroLotes]=useState("");
+  const [medicao,setMedicao]=useState<MedicaoLote|null>(null);
+  const [laudo,setLaudo]=useState<LaudoLote|null>(null);
+  const [uf,setUf]=useState("");
+  const [condicao,setCondicao]=useState("desconhecida");
+  const lote=lotes.find(row=>row.id===loteId)??null;
+  const fichaSalva=fichas.find(row=>row.engorda_id===loteId)??null;
+  const contextoLote=contextoDoLote(lote,fichaSalva,laudo,medicao,recarregar);
+  useEffect(()=>{
+    const controller=new AbortController();
+    buscarApi<{lotes:LoteNutri[];fichas:FichaLoteNutri[]}>("/api/nutricao/ficha-lote",controller.signal)
+      .then(data=>{
+        if(controller.signal.aborted)return;
+        if(!Array.isArray(data.lotes)||!Array.isArray(data.fichas))throw new Error("Resposta de fichas inválida.");
+        setLotes(data.lotes);setFichas(data.fichas);
+        const requested=new URLSearchParams(window.location.search).get("lote");
+        // Apenas seleciona um identificador recebido da API autenticada. Não confia na URL.
+        setLoteId(requested ? data.lotes.find(row=>row.id===requested)?.id??"" : data.lotes[0]?.id??"");
+        if(requested&&!data.lotes.some(row=>row.id===requested))setErroLotes("Lote solicitado não disponível nesta conta.");
+      }).catch(err=>{if(!controller.signal.aborted)setErroLotes(err instanceof Error?err.message:"Não foi possível carregar lotes.");})
+      .finally(()=>{if(!controller.signal.aborted)setLoadingLotes(false);});
+    return ()=>controller.abort();
+  },[]);
+
   const [perguntaNura, setPerguntaNura] = useState("");
   const [respostaNura, setRespostaNura] = useState("");
+  const [consultaNuraLabel,setConsultaNuraLabel]=useState("");
   const [erroNura, setErroNura] = useState<string | null>(null);
   const [consultandoNura, setConsultandoNura] = useState(false);
   const [metaNura, setMetaNura] = useState<{
     fonte?: string;
     rag_ativado?: boolean;
+    contexto_zootecnico?: boolean;
   } | null>(null);
 
   useEffect(() => {
@@ -315,67 +348,17 @@ export default function NutricaoDashboard() {
     setMetaNura(null);
 
     try {
-      // Contexto limitado aos registros efetivamente carregados
-      // pelas APIs atuais de Nutrição.
-      const contexto = {
-        catalogo_total: itens.length,
-        catalogo_consultado: itens.length,
-        itens: itens.slice(0, 60).map((item) => ({
-          nome: item.nome,
-          tipo: item.tipo,
-          marca: item.marca ?? null,
-          unidade_medida: item.unidade_medida,
-          custo_unitario_rs: item.custo_unitario_rs ?? null,
-          pb_percent: item.pb_percent ?? null,
-          ndt_percent: item.ndt_percent ?? null,
-          energia_mcal_kg: item.energia_mcal_kg ?? null,
-        })),
-
-        aplicacoes_total: aplicacoes.length,
-        aplicacoes_consultadas: Math.min(aplicacoes.length, 60),
-        aplicacoes: aplicacoes.slice(0, 60).map((aplicacao) => ({
-          item: aplicacao.item_nome ?? "Não identificado",
-          alvo: aplicacao.animal_id
-            ? "Animal"
-            : aplicacao.piquete_id
-              ? "Piquete"
-              : "Não identificado",
-          dose_dia: aplicacao.dose_dia,
-          unidade_dose: aplicacao.unidade_dose,
-          data_inicio: aplicacao.data_inicio,
-          data_fim: aplicacao.data_fim ?? null,
-        })),
-
-        custo_nutricional: {
-          calculo_completo: calculoCompleto,
-          total_diario: calculoCompleto ? custoCalculado : null,
-          parcial: custoParcial,
-          aplicacoes_total: custoDia.aplicacoes_total ?? aplicacoes.length,
-          aplicacoes_pendentes: custoDia.aplicacoes_pendentes ?? null,
-        },
-      };
-
-      const contextoTexto = [
-        "CONTEXTO OPERACIONAL DA NUTRIÇÃO PECUARIATECH:",
-        JSON.stringify(contexto),
-
-        "INSTRUÇÕES TÉCNICAS:",
-        "Atue como assistente técnico de apoio à nutrição de bovinos.",
-        "Use os registros fornecidos como contexto, sem presumir que estejam completos.",
-        "Diferencie dados registrados, hipóteses e sugestões.",
-        "Não invente peso, GMD, consumo, composição de alimentos ou custos.",
-        "A página não fornece automaticamente peso, GMD ou análise bromatológica completa dos lotes.",
-        "Não prescreva dosagens de medicamentos, tratamentos, diagnósticos ou suplementação individual como se fosse profissional habilitado.",
-        "Não indique quantidades exatas de minerais ou suplementos sem dados suficientes e avaliação técnica.",
-        "Quando faltarem dados, diga quais informações precisam ser cadastradas ou medidas.",
-        "Não invente estudos, autores, artigos, DOI ou fontes científicas.",
-        "Quando não houver referência verificável nesta consulta, informe claramente que a fonte científica não foi verificada.",
-        "Oriente o pecuarista de maneira prática, organizada e em português brasileiro.",
-        "As orientações não substituem avaliação de zootecnista ou médico-veterinário.",
-
-        "PERGUNTA DO PECUARISTA:",
-        pergunta,
-      ].join("\n\n");
+      const amostraCatalogo=itens.slice(0,12).map(item=>({
+        nome:item.nome?.slice(0,120),tipo:item.tipo?.slice(0,40),unidade:item.unidade_medida?.slice(0,20),
+        pb_percent:numeroOuNull(item.pb_percent),ndt_percent:numeroOuNull(item.ndt_percent),
+        energia_mcal_kg:numeroOuNull(item.energia_mcal_kg),custo_unitario_rs:numeroOuNull(item.custo_unitario_rs)
+      }));
+      const perfilRegional=perfilUF(uf);
+      const contextoTexto=montarPerguntaNura(pergunta,contextoLote,{uf,regiao:perfilRegional?.regiao,foco:perfilRegional?.foco,versao:perfilRegional?VERSAO_REGIONAL:undefined,condicao:situacoes[condicao as keyof typeof situacoes]??situacoes.desconhecida},amostraCatalogo,itens.length,{
+        escopo:"propriedade, não do lote",calculo_completo:calculoCompleto,
+        total_diario:calculoCompleto?custoCalculado:null,parcial:custoParcial,
+        aplicacoes_total:custoDia.aplicacoes_total??aplicacoes.length,
+      });
 
       const response = await fetch("/api/nura", {
         method: "POST",
@@ -386,7 +369,8 @@ export default function NutricaoDashboard() {
           Accept: "application/json",
         },
         body: JSON.stringify({
-          pergunta: contextoTexto,
+          pergunta,
+          contexto_zootecnico: contextoTexto,
         }),
       });
 
@@ -399,6 +383,8 @@ export default function NutricaoDashboard() {
         );
       }
 
+      if(body.metadata?.contexto_zootecnico!==true)throw new Error("O motor ainda não confirmou a compatibilidade com o contexto integrado. Consulte após a atualização.");
+      setConsultaNuraLabel([lote?.lote??"Orientação geral", contextoLote?.ficha?.data ? "ficha "+contextoLote.ficha.data : "sem ficha", contextoLote?.medicao ? contextoLote.medicao.inicio+" a "+contextoLote.medicao.fim : "sem período de pesagens",uf||"UF não informada"].join(" · "));
       setRespostaNura(body.resposta);
       setMetaNura(body.metadata ?? null);
     } catch (error) {
@@ -514,7 +500,15 @@ export default function NutricaoDashboard() {
         </div>
       </section>
 
-      <NutricaoFichaEvidencias />
+      {erroLotes && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{erroLotes}</p>}
+      <NutricaoFichaEvidencias lotes={lotes} fichas={fichas} setFichas={setFichas} itens={itens}
+        loteId={loteId} setLoteId={id=>{setLoteId(id);setMedicao(null);setLaudo(null);setRespostaNura("");setErroNura(null);}}
+        loading={loadingLotes} onLaudo={setLaudo} locked={consultandoNura} />
+      <nav className="flex flex-wrap gap-3 text-sm font-semibold text-emerald-900">
+        <Link prefetch={false} href="/dashboard/pastagem#planejamento-regional">Planejamento regional</Link>
+        <Link prefetch={false} href="/dashboard/pastagem#orcamento-forrageiro">Orçamento forrageiro</Link>
+        <Link prefetch={false} href="/dashboard/rebanho">Rebanho e rastreabilidade</Link>
+      </nav>
 
       <div className="space-y-4">
         <ImportacaoOperacional
@@ -527,7 +521,7 @@ export default function NutricaoDashboard() {
           onSuccess={() => setRecarregar(atual => atual + 1)}
         />
 
-        <DiarioDieta revisao={recarregar} />
+        <DiarioDieta revisao={recarregar} loteId={loteId} nomeLote={lote?.lote??""} onMedicao={setMedicao} />
       </div>
 
       {/* ERRO DE CONSULTA */}
@@ -821,7 +815,7 @@ export default function NutricaoDashboard() {
             <p className="mt-2 max-w-3xl text-sm leading-relaxed text-[#557564]">
               Consulte orientações sobre alimentos, minerais, suplementos,
               aplicações e manejo nutricional. O assistente recebe o contexto
-              do catálogo e das aplicações atualmente carregadas.
+              da ficha salva, do laudo vinculado e do período de pesagens consultado para o mesmo lote.
             </p>
           </div>
 
@@ -831,6 +825,23 @@ export default function NutricaoDashboard() {
         </div>
 
         <div className="mt-6 space-y-4">
+          <div className="rounded-xl border border-[#c5d8c9] bg-white p-4 text-sm text-[#173222]">
+            <strong>Lote: {lote?.lote || "nenhum — orientação geral"}</strong>
+            <p className="mt-1">Ficha salva: {contextoLote?.ficha?.data ?? "não disponível"} · Laudo: {contextoLote?.laudo?.status_validacao ?? "não vinculado"} · GMD observado: {contextoLote?.medicao?.gmd_observado_kg_dia==null?"não disponível":formatarNumero(contextoLote.medicao.gmd_observado_kg_dia)+" kg/dia"}</p>
+            <p className="mt-1">Meta registrada: {contextoLote?.ficha?.meta_gmd_kg_dia==null?"não disponível":formatarNumero(contextoLote.ficha.meta_gmd_kg_dia)+" kg/dia"} · consumo e conversão reais ainda não medidos neste painel.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 font-semibold">UF (declarada)
+                <select disabled={consultandoNura} value={uf} onChange={e=>{setUf(e.target.value);setCondicao("desconhecida");setRespostaNura("");}} className="rounded-lg border border-[#c5d8c9] p-2">
+                  <option value="">Não informada</option>{opcoesUF.map(u=><option key={u.sigla} value={u.sigla}>{u.nome}</option>)}
+                </select>
+              </label>
+              <label className="grid gap-1 font-semibold">Condição observada
+                <select disabled={consultandoNura} value={condicao} onChange={e=>{setCondicao(e.target.value);setRespostaNura("");}} className="rounded-lg border border-[#c5d8c9] p-2">
+                  {Object.entries(situacoes).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+            </div>
+          </div>
           <label className="block space-y-2">
             <span className="text-sm font-bold text-[#173222]">
               Sua dúvida nutricional
@@ -848,7 +859,7 @@ export default function NutricaoDashboard() {
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-[#718579]">
-              Contexto enviado: {itens.length} itens e {aplicacoes.length} aplicações.
+              Contexto limitado a até 12 itens do catálogo; custos globais não são atribuídos ao lote. Nenhuma aplicação planejada é tratada como consumo.
             </p>
 
             <button
@@ -884,6 +895,7 @@ export default function NutricaoDashboard() {
               <h3 className="font-bold text-[#173222]">
                 Orientação do NURA
               </h3>
+              <p className="mt-1 text-xs text-[#557564]">Contexto da consulta: {consultaNuraLabel}</p>
 
               <div className="mt-4 text-sm leading-7 text-[#294c37]">
                 <ReactMarkdown

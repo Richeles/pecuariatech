@@ -21,6 +21,7 @@ export function serieGmd(associacoes: Associacao[], pesagens: Pesagem[], inicio:
   const dias = new Map<string, { somaKg: number; amostras: number }>();
   let ganhoKg = 0;
   let animalDias = 0;
+  const animaisMedidos = new Set<string>();
   const pesagensPorAnimal = new Map<string, Pesagem[]>();
   for (const pesagem of pesagens) {
     const anteriores = pesagensPorAnimal.get(pesagem.animal_id) ?? [];
@@ -51,6 +52,7 @@ export function serieGmd(associacoes: Associacao[], pesagens: Pesagem[], inicio:
       if (dataAnterior >= inicio) {
         ganhoKg += ganho;
         animalDias += diasMedidos;
+        animaisMedidos.add(associacao.animal_id);
       }
       if (diasMedidos === 1) {
         const dia = dias.get(data) ?? { somaKg: 0, amostras: 0 };
@@ -64,6 +66,7 @@ export function serieGmd(associacoes: Associacao[], pesagens: Pesagem[], inicio:
   return {
     gmd_periodo_kg_dia: animalDias ? ganhoKg / animalDias : null,
     animal_dias_medidos: animalDias,
+    animais_medidos_periodo: animaisMedidos.size,
     dias: diasDaSerie(inicio, fim).map(data => {
       const medicao = dias.get(data);
       return {

@@ -170,6 +170,7 @@ class Pergunta(BaseModel):
     fazenda_id: str = "demo_fazenda"
     plano: str = "basico"
     calculo_brcorte: Optional[dict[str, Any]] = None
+    contexto_zootecnico: Optional[str] = None
 
 def validar_acesso_interno(token_recebido: Optional[str]) -> None:
     """Permite chamadas ao motor somente pelo gateway autenticado."""
@@ -194,6 +195,16 @@ async def nura(
 ):
     validar_acesso_interno(x_nura_internal_token)
 
+    # Contexto privado separado do texto que pode disparar pesquisa web.
+    contexto = pergunta.contexto_zootecnico
+    integrado = contexto is not None
+    if integrado and (
+        len(contexto) > 8500
+        or not contexto.startswith("[NURA_DOMAIN: NUTRICAO_BOVINOS]\n")
+        or pergunta.calculo_brcorte is not None
+    ):
+        raise HTTPException(status_code=422, detail="Contexto zootécnico inválido.")
+
     # Cálculo determinístico na rota existente; esta operação não chama o LLM.
     if pergunta.calculo_brcorte is not None:
         try:
@@ -215,20 +226,21 @@ async def nura(
         }
 
     texto_limpo = pergunta.texto.strip().lower()
-    if re.match(r"^(bom dia|boa tarde|boa noite|oi|olá|ola)$", texto_limpo):
+    if not integrado and re.match(r"^(bom dia|boa tarde|boa noite|oi|olá|ola)$", texto_limpo):
         return {"resposta": "Olá! Sou a NURA. Como posso ajudar?"}
 
     memoria = get_memoria(pergunta.fazenda_id)
-    cached = memoria.obter_cache(pergunta.texto)
+    chave_cache = json.dumps([pergunta.texto, contexto], ensure_ascii=False) if integrado else pergunta.texto
+    cached = memoria.obter_cache(chave_cache)
     if cached:
         return cached
 
     # RAG técnico (apenas se habilitado)
-    rag_contexto = "\n".join(busca_rag(pergunta.texto, top_k=5)) if ENABLE_RAG else ""
+    rag_contexto = "\n".join(busca_rag(pergunta.texto, top_k=5)) if ENABLE_RAG and not integrado else ""
 
     # Busca web para dados dinâmicos
     web_contexto = None
-    if precisa_dados_dinamicos(pergunta.texto):
+    if not integrado and precisa_dados_dinamicos(pergunta.texto):
         web_resultados = await buscar_web(pergunta.texto)
         if web_resultados:
             web_contexto = f"[PESQUISA NA WEB – INFORMAÇÕES ATUALIZADAS]\n{web_resultados}\n\n⚠️ ATENÇÃO: Essas informações são obtidas de fontes públicas. Confirme os valores com sua praça e frigorífico local antes de qualquer negociação."
@@ -250,7 +262,7 @@ async def nura(
 - Se utilizar dados da web, inclua o aviso de confirmação local.
 
 **Pergunta do pecuarista:**
-{pergunta.texto}
+{contexto if integrado else pergunta.texto}
 
 **Resposta (em português, objetiva, prática):**"""
 
@@ -293,10 +305,11 @@ async def nura(
         "resposta": resposta,
         "metadata": {
             "fonte": "rag+web" if web_contexto else ("rag" if rag_contexto else "llm"),
-            "rag_ativado": ENABLE_RAG
+            "rag_ativado": ENABLE_RAG and not integrado,
+            **({"contexto_zootecnico": True} if integrado else {}),
         }
     }
-    memoria.salvar_cache(pergunta.texto, resposta_final)
+    memoria.salvar_cache(chave_cache, resposta_final)
     return resposta_final
 
 class PerguntaDiretoria(BaseModel):
