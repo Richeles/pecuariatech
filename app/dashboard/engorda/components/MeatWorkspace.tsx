@@ -204,6 +204,7 @@ export default function MeatWorkspace({ lang, titular }: { lang: "pt" | "es"; ti
       <div className="mx-auto grid max-w-[1480px] gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
         <aside className={card + " self-start lg:sticky lg:top-5"}>
           <Link href={"/" + lang + "/dashboard/engorda"} className="text-sm font-bold text-emerald-200 underline">Voltar à Engorda</Link>
+          <Link href={"/" + lang + "/dashboard/pastagem#planejamento-regional"} className="block text-sm font-bold text-emerald-200 underline">Planejar desenvolvimento de carcaça</Link>
           <nav aria-label="Meat Intelligence" className="grid gap-1">
             {abas.map(item => <button key={item} type="button" onClick={() => {
               setAba(item);

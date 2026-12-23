@@ -343,6 +343,10 @@ export default function RebanhoClient() {
           </Link>
         </section>
 
+        <Link href="/dashboard/pastagem#planejamento-regional" className="inline-flex rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 font-semibold text-emerald-100 hover:bg-emerald-500/20">
+          Planejamento regional do rebanho · pastagem, recria e carcaça
+        </Link>
+
         {/* Motor π grava em animais, a fonte lida pelo endpoint /api/rebanho. */}        {/* Motor π grava em animais, a fonte lida pelo endpoint /api/rebanho. */}
         <UploadPlanilha tipo="rebanho" />
 

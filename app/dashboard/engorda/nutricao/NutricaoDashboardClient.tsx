@@ -482,6 +482,10 @@ export default function NutricaoDashboard() {
         Planejar oferta de pasto e consumo do lote
       </Link>
 
+      <Link href="/dashboard/pastagem#planejamento-regional" className="inline-flex rounded-xl border border-[#dbe7de] bg-white px-4 py-3 text-sm font-semibold text-[#204631] hover:bg-green-50">
+        Adaptação regional e planejamento de suplementação
+      </Link>
+
       {/* ERRO DE CONSULTA */}
 
       {erro && (

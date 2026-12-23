@@ -181,6 +181,7 @@ export default function EngordaClient() {
               >
                 Orçamento forrageiro
               </Link>
+              <Link href="/dashboard/pastagem#planejamento-regional" className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 font-bold text-emerald-100 hover:bg-emerald-500/20">Planejamento regional</Link>
               {meatDisponivel && (
                 <Link
                   href={`/${lang === "es" ? "es" : "pt"}/meat-intelligence`}

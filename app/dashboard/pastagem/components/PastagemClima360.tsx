@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import PlanejamentoRegional from "./PlanejamentoRegional";
 import {
   AlertCircle,
   CloudSun,
@@ -270,6 +271,7 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
         <Link href="/dashboard/pastagem/novo" className="mt-4 inline-flex rounded-xl bg-[#34D399] px-4 py-3 text-sm font-bold text-[#0F2A1A]">
           Cadastrar pastagem
         </Link>
+        <div className="mt-5"><PlanejamentoRegional /></div>
       </section>
     );
   }
@@ -453,6 +455,13 @@ export default function PastagemClima360({ pastagens, onRefresh }: Props) {
       <div className="rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs leading-relaxed text-amber-100/80">
         <strong>Como interpretar:</strong> ENSO é um indicador climático global e não determina a chuva de uma fazenda. A previsão MET Norway é de curto prazo. A lista de forrageiras é uma referência interna preliminar; a escolha depende de análise de solo, drenagem, fertilidade, cultivar, manejo e avaliação do responsável técnico. Não é uma recomendação automática de plantio, adubação ou lotação.
       </div>
+      <PlanejamentoRegional
+        key={String(pasture?.id ?? "")+":"+String(pasture?.estado ?? "")+":"+String(pasture?.municipio ?? "")}
+        estado={pasture?.estado}
+        municipio={pasture?.municipio}
+        previsao={payload?.location?.id === pasture?.id && payload?.location?.estado === pasture?.estado && payload?.location?.municipio === pasture?.municipio && weather?.status === "available" ? current : null}
+        precisao={weather?.location_precision}
+      />
     </section>
   );
 }
