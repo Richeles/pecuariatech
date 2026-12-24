@@ -965,16 +965,31 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       note: base.note + " Grupos comerciais agregados, sem identificação individual." };
   };
 
+  // Auditoria determinística de leitura, sem transferir identificadores ao modelo.
+  const agora = Date.now();
+  const vencido = (value: unknown) => typeof value === "string" &&
+    Number.isFinite(Date.parse(value)) && Date.parse(value) < agora;
+  const auditar = (loaded: LoadedAuditDataset, regras: Record<string, (row: Record<string, unknown>) => boolean>): AuditDataset => {
+    const base = aggregateOnly(loaded.dataset);
+    if (loaded.dataset.status === "unavailable") return base;
+    const records = Object.entries(regras).map(([regra, verificar]) => ({
+      regra, ocorrencias_na_amostra: loaded.dataset.records.filter(verificar).length,
+      registros_verificados: loaded.dataset.records.length,
+      cobertura_integral: loaded.dataset.complete && loaded.dataset.records.length === loaded.dataset.totalRecords,
+      exige_validacao_ceo: true,
+    }));
+    return { ...base, records, includedRecords: records.length };
+  };
   const details: NuraExecutiveAuditDetails = {
     financeiroLancamentosTitulares: aggregateOnly(financeiroLancamentosTitulares.dataset),
     financeiroLancamentosAdmin: financeiroLancamentosAdmin.dataset,
     movimentacoesTitulares: aggregateOnly(movimentacoesTitulares.dataset),
     movimentacoesAdmin: movimentacoesAdmin.dataset,
-    assinaturas: resumoComercial(assinaturas, ["plano","status"]),
+    assinaturas: resumoComercial(assinaturas, ["plano","status","data_fim"]),
     concessoesGratuitas: resumoComercial(concessoesGratuitas, ["tipo","plano","desconto_percentual","ativo","data_fim"]),
-    cooperativas: resumoComercial(cooperativas, ["desconto_percentual","vagas","expira_em"]),
-    trials: resumoComercial(trials, ["status","expira_em"]),
-    pagamentosGateway: aggregateOnly(pagamentosGateway.dataset),
+    cooperativas: resumoComercial(cooperativas, ["desconto_percentual","vagas","expira_em","pago_em","gratuidade_liberada_em","suspenso_em"]),
+    trials: auditar(trials, { trial_ativo_vencido: row => ["ativo","active"].includes(String(row.status).toLowerCase()) && vencido(row.expira_em) }),
+    pagamentosGateway: auditar(pagamentosGateway, { evento_invalidado: row => row.validado === false }),
     rebanho: aggregateOnly(rebanho.dataset),
     movimentacoesRebanho: partialAnimalScope
       ? markAuditDatasetPartial(aggregateOnly(movimentacoesRebanho.dataset), "A amostra depende da lista de animais consultada, que não está completa.")
@@ -993,7 +1008,15 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
     colaboradoresRTV: resumoComercial(colaboradoresRTV, ["ativo"]),
     carteiraRTV: aggregateOnly(carteiraRTV.dataset),
     atribuicoesRTV: aggregateOnly(atribuicoesRTV.dataset),
-    comissoesRTV: aggregateOnly(comissoesRTV.dataset),
+    comissoesRTV: auditar(comissoesRTV, {
+      comissao_divergente: row => {
+        const base = toFiniteNumber(row.valor_base);
+        const taxa = toFiniteNumber(row.percentual);
+        const valor = toFiniteNumber(row.valor_comissao);
+        return base !== null && taxa !== null && valor !== null &&
+          Math.abs(Math.round(base * taxa) / 100 - valor) > 0.011;
+      },
+    }),
     indicacoesRTV: indicacoesRTV.dataset,
     atividadesRTV: atividadesRTV.dataset,
     leadsCheckout: aggregateOnly(leadsCheckout.dataset),
