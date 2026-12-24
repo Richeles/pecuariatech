@@ -57,6 +57,19 @@ export async function POST(req: NextRequest) {
     const pergunta = body.pergunta.trim();
     const calculoBrCorte = body.calculo_brcorte;
     const contexto = body.contexto_zootecnico;
+    const eficiencia = body.eficiencia_medida;
+    if (eficiencia !== undefined) {
+      const campos = ["consumo_ms_kg", "animal_dias", "ganho_kg", "custo_alimentar_rs", "cobertura_integral"];
+      if (!eficiencia || typeof eficiencia !== "object" || Array.isArray(eficiencia) ||
+          contexto !== undefined || calculoBrCorte !== undefined ||
+          Object.keys(eficiencia).length !== campos.length ||
+          !campos.every(c => Object.prototype.hasOwnProperty.call(eficiencia, c)) ||
+          !["consumo_ms_kg", "animal_dias", "ganho_kg"].every(c => typeof eficiencia[c] === "number" && Number.isFinite(eficiencia[c])) ||
+          !(eficiencia.custo_alimentar_rs === null || (typeof eficiencia.custo_alimentar_rs === "number" && Number.isFinite(eficiencia.custo_alimentar_rs))) ||
+          eficiencia.cobertura_integral !== true) {
+        return NextResponse.json({ error: "Medições nutricionais inválidas ou incompletas." }, { status: 400 });
+      }
+    }
     if (contexto !== undefined && (
       typeof contexto !== "string" || contexto.length > 8500 ||
       !contexto.startsWith("[NURA_DOMAIN: NUTRICAO_BOVINOS]\n") ||
@@ -141,6 +154,7 @@ export async function POST(req: NextRequest) {
         },
         body: JSON.stringify({
           texto: pergunta,
+          ...(eficiencia !== undefined ? { eficiencia_medida: eficiencia } : {}),
           fazenda_id: user.id,
           user_id: user.id,
           ...(contexto !== undefined ? { contexto_zootecnico: contexto } : {}),
@@ -186,7 +200,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Motor NURA ainda não compatível com contexto zootécnico." }, { status: 503 });
     }
 
+    if (eficiencia !== undefined && (data.metadata?.eficiencia_medida !== true ||
+        data.metadata?.llm_utilizado !== false || data.metadata?.evidencias_verificadas !== false ||
+        !data.eficiencia_medida || data.eficiencia_medida.car_ou_rfi !== null)) {
+      return NextResponse.json({ error: "Motor NURA ainda não compatível com eficiência medida." }, { status: 503 });
+    }
+
     return NextResponse.json({
+      ...(eficiencia !== undefined ? { eficiencia_medida: data.eficiencia_medida } : {}),
       resposta: data.resposta,
       metadata: data.metadata ?? null,
       ...(data.calculo_brcorte ? { calculo_brcorte: data.calculo_brcorte } : {}),
