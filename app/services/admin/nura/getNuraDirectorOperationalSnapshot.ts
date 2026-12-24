@@ -949,15 +949,31 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
     note: `${dataset.note} A Diretoria recebe somente contagens, estado e evidências de integridade; registros individuais de produtores não são disponibilizados.`,
   });
 
+  // Resumos comerciais sem identificadores pessoais; não extrapolar amostras.
+  const resumoComercial = (loaded: LoadedAuditDataset, campos: string[]): AuditDataset => {
+    const base = aggregateOnly(loaded.dataset);
+    if (!loaded.queryComplete || loaded.dataset.status === "unavailable") return base;
+    const grupos = new Map<string, Record<string, unknown>>();
+    for (const row of loaded.dataset.records) {
+      const grupo = Object.fromEntries(campos.map(c => [c, row[c] ?? null]));
+      const chave = JSON.stringify(grupo);
+      const anterior = grupos.get(chave);
+      grupos.set(chave, { ...grupo, quantidade: Number(anterior?.quantidade ?? 0) + 1 });
+    }
+    if (!loaded.dataset.complete) return base;
+    return { ...base, records: [...grupos.values()], includedRecords: grupos.size,
+      note: base.note + " Grupos comerciais agregados, sem identificação individual." };
+  };
+
   const details: NuraExecutiveAuditDetails = {
     financeiroLancamentosTitulares: aggregateOnly(financeiroLancamentosTitulares.dataset),
     financeiroLancamentosAdmin: financeiroLancamentosAdmin.dataset,
     movimentacoesTitulares: aggregateOnly(movimentacoesTitulares.dataset),
     movimentacoesAdmin: movimentacoesAdmin.dataset,
-    assinaturas: aggregateOnly(assinaturas.dataset),
-    concessoesGratuitas: aggregateOnly(concessoesGratuitas.dataset),
-    cooperativas: aggregateOnly(cooperativas.dataset),
-    trials: aggregateOnly(trials.dataset),
+    assinaturas: resumoComercial(assinaturas, ["plano","status"]),
+    concessoesGratuitas: resumoComercial(concessoesGratuitas, ["tipo","plano","desconto_percentual","ativo","data_fim"]),
+    cooperativas: resumoComercial(cooperativas, ["desconto_percentual","vagas","expira_em"]),
+    trials: resumoComercial(trials, ["status","expira_em"]),
     pagamentosGateway: aggregateOnly(pagamentosGateway.dataset),
     rebanho: aggregateOnly(rebanho.dataset),
     movimentacoesRebanho: partialAnimalScope
@@ -974,7 +990,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
     piquetes: aggregateOnly(piquetes.dataset),
     itensNutricao: aggregateOnly(itensNutricao.dataset),
     aplicacoesNutricao: aggregateOnly(aplicacoesNutricao.dataset),
-    colaboradoresRTV: aggregateOnly(colaboradoresRTV.dataset),
+    colaboradoresRTV: resumoComercial(colaboradoresRTV, ["ativo"]),
     carteiraRTV: aggregateOnly(carteiraRTV.dataset),
     atribuicoesRTV: aggregateOnly(atribuicoesRTV.dataset),
     comissoesRTV: aggregateOnly(comissoesRTV.dataset),
