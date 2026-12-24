@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import NutricaoFichaEvidencias from "./NutricaoFichaEvidencias";
 import DiarioDieta from "./DiarioDieta";
+import EficienciaMedida from "./EficienciaMedida";
 import ImportacaoOperacional from "@/app/dashboard/components/ImportacaoOperacional";
 import Link from "next/link";
 import {contextoDoLote,montarPerguntaNura,type LoteNutri,type FichaLoteNutri,type LaudoLote,type MedicaoLote} from "@/app/services/nutricao/contextoIntegrado";
@@ -522,6 +523,7 @@ export default function NutricaoDashboard() {
         />
 
         <DiarioDieta revisao={recarregar} loteId={loteId} nomeLote={lote?.lote??""} onMedicao={setMedicao} />
+        {lote && <EficienciaMedida key={loteId} nomeLote={lote.lote??""} />}
       </div>
 
       {/* ERRO DE CONSULTA */}
