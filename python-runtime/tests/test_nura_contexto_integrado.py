@@ -70,3 +70,42 @@ class ContextoIntegradoTest(unittest.IsolatedAsyncioTestCase):
             await nura.nura(nura.Pergunta(texto="pergunta"), "invalido")
         self.assertEqual(raised.exception.status_code, 401)
         self.client.chat.completions.create.assert_not_called()
+
+
+    def dados_eficiencia(self):
+        return dict(consumo_ms_kg=360, animal_dias=40, ganho_kg=60,
+                    custo_alimentar_rs=120, cobertura_integral=True)
+
+    async def test_eficiencia_deterministica(self):
+        with patch.object(nura, "buscar_web", AsyncMock()) as web, patch.object(nura, "busca_rag") as rag:
+            resultado = await nura.nura(nura.Pergunta(texto="eficiencia",
+                eficiencia_medida=self.dados_eficiencia()), "apenas-teste")
+            web.assert_not_awaited()
+            rag.assert_not_called()
+        self.assertEqual(resultado["eficiencia_medida"]["consumo_real_ms_kg_dia"], 9)
+        self.assertEqual(resultado["eficiencia_medida"]["conversao_alimentar_real"], 6)
+        self.assertEqual(resultado["eficiencia_medida"]["custo_por_kg_ganho"], 2)
+        self.assertIsNone(resultado["eficiencia_medida"]["car_ou_rfi"])
+        self.assertFalse(resultado["metadata"]["evidencias_verificadas"])
+        self.assertFalse(resultado["metadata"]["llm_utilizado"])
+        self.client.chat.completions.create.assert_not_called()
+
+    async def test_eficiencia_recusa_cobertura_incompleta(self):
+        dados = self.dados_eficiencia()
+        dados["cobertura_integral"] = False
+        with self.assertRaises(HTTPException) as raised:
+            await nura.nura(nura.Pergunta(texto="eficiencia", eficiencia_medida=dados), "apenas-teste")
+        self.assertEqual(raised.exception.status_code, 422)
+
+    async def test_eficiencia_recusa_operacoes_simultaneas(self):
+        for extra in ({"calculo_brcorte": {}}, {"contexto_zootecnico": "[NURA_DOMAIN: NUTRICAO_BOVINOS]\\nA"}):
+            with self.assertRaises(HTTPException) as raised:
+                await nura.nura(nura.Pergunta(texto="eficiencia",
+                    eficiencia_medida=self.dados_eficiencia(), **extra), "apenas-teste")
+            self.assertEqual(raised.exception.status_code, 422)
+
+    async def test_eficiencia_exige_token(self):
+        with self.assertRaises(HTTPException) as raised:
+            await nura.nura(nura.Pergunta(texto="eficiencia",
+                eficiencia_medida=self.dados_eficiencia()), "invalido")
+        self.assertEqual(raised.exception.status_code, 401)
