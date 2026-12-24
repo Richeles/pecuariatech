@@ -106,7 +106,7 @@ export default function FinanceiroClient() {
   }
 
   return (
-    <section className="space-y-8" key={dashboardRefreshKey}>
+    <section className="min-h-screen space-y-8 bg-gradient-to-br from-[#0F2A1A] via-[#1A3F2A] to-[#0F2A1A] p-4 md:p-8" key={dashboardRefreshKey}>
       {/* HEADER EXECUTIVO */}
       <div className="relative overflow-hidden rounded-[40px] border border-emerald-500/20 bg-gradient-to-br from-[#03140d] via-[#072117] to-[#0b2d1f] p-10 shadow-[0_30px_120px_rgba(0,0,0,0.45)]">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.12),transparent_35%)]" />
@@ -133,10 +133,10 @@ export default function FinanceiroClient() {
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
         {metricas.map(({ titulo, valor }) => (
-          <div key={titulo} className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-sm">
-            <h2 className="text-sm font-semibold text-slate-600">{titulo}</h2>
-            <p className="mt-1 break-words text-2xl font-black text-slate-900">{valor ?? "—"}</p>
-            {valor === null && <p className="mt-1 text-xs text-slate-600">Indicador indisponível</p>}
+          <div key={titulo} className="rounded-3xl border border-[#34D399]/20 bg-[#1A3F2A] p-6 shadow-sm">
+            <h2 className="text-sm font-semibold text-[#A7F3D0]">{titulo}</h2>
+            <p className="mt-1 break-words text-2xl font-black text-white">{valor ?? "—"}</p>
+            {valor === null && <p className="mt-1 text-xs text-[#A7F3D0]/80">Indicador indisponível</p>}
           </div>
         ))}
       </div>
@@ -144,7 +144,7 @@ export default function FinanceiroClient() {
       {/* RADAR FINANCEIRO 360° */}
       <div className="rounded-3xl border border-[#34D399]/20 bg-[#1A3F2A]/60 backdrop-blur-sm p-8 shadow-xl">
         <h3 className="text-sm font-black tracking-[0.25em] text-[#34D399]">📊 Radar Financeiro 360°</h3>
-        <p className="mt-1 text-xs text-[#A7F3D0]/40">Visão integrada dos pilares financeiros e operacionais</p>
+        <p className="mt-1 text-xs text-[#A7F3D0]/80">Visão integrada dos pilares financeiros e operacionais</p>
         {radarData.every(({ valor }) => valor !== null) ? <div className="h-64 mt-4">
           <ResponsiveContainer width="100%" height="100%">
             <RadarChart data={radarData}>
