@@ -315,6 +315,98 @@ async def nura(
     memoria.salvar_cache(chave_cache, resposta_final)
     return resposta_final
 
+def _contexto_executivo_seguro(snapshot, report):
+    """Projeção explícita: somente métricas agregadas, nunca registros individuais."""
+    import math
+
+    def obj(value):
+        return value if isinstance(value, dict) else {}
+
+    def metric(value, fields):
+        result = {}
+        for key in fields.split():
+            if key not in obj(value):
+                continue
+            item = value[key]
+            if item is None or isinstance(item, bool) or (
+                isinstance(item, (int, float)) and math.isfinite(item)
+            ):
+                result[key] = item
+            elif key == "status" and item in ("available", "empty", "partial", "unavailable", "not_connected"):
+                result[key] = item
+        return result
+
+    common = "status complete totalRecords analyzedRecords includedRecords"
+    s = obj(snapshot)
+    f = obj(report)
+    safe = None
+    if s.get("authorized") is True:
+        safe = {}
+        specs = {
+            "assinaturas": "activeRecords",
+            "pagamentosGateway": "totalEvents analyzedEvents validatedEvents unvalidatedEvents",
+            "financeiroTitulares": "holders quantidadeReceitas quantidadeDespesas totalMovimentacoes",
+            "financeiroAdmin": "receitaBruta despesas resultadoOperacional volumeMovimentado quantidadeReceitas quantidadeDespesas totalMovimentacoes",
+            "produtores": "accountsWithHerd animals unresolvedOwners analyzedAnimals",
+            "leadsCheckout": "total recovered pending unknownStatus",
+            "perfis": "records",
+            "telemetria": "applicationLogs apiLatency pageUsage authFailureEvents",
+        }
+        for key, fields in specs.items():
+            safe[key] = metric(s.get(key), common + " " + fields)
+        for section, keys in {
+            "auditoriaDetalhada": "financeiroLancamentosTitulares financeiroLancamentosAdmin movimentacoesTitulares movimentacoesAdmin assinaturas concessoesGratuitas cooperativas trials pagamentosGateway rebanho movimentacoesRebanho dadosSensores engorda associacoesEngorda pastagens piquetes itensNutricao aplicacoesNutricao colaboradoresRTV carteiraRTV atribuicoesRTV comissoesRTV indicacoesRTV atividadesRTV leadsCheckout",
+            "rtv": "colaboradoresAtivos carteira atribuicoes comissoes indicacoes atividades",
+            "modulos": "rebanho animais pastagem pastagens piquetes engorda financeiro nutricao",
+        }.items():
+            safe[section] = {key: metric(obj(s.get(section)).get(key), common + " records")
+                             for key in keys.split() if key in obj(s.get(section))}
+        plans = ("basico", "profissional", "ultra", "empresarial", "dominus", "premium_dominus", "trial")
+        for field, allowed in (("plans", plans), ("byStatus", ("ativo", "active", "inativo", "cancelado", "pendente", "expirado"))):
+            safe["assinaturas"][field] = metric(obj(s.get("assinaturas")).get(field), " ".join(allowed))
+        details = obj(s.get("auditoriaDetalhada"))
+        for key in ("assinaturas", "concessoesGratuitas", "cooperativas", "colaboradoresRTV", "trials", "pagamentosGateway", "comissoesRTV"):
+            dataset = obj(details.get(key))
+            rows = dataset.get("records")
+            if not isinstance(rows, list):
+                continue
+            groups = []
+            for row in rows:
+                row = obj(row)
+                group = metric(row, "quantidade ativo desconto_percentual vagas ocorrencias_na_amostra registros_na_amostra cobertura_integral exige_validacao_ceo")
+                for field, allowed in (("plano", plans), ("status", ("ativo", "active", "inativo", "cancelado", "pendente", "expirado")), ("tipo", ("concessao_teste", "gratuidade", "desconto")), ("regra", ("trial_ativo_vencido", "evento_invalidado", "comissao_divergente"))):
+                    if row.get(field) in allowed:
+                        group[field] = row[field]
+                if group:
+                    groups.append(group)
+            safe["auditoriaDetalhada"][key]["grupos_agregados"] = groups
+    finance = None
+    if f.get("authorized") is True:
+        finance = metric(f, "complete")
+        for key, fields in {
+            "officialLedger": "status totalRecords pageRecords complete",
+            "legacy": "status totalRecords",
+            "gateway": "status totalEvents validatedEvents unvalidatedEvents",
+            "cooperativeCheckout": "status confirmedPackages",
+            "competencia": "receitas despesas resultado",
+        }.items():
+            finance[key] = metric(f.get(key), fields)
+        cents = obj(f.get("cooperativeCheckout")).get("totalCentavos")
+        if isinstance(cents, str) and cents.isascii() and cents.isdigit() and len(cents) <= 18:
+            finance["cooperativeCheckout"]["totalCentavos"] = cents
+        summary = obj(f.get("summary"))
+        finance["summary"] = {
+            "adminMaster": metric(summary.get("adminMaster"), "records receipts expenses result receiptsCount expensesCount"),
+            "otherTenants": metric(summary.get("otherTenants"), "records holders receiptsCount expensesCount"),
+            "combinedPlatform": metric(summary.get("combinedPlatform"), "records"),
+        }
+        revenue = obj(f.get("receitaComercial"))
+        finance["receitaComercial"] = metric(revenue, "gratuidades emRevisao")
+        for key in ("assinaturas", "migracoes", "direto"):
+            finance["receitaComercial"][key] = metric(revenue.get(key), "quantidade centavos") if isinstance(revenue.get(key), dict) else None
+    return {"snapshot": safe, "financial_report": finance}
+
+
 class PerguntaDiretoria(BaseModel):
     texto: str
     snapshot: Optional[dict[str, Any]] = None
@@ -326,7 +418,7 @@ async def nura_diretoria(
     pergunta: PerguntaDiretoria,
     x_nura_internal_token: Optional[str] = Header(default=None, alias="X-Nura-Internal-Token")
 ):
-    """Assessoria executiva consultiva. Sem leitura/escrita de sistemas corporativos."""
+    """Assessoria consultiva com métricas autorizadas, sem escrita corporativa."""
     validar_acesso_interno(x_nura_internal_token)
 
     texto = pergunta.texto.strip()
@@ -355,7 +447,8 @@ Preserve o isolamento por titular e nao proponha movimentacoes bancarias autonom
 Responda em português brasileiro.
 """.strip()
 
-    contexto = json.dumps({"snapshot": pergunta.snapshot, "financial_report": pergunta.financial_report}, ensure_ascii=False, default=str)
+    evidencias = _contexto_executivo_seguro(pergunta.snapshot, pergunta.financial_report)
+    contexto = json.dumps(evidencias, ensure_ascii=False, allow_nan=False)
     if len(contexto) > 120000:
         raise HTTPException(status_code=413, detail="Contexto executivo excede o limite.")
 
@@ -386,8 +479,8 @@ Responda em português brasileiro.
             "director": "NURA_DIRETORIA_EXECUTIVA",
             "mode": "read_only_advisory",
             "writes_enabled": False,
-            "data_scope": "gateway_snapshot" if pergunta.snapshot is not None else "request_only",
-            "financial_sources_connected": pergunta.financial_report is not None,
+            "data_scope": "gateway_snapshot" if evidencias["snapshot"] is not None else "request_only",
+            "financial_sources_connected": evidencias["financial_report"] is not None and evidencias["financial_report"].get("officialLedger", {}).get("status") in ("available", "empty", "partial"),
             "notion_connected": False,
             "model": MODELO_GROQ,
         },
