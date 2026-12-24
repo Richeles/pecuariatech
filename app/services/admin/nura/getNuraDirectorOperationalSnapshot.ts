@@ -476,7 +476,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.assinaturas",
       "Registros de assinatura e valor_pago armazenado; não substituem histórico de pagamentos nem conciliação.",
       () => db.from("assinaturas")
-        .select("id", { count: "exact" })
+        .select("id,user_id,plano,status,valor_pago,data_inicio,data_fim,criado_em,atualizado_em", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -495,7 +495,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.promocoes_concessoes",
       "Concessões e gratuidades individuais; não representam pagamentos nem receita. Identificadores são pseudonimizados.",
       () => db.from("promocoes_concessoes")
-        .select("id", { count: "exact" })
+        .select("id,user_id,concedido_por,tipo,plano,desconto,data_inicio,data_fim,ativo,criado_em", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(50),
       50,
       row => ({
@@ -515,7 +515,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.assinaturas_trial",
       "Trials temporários; são distintos de assinaturas pagas e de concessões administrativas.",
       () => db.from("assinaturas_trial")
-        .select("id", { count: "exact" })
+        .select("id,user_id,status,started_at,expires_at,created_at", { count: "exact" })
         .order("created_at", { ascending: false }).limit(50),
       50,
       row => ({
@@ -665,7 +665,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.nutricao_aplicacoes",
       "Aplicações nutricionais cadastradas; registro não comprova fornecimento físico do insumo.",
       () => db.from("nutricao_aplicacoes")
-        .select("id", { count: "exact" })
+        .select("id,owner_id,item_id,animal_id,piquete_id,dose_dia,unidade_dose,data_inicio,data_fim,observacao,ativo,criado_em,atualizado_em", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -688,11 +688,11 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_colaboradores",
       "Cadastro de colaboradores RTV; e-mails foram omitidos do contexto enviado à IA.",
       () => db.from("rtv_colaboradores")
-        .select("id", { count: "exact" })
+        .select("id,user_id,nome,ativo,criado_em,atualizado_em", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(30),
       30,
       row => ({
-        colaborador_ref: auditRef("colaborador", row.id),
+        colaborador_ref: auditRef("rtv", row.id),
         titular_ref: auditRef("titular", row.user_id),
         nome: auditText(row.nome, 120),
         ativo: row.ativo ?? null,
@@ -704,7 +704,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_carteira",
       "Vínculos de carteira RTV e titular, com chaves pseudonimizadas.",
       () => db.from("rtv_carteira")
-        .select("id", { count: "exact" })
+        .select("id,rtv_id,produtor_user_id,status,data_atribuicao,data_encerramento,motivo_encerramento,criado_em", { count: "exact" })
         .order("data_atribuicao", { ascending: false }).limit(30),
       30,
       row => ({
@@ -722,7 +722,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_atribuicoes_vendas",
       "Vínculos comerciais registrados entre RTV, produtor e assinatura; a atribuição isolada não comprova pagamento.",
       () => db.from("rtv_atribuicoes_vendas")
-        .select("id", { count: "exact" })
+        .select("id,rtv_id,produtor_user_id,assinatura_id,atribuido_por,atribuido_em,percentual_comissao,observacao", { count: "exact" })
         .order("atribuido_em", { ascending: false }).limit(50),
       50,
       row => ({
@@ -740,7 +740,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_comissoes",
       "Comissões e situação de repasse registradas; identificadores de pagamento foram omitidos.",
       () => db.from("rtv_comissoes")
-        .select("id", { count: "exact" })
+        .select("id,rtv_id,produtor_user_id,assinatura_id,valor_base,percentual,valor_comissao,status,pago_em,ocorrido_em,limite_comissao_em,situacao_repasse,liberado_em,observacao_pagamento,criado_em,atualizado_em", { count: "exact" })
         .order("ocorrido_em", { ascending: false }).limit(30),
       30,
       row => ({
