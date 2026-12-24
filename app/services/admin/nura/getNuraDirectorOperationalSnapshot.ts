@@ -137,6 +137,7 @@ type NuraExecutiveAuditDetails = {
   movimentacoesAdmin: AuditDataset;
   assinaturas: AuditDataset;
   concessoesGratuitas: AuditDataset;
+  cooperativas: AuditDataset;
   trials: AuditDataset;
   pagamentosGateway: AuditDataset;
   rebanho: AuditDataset;
@@ -370,6 +371,7 @@ function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
     movimentacoesAdmin: unavailableAuditDataset("public.movimentacoes", note),
     assinaturas: unavailableAuditDataset("public.assinaturas", note),
     concessoesGratuitas: unavailableAuditDataset("public.promocoes_concessoes", note),
+    cooperativas: unavailableAuditDataset("public.cooperativa_pacotes", note),
     trials: unavailableAuditDataset("public.assinaturas_trial", note),
     pagamentosGateway: unavailableAuditDataset("public.financeiro_logs", note),
     rebanho: unavailableAuditDataset("public.animais", note),
@@ -393,7 +395,7 @@ function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
 
 async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<NuraExecutiveAuditDetails> {
   const [financeiroLancamentosTitulares, financeiroLancamentosAdmin,
-    movimentacoesTitulares, movimentacoesAdmin, assinaturas, concessoesGratuitas, trials,
+    movimentacoesTitulares, movimentacoesAdmin, assinaturas, concessoesGratuitas, cooperativas, trials,
     pagamentosGateway, rebanho, engorda, pastagens, piquetes, itensNutricao, aplicacoesNutricao,
     colaboradoresRTV, carteiraRTV, atribuicoesRTV, comissoesRTV, indicacoesRTV, atividadesRTV, leadsCheckout] = await Promise.all([
     readAuditDataset(
@@ -509,6 +511,26 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
         data_fim: row.data_fim ?? null,
         ativo: row.ativo ?? null,
         criado_em: row.criado_em ?? null,
+      })
+    ),
+    readAuditDataset(
+      db, "public.cooperativa_pacotes",
+      "Pacotes institucionais; gratuidade não é receita e vagas não equivalem a assinantes.",
+      () => db.from("cooperativa_pacotes")
+        .select("id,operador_id,vagas,meses,desconto,total_centavos,pago_em,gratuidade_liberada_em,expira_em,suspenso_em,criado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(50),
+      50,
+      row => ({
+        pacote_ref: auditRef("cooperativa", row.id),
+        titular_ref: auditRef("titular", row.operador_id),
+        vagas: toFiniteNumber(row.vagas),
+        meses: toFiniteNumber(row.meses),
+        desconto_percentual: toFiniteNumber(row.desconto),
+        total_contratado_centavos: toFiniteNumber(row.total_centavos),
+        pago_em: row.pago_em ?? null,
+        gratuidade_liberada_em: row.gratuidade_liberada_em ?? null,
+        expira_em: row.expira_em ?? null,
+        suspenso_em: row.suspenso_em ?? null,
       })
     ),
     readAuditDataset(
@@ -934,6 +956,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
     movimentacoesAdmin: movimentacoesAdmin.dataset,
     assinaturas: aggregateOnly(assinaturas.dataset),
     concessoesGratuitas: aggregateOnly(concessoesGratuitas.dataset),
+    cooperativas: aggregateOnly(cooperativas.dataset),
     trials: aggregateOnly(trials.dataset),
     pagamentosGateway: aggregateOnly(pagamentosGateway.dataset),
     rebanho: aggregateOnly(rebanho.dataset),
