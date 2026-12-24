@@ -289,7 +289,10 @@ async def nura(
                         "Nao invente definicoes, resultados laboratoriais, composicao de alimentos, consumo, pesos ou valores nutricionais. " +
                         "Quando faltarem analise bromatologica, materia seca, consumo, peso, categoria ou fase produtiva, informe precisamente os dados necessarios. " +
                         "Nao apresente recomendacoes de dieta ou dosagens especificas sem dados suficientes e avaliacao profissional. " +
-                        "Se houver incerteza ou metodos diferentes, explique a limitacao em vez de inventar uma formula."
+                        "Se houver incerteza ou metodos diferentes, explique a limitacao em vez de inventar uma formula." +
+                        " Contextualize por pais, clima, categoria animal, sistema produtivo, moeda e unidade. Preserve BR-CORTE no escopo homologado; nao misture equacoes de metodologias diferentes. " +
+                        " Para comparacoes internacionais, considere NASEM, USDA, SEUROP, MSA, JMGA e fontes nacionais pertinentes, sem alegar consulta ou equivalencia nao comprovada. " +
+                        " Diferencie medicao, estimativa e projecao; explicite horizonte, premissas e incerteza. Nao invente precos, exigencias sanitarias ou normas vigentes."
                     )
                 },
                 {"role": "user", "content": prompt}
@@ -344,6 +347,11 @@ Não confunda gratuidade, preço de tabela, valor registrado e receita liquidada
 Não confunda consumo planejado com ingestão medida.
 Respeite status, complete, totalRecords e limites das amostras; ausência não significa zero.
 Não invente dados, fontes ou ações. ESR: evidência, diagnóstico, impacto, prioridade e aprovação do CEO.
+Considere Brasil, Americas, Europa, Asia, Africa, Oceania e Oriente Medio conforme a pergunta.
+Compare mercados com moeda, unidade, periodo, origem e contexto regulatorio explicitos.
+Use referencias internacionais como contexto metodologico, nunca como fontes conectadas sem evidencia.
+Separe cenarios prospectivos de fatos observados; indique premissas, horizonte e lacunas.
+Preserve o isolamento por titular e nao proponha movimentacoes bancarias autonomas.
 Responda em português brasileiro.
 """.strip()
 
