@@ -553,7 +553,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.financeiro_logs",
       "Eventos do gateway. O marcador validado não comprova sozinho liquidação, conciliação ou receita contábil.",
       () => db.from("financeiro_logs")
-        .select("id", { count: "exact" })
+        .select("id,validado", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -946,6 +946,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
   const aggregateOnly = (dataset: AuditDataset): AuditDataset => ({
     ...dataset,
     records: [],
+    includedRecords: 0,
     note: `${dataset.note} A Diretoria recebe somente contagens, estado e evidências de integridade; registros individuais de produtores não são disponibilizados.`,
   });
 
@@ -974,7 +975,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
     if (loaded.dataset.status === "unavailable") return base;
     const records = Object.entries(regras).map(([regra, verificar]) => ({
       regra, ocorrencias_na_amostra: loaded.dataset.records.filter(verificar).length,
-      registros_verificados: loaded.dataset.records.length,
+      registros_na_amostra: loaded.dataset.records.length,
       cobertura_integral: loaded.dataset.complete && loaded.dataset.records.length === loaded.dataset.totalRecords,
       exige_validacao_ceo: true,
     }));
