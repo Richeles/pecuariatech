@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 from groq import Groq
 from core.nutricao.br_corte_2023 import BrCorteInputError, calcular_brcorte_2023
+from eficiencia_nutricional import indicadores_periodo
 
 # Carrega variáveis de ambiente
 load_dotenv()
@@ -171,6 +172,7 @@ class Pergunta(BaseModel):
     plano: str = "basico"
     calculo_brcorte: Optional[dict[str, Any]] = None
     contexto_zootecnico: Optional[str] = None
+    eficiencia_medida: Optional[dict[str, Any]] = None
 
 def validar_acesso_interno(token_recebido: Optional[str]) -> None:
     """Permite chamadas ao motor somente pelo gateway autenticado."""
@@ -194,6 +196,20 @@ async def nura(
     x_nura_internal_token: Optional[str] = Header(default=None, alias="X-Nura-Internal-Token")
 ):
     validar_acesso_interno(x_nura_internal_token)
+
+    if pergunta.eficiencia_medida is not None:
+        if pergunta.contexto_zootecnico is not None or pergunta.calculo_brcorte is not None:
+            raise HTTPException(status_code=422, detail="Operações nutricionais mutuamente exclusivas.")
+        try:
+            resultado = indicadores_periodo(**pergunta.eficiencia_medida)
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise HTTPException(status_code=422, detail="Medições nutricionais inválidas ou incompletas.") from exc
+        return {
+            "resposta": "Indicadores calculados a partir dos totais informados; evidências não auditadas. CAR indisponível.",
+            "metadata": {"fonte": "motor_deterministico", "llm_utilizado": False,
+                         "eficiencia_medida": True, "evidencias_verificadas": False},
+            "eficiencia_medida": resultado,
+        }
 
     # Contexto privado separado do texto que pode disparar pesquisa web.
     contexto = pergunta.contexto_zootecnico
