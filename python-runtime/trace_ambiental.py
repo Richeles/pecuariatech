@@ -52,3 +52,57 @@ def discover_public_layers():
     except (OSError, ValueError, ET.ParseError):
         pass
     return result
+
+
+def query_deter_bbox(bounds, *, authorized_external_query=False):
+    """Triagem por envelope WGS84; não equivale a interseção de imóvel."""
+    import math
+    result = {
+        "source": "INPE TerraBrasilis / DETER Amazônia",
+        "layer": DOCUMENTED_LAYER,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "scope": "bbox_screening_only",
+        "official_validation": False,
+        "legal_compliance": None,
+        "matches": None,
+        "status": "not_authorized",
+    }
+    if authorized_external_query is not True:
+        return result
+    result["status"] = "invalid_bounds"
+    if not isinstance(bounds, (tuple, list)) or len(bounds) != 4:
+        return result
+    if any(type(v) not in (int, float) or not math.isfinite(v) for v in bounds):
+        return result
+    west, south, east, north = bounds
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+        return result
+    if east - west > 0.25 or north - south > 0.25:
+        return result
+    result["status"] = "source_unavailable"
+    metadata = discover_public_layers()
+    if metadata["documented_deter_layer_advertised"] is not True:
+        return result
+    query = urllib.parse.urlencode({
+        "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+        "typeNames": DOCUMENTED_LAYER, "resultType": "hits",
+        "bbox": ",".join(str(v) for v in bounds) + ",urn:ogc:def:crs:OGC:1.3:CRS84",
+        "srsName": "urn:ogc:def:crs:OGC:1.3:CRS84",
+    })
+    try:
+        opener = urllib.request.build_opener(NoRedirect())
+        with opener.open(ENDPOINT + "?" + query, timeout=5) as response:
+            raw = response.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+            return result
+        root = ET.fromstring(raw)
+        if root.tag != "{http://www.opengis.net/wfs/2.0}FeatureCollection":
+            return result
+        count = root.get("numberMatched", "")
+        if not count.isascii() or not count.isdecimal() or len(count) > 12:
+            return result
+        result["matches"] = int(count)
+        result["status"] = "matches_returned" if int(count) else "no_matches_returned"
+    except (OSError, ValueError, ET.ParseError):
+        pass
+    return result
