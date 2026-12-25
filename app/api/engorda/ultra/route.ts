@@ -51,13 +51,17 @@ export async function GET(req: Request) {
       auth: { persistSession: false },
     });
 
+    const { data: identity, error: identityError } = await supabase.auth.getUser(token);
+    if (identityError || !identity.user) return json(false, 401, { error: "Unauthorized" });
+
     // ✅ Equação Y: origem canônica = 2 views
     const [baseRes, projRes] = await Promise.all([
       supabase.from("engorda_base_view").select("*").limit(200),
       supabase.from("engorda_projecao_view").select("*").limit(500),
     ]);
 
-    const degraded = Boolean(baseRes.error || projRes.error);
+    if (baseRes.error || projRes.error) return json(false, 503, { domain: "engorda", degraded: true, error: "engorda_source_unavailable" });
+    const degraded = false;
 
     const base = baseRes.data ?? [];
     const proj = projRes.data ?? [];
