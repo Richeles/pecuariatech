@@ -56,18 +56,12 @@ export async function GET(req: Request) {
     });
 
     // 4) validação canônica do token (SEM passar token como argumento)
-    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    const { data: userData, error: userErr } = await supabase.auth.getUser(token);
 
     if (userErr || !userData?.user) {
       return NextResponse.json(
         {
           error: "Unauthorized: invalid token",
-          details: userErr?.message ?? null,
-          debug: {
-            tokenLength: token.length,
-            tokenPrefix: token.slice(0, 18),
-            supabaseUrlPrefix: url.slice(0, 35),
-          },
         },
         { status: 401 }
       );
