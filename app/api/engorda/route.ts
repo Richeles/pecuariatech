@@ -461,6 +461,18 @@ export async function GET(request: NextRequest) {
           .limit(1000)
       : { data: [], error: null };
     const feedingOrigins = feedingOriginResult.error ? [] : (feedingOriginResult.data ?? []);
+    const originPaddockIds = [...new Set(feedingOrigins.map(row => row.piquete_origem_id).filter(Boolean))];
+    const originPastureIds = [...new Set(feedingOrigins.map(row => row.pastagem_origem_id).filter(Boolean))];
+    const [originPaddockResult, originPastureResult] = await Promise.all([
+      originPaddockIds.length
+        ? db.from("piquetes").select("id").eq("user_id", user.id).in("id", originPaddockIds).limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+      originPastureIds.length
+        ? db.from("pastagem").select("id").eq("user_id", user.id).in("id", originPastureIds).limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    const verifiedPaddocks = new Set((originPaddockResult.data ?? []).map(row => row.id));
+    const verifiedPastures = new Set((originPastureResult.data ?? []).map(row => row.id));
     const feedingByLot = lotes.map(lot => {
       const rows = feedingOrigins.filter(row => row.engorda_id === lot.id);
       return {
@@ -470,6 +482,8 @@ export async function GET(request: NextRequest) {
         bases_alimentares: [...new Set(rows.map(row => row.base_alimentar).filter(Boolean))],
         registros_com_piquete_origem: feedingOriginResult.error ? null : rows.filter(row => row.piquete_origem_id).length,
         registros_com_pastagem_origem: feedingOriginResult.error ? null : rows.filter(row => row.pastagem_origem_id).length,
+        registros_com_piquete_validado_no_titular: feedingOriginResult.error || originPaddockResult.error ? null : rows.filter(row => verifiedPaddocks.has(row.piquete_origem_id)).length,
+        registros_com_pastagem_validada_no_titular: feedingOriginResult.error || originPastureResult.error ? null : rows.filter(row => verifiedPastures.has(row.pastagem_origem_id)).length,
       };
     });
 
