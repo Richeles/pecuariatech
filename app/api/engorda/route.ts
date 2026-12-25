@@ -452,6 +452,27 @@ export async function GET(request: NextRequest) {
         : Promise.resolve({ data: [], error: null }),
     ]);
 
+    // Origem alimentar registrada: não inferir consumo de pasto ou dieta.
+    const feedingOriginResult = lotIds.length
+      ? await db.from("engorda_animais")
+          .select("engorda_id,animal_id,sistema_manejo,base_alimentar,piquete_origem_id,pastagem_origem_id")
+          .eq("user_id", user.id)
+          .in("engorda_id", lotIds)
+          .limit(1000)
+      : { data: [], error: null };
+    const feedingOrigins = feedingOriginResult.error ? [] : (feedingOriginResult.data ?? []);
+    const feedingByLot = lotes.map(lot => {
+      const rows = feedingOrigins.filter(row => row.engorda_id === lot.id);
+      return {
+        engorda_id: lot.id,
+        registros_na_amostra: feedingOriginResult.error ? null : rows.length,
+        sistemas_manejo: [...new Set(rows.map(row => row.sistema_manejo).filter(Boolean))],
+        bases_alimentares: [...new Set(rows.map(row => row.base_alimentar).filter(Boolean))],
+        registros_com_piquete_origem: feedingOriginResult.error ? null : rows.filter(row => row.piquete_origem_id).length,
+        registros_com_pastagem_origem: feedingOriginResult.error ? null : rows.filter(row => row.pastagem_origem_id).length,
+      };
+    });
+
     const nutritionRows = nutritionResult.data ?? [];
     const overlappingNutrition = nutritionRows.filter((application) =>
       associations.some((association) =>
@@ -534,6 +555,15 @@ export async function GET(request: NextRequest) {
             by_lot: measuredByLot,
           },
           evidence: {
+            feeding_origin: {
+              status: feedingOriginResult.error ? "unavailable" : feedingOrigins.length ? "sampled" : "pending_associations",
+              source: "engorda_animais",
+              limit: 1000,
+              by_lot: feedingByLot,
+              pasture_intake_kg_dm: null,
+              nutrient_balance_status: "pending_measured_intake_and_composition",
+              notice: "Origem declarada não comprova vínculo territorial, disponibilidade de forragem ou consumo efetivo.",
+            },
             associations: {
               count: associations.length,
               status: associationResult.error ? "unavailable" : associations.length > 0 ? "available" : "pending",
