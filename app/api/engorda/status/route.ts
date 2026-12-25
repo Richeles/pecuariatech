@@ -1,40 +1,322 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
-import { requireBenefitSSR } from "@/app/lib/getStatusPlanoSSR";
+
+import { cookies } from "next/headers";
+
+import { createServerClient }
+from "@supabase/ssr";
+
 export const runtime = "nodejs";
+
 export const dynamic = "force-dynamic";
-const headers = { "Cache-Control": "private, no-store" };
-export async function GET(req: NextRequest) {
-  const reply = (body: object, status = 200) => NextResponse.json(body, { status, headers });
+
+/* =========================================================
+   LIMIT
+========================================================= */
+
+function parseLimit(v: string | null) {
+
+  const n =
+    Number(v ?? "60");
+
+  if (!Number.isFinite(n)) {
+    return 60;
+  }
+
+  return Math.min(
+    Math.max(n, 1),
+    200
+  );
+}
+
+/* =========================================================
+   GET
+========================================================= */
+
+export async function GET(
+  req: NextRequest
+) {
+
   try {
-    const access = await requireNonRtvOperationalAccess();
-    if ("reason" in access) return reply({ ok: false, ativo: false, reason: access.reason }, access.status);
-    const gate = await requireBenefitSSR("engorda_base", req);
-    if (!gate.allowed) return reply({ ok: false, ativo: false, reason: gate.reason }, gate.httpStatus);
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !key) return reply({ ok: false, ativo: false, reason: "source_unavailable" }, 503);
-    const db = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-    const n = Number(req.nextUrl.searchParams.get("limit") ?? 60);
-    const limit = Number.isFinite(n) ? Math.max(1, Math.min(200, Math.floor(n))) : 60;
-    const rows = await db.from("engorda_animais")
-      .select("id,animal_id,engorda_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg,sistema_manejo", { count: "exact" })
-      .eq("user_id", access.userId).order("id").limit(limit);
-    if (rows.error) return reply({ ok: false, ativo: false, reason: "source_unavailable" }, 503);
-    const data = (rows.data ?? []).map(r => ({
-      animal_id: r.animal_id, engorda_id: r.engorda_id, sistema_engorda: r.sistema_manejo,
-      data_entrada: r.data_entrada, data_saida: r.data_saida,
-      peso_entrada_kg: r.peso_entrada_kg, peso_saida_kg: r.peso_saida_kg,
-      peso_kg_atual: null, peso_alvo_kg: null, gmd_kg_dia: null,
-      custo_rs_dia: null, risco_operacional: null, dias_ate_alvo: null,
-      alerta_status: null, brinco: null, raca: null, sexo: null,
-      movimentacao_local: null, piquete_nome: null, tipo_pasto: null, capacidade_ua: null,
-    }));
-    return reply({ ok: true, ativo: true, source: "engorda_animais",
-      user: { id: access.userId }, filters: { limit }, total: rows.count,
-      evidence_status: data.length ? "partial" : "pending_associations", data });
-  } catch {
-    return reply({ ok: false, ativo: false, reason: "source_unavailable" }, 503);
+
+    /* =====================================================
+       ENV
+    ===================================================== */
+
+    const supabaseUrl =
+      process.env
+        .NEXT_PUBLIC_SUPABASE_URL;
+
+    const supabaseAnonKey =
+      process.env
+        .NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (
+      !supabaseUrl ||
+      !supabaseAnonKey
+    ) {
+
+      return NextResponse.json(
+        {
+          ativo: false,
+          reason: "missing_env",
+        },
+        { status: 500 }
+      );
+    }
+
+    /* =====================================================
+       COOKIE SSR FIRST
+    ===================================================== */
+
+    const cookieStore =
+      await cookies();
+
+    const supabase =
+      createServerClient(
+
+        supabaseUrl,
+        supabaseAnonKey,
+
+        {
+          cookies: {
+
+            get(name: string) {
+
+              return cookieStore
+                .get(name)?.value;
+            },
+
+            set() {},
+
+            remove() {},
+          },
+        }
+      );
+
+    /* =====================================================
+       USER
+    ===================================================== */
+
+    const {
+      data: { user },
+      error: authError,
+    } =
+      await supabase.auth.getUser();
+
+    if (
+      authError ||
+      !user
+    ) {
+
+      return NextResponse.json(
+        {
+          ativo: false,
+          reason: "no_session",
+        },
+        { status: 401 }
+      );
+    }
+
+    /* =====================================================
+       QUERY PARAMS
+    ===================================================== */
+
+    const { searchParams } =
+      new URL(req.url);
+
+    const limit =
+      parseLimit(
+        searchParams.get("limit")
+      );
+
+    /* =====================================================
+       SELECT PREMIUM
+    ===================================================== */
+
+    const preferredFields = [
+
+      "animal_id",
+
+      "brinco",
+
+      "raca",
+
+      "sexo",
+
+      "sistema_engorda",
+
+      "peso_kg_atual",
+
+      "peso_alvo_kg",
+
+      "gmd_kg_dia",
+
+      "custo_rs_dia",
+
+      "risco_operacional",
+
+      "dias_ate_alvo",
+
+      "alerta_status",
+
+      "movimentacao_local",
+
+      "piquete_nome",
+
+      "tipo_pasto",
+
+      "capacidade_ua",
+    ];
+
+    const minimalFields = [
+
+      "animal_id",
+
+      "brinco",
+
+      "raca",
+
+      "sexo",
+    ];
+
+    /* =====================================================
+       QUERY 1
+    ===================================================== */
+
+    const q1 =
+      await supabase
+        .from(
+          "engorda_base_view"
+        )
+        .select(
+          preferredFields.join(",")
+        )
+        .order(
+          "animal_id",
+          {
+            ascending: true,
+          }
+        )
+        .limit(limit);
+
+    if (!q1.error) {
+
+      return NextResponse.json({
+
+        ok: true,
+
+        ativo: true,
+
+        source:
+          "engorda_base_view",
+
+        user: {
+
+          id: user.id,
+
+          email: user.email,
+        },
+
+        filters: {
+          limit,
+        },
+
+        data:
+          q1.data ?? [],
+      });
+    }
+
+    /* =====================================================
+       FALLBACK
+    ===================================================== */
+
+    const q2 =
+      await supabase
+        .from(
+          "engorda_base_view"
+        )
+        .select(
+          minimalFields.join(",")
+        )
+        .order(
+          "animal_id",
+          {
+            ascending: true,
+          }
+        )
+        .limit(limit);
+
+    if (q2.error) {
+
+      return NextResponse.json(
+        {
+
+          ativo: false,
+
+          reason:
+            "schema_mismatch",
+
+          details:
+            q2.error.message,
+
+          hint:
+            "Validar schema da engorda_base_view",
+        },
+        { status: 500 }
+      );
+    }
+
+    /* =====================================================
+       FALLBACK SUCCESS
+    ===================================================== */
+
+    return NextResponse.json({
+
+      ok: true,
+
+      ativo: true,
+
+      warning:
+        "Fallback aplicado por mismatch de schema.",
+
+      source:
+        "engorda_base_view",
+
+      user: {
+
+        id: user.id,
+
+        email: user.email,
+      },
+
+      filters: {
+        limit,
+      },
+
+      data:
+        q2.data ?? [],
+    });
+
+  } catch (e: any) {
+
+    console.error(
+      "ERRO API ENGORDA:",
+      e
+    );
+
+    return NextResponse.json(
+      {
+
+        ativo: false,
+
+        reason:
+          "internal_error",
+
+        details:
+          e?.message ??
+          String(e),
+      },
+      { status: 500 }
+    );
   }
 }
