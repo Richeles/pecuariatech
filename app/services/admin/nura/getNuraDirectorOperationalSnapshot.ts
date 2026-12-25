@@ -137,6 +137,7 @@ type NuraExecutiveAuditDetails = {
   movimentacoesAdmin: AuditDataset;
   assinaturas: AuditDataset;
   concessoesGratuitas: AuditDataset;
+  cooperativas: AuditDataset;
   trials: AuditDataset;
   pagamentosGateway: AuditDataset;
   rebanho: AuditDataset;
@@ -370,6 +371,7 @@ function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
     movimentacoesAdmin: unavailableAuditDataset("public.movimentacoes", note),
     assinaturas: unavailableAuditDataset("public.assinaturas", note),
     concessoesGratuitas: unavailableAuditDataset("public.promocoes_concessoes", note),
+    cooperativas: unavailableAuditDataset("public.cooperativa_pacotes", note),
     trials: unavailableAuditDataset("public.assinaturas_trial", note),
     pagamentosGateway: unavailableAuditDataset("public.financeiro_logs", note),
     rebanho: unavailableAuditDataset("public.animais", note),
@@ -393,7 +395,7 @@ function unavailableExecutiveAuditDetails(): NuraExecutiveAuditDetails {
 
 async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<NuraExecutiveAuditDetails> {
   const [financeiroLancamentosTitulares, financeiroLancamentosAdmin,
-    movimentacoesTitulares, movimentacoesAdmin, assinaturas, concessoesGratuitas, trials,
+    movimentacoesTitulares, movimentacoesAdmin, assinaturas, concessoesGratuitas, cooperativas, trials,
     pagamentosGateway, rebanho, engorda, pastagens, piquetes, itensNutricao, aplicacoesNutricao,
     colaboradoresRTV, carteiraRTV, atribuicoesRTV, comissoesRTV, indicacoesRTV, atividadesRTV, leadsCheckout] = await Promise.all([
     readAuditDataset(
@@ -476,7 +478,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.assinaturas",
       "Registros de assinatura e valor_pago armazenado; não substituem histórico de pagamentos nem conciliação.",
       () => db.from("assinaturas")
-        .select("id", { count: "exact" })
+        .select("id,user_id,plano,status,valor_pago,data_inicio,data_fim,criado_em,atualizado_em", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -495,7 +497,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.promocoes_concessoes",
       "Concessões e gratuidades individuais; não representam pagamentos nem receita. Identificadores são pseudonimizados.",
       () => db.from("promocoes_concessoes")
-        .select("id", { count: "exact" })
+        .select("id,user_id,concedido_por,tipo,plano,desconto,data_inicio,data_fim,ativo,criado_em", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(50),
       50,
       row => ({
@@ -512,10 +514,30 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       })
     ),
     readAuditDataset(
+      db, "public.cooperativa_pacotes",
+      "Pacotes institucionais; gratuidade não é receita e vagas não equivalem a assinantes.",
+      () => db.from("cooperativa_pacotes")
+        .select("id,operador_id,vagas,meses,desconto,total_centavos,pago_em,gratuidade_liberada_em,expira_em,suspenso_em,criado_em", { count: "exact" })
+        .order("criado_em", { ascending: false }).limit(50),
+      50,
+      row => ({
+        pacote_ref: auditRef("cooperativa", row.id),
+        titular_ref: auditRef("titular", row.operador_id),
+        vagas: toFiniteNumber(row.vagas),
+        meses: toFiniteNumber(row.meses),
+        desconto_percentual: toFiniteNumber(row.desconto),
+        total_contratado_centavos: toFiniteNumber(row.total_centavos),
+        pago_em: row.pago_em ?? null,
+        gratuidade_liberada_em: row.gratuidade_liberada_em ?? null,
+        expira_em: row.expira_em ?? null,
+        suspenso_em: row.suspenso_em ?? null,
+      })
+    ),
+    readAuditDataset(
       db, "public.assinaturas_trial",
       "Trials temporários; são distintos de assinaturas pagas e de concessões administrativas.",
       () => db.from("assinaturas_trial")
-        .select("id", { count: "exact" })
+        .select("id,user_id,status,started_at,expires_at,created_at", { count: "exact" })
         .order("created_at", { ascending: false }).limit(50),
       50,
       row => ({
@@ -531,7 +553,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.financeiro_logs",
       "Eventos do gateway. O marcador validado não comprova sozinho liquidação, conciliação ou receita contábil.",
       () => db.from("financeiro_logs")
-        .select("id", { count: "exact" })
+        .select("id,validado", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -665,7 +687,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.nutricao_aplicacoes",
       "Aplicações nutricionais cadastradas; registro não comprova fornecimento físico do insumo.",
       () => db.from("nutricao_aplicacoes")
-        .select("id", { count: "exact" })
+        .select("id,owner_id,item_id,animal_id,piquete_id,dose_dia,unidade_dose,data_inicio,data_fim,observacao,ativo,criado_em,atualizado_em", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(40),
       40,
       row => ({
@@ -688,11 +710,11 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_colaboradores",
       "Cadastro de colaboradores RTV; e-mails foram omitidos do contexto enviado à IA.",
       () => db.from("rtv_colaboradores")
-        .select("id", { count: "exact" })
+        .select("id,user_id,nome,ativo,criado_em,atualizado_em", { count: "exact" })
         .order("criado_em", { ascending: false }).limit(30),
       30,
       row => ({
-        colaborador_ref: auditRef("colaborador", row.id),
+        colaborador_ref: auditRef("rtv", row.id),
         titular_ref: auditRef("titular", row.user_id),
         nome: auditText(row.nome, 120),
         ativo: row.ativo ?? null,
@@ -704,7 +726,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_carteira",
       "Vínculos de carteira RTV e titular, com chaves pseudonimizadas.",
       () => db.from("rtv_carteira")
-        .select("id", { count: "exact" })
+        .select("id,rtv_id,produtor_user_id,status,data_atribuicao,data_encerramento,motivo_encerramento,criado_em", { count: "exact" })
         .order("data_atribuicao", { ascending: false }).limit(30),
       30,
       row => ({
@@ -722,7 +744,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_atribuicoes_vendas",
       "Vínculos comerciais registrados entre RTV, produtor e assinatura; a atribuição isolada não comprova pagamento.",
       () => db.from("rtv_atribuicoes_vendas")
-        .select("id", { count: "exact" })
+        .select("id,rtv_id,produtor_user_id,assinatura_id,atribuido_por,atribuido_em,percentual_comissao,observacao", { count: "exact" })
         .order("atribuido_em", { ascending: false }).limit(50),
       50,
       row => ({
@@ -740,7 +762,7 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
       db, "public.rtv_comissoes",
       "Comissões e situação de repasse registradas; identificadores de pagamento foram omitidos.",
       () => db.from("rtv_comissoes")
-        .select("id", { count: "exact" })
+        .select("id,rtv_id,produtor_user_id,assinatura_id,valor_base,percentual,valor_comissao,status,pago_em,ocorrido_em,limite_comissao_em,situacao_repasse,liberado_em,observacao_pagamento,criado_em,atualizado_em", { count: "exact" })
         .order("ocorrido_em", { ascending: false }).limit(30),
       30,
       row => ({
@@ -924,18 +946,51 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
   const aggregateOnly = (dataset: AuditDataset): AuditDataset => ({
     ...dataset,
     records: [],
+    includedRecords: 0,
     note: `${dataset.note} A Diretoria recebe somente contagens, estado e evidências de integridade; registros individuais de produtores não são disponibilizados.`,
   });
 
+  // Resumos comerciais sem identificadores pessoais; não extrapolar amostras.
+  const resumoComercial = (loaded: LoadedAuditDataset, campos: string[]): AuditDataset => {
+    const base = aggregateOnly(loaded.dataset);
+    if (!loaded.queryComplete || loaded.dataset.status === "unavailable") return base;
+    const grupos = new Map<string, Record<string, unknown>>();
+    for (const row of loaded.dataset.records) {
+      const grupo = Object.fromEntries(campos.map(c => [c, row[c] ?? null]));
+      const chave = JSON.stringify(grupo);
+      const anterior = grupos.get(chave);
+      grupos.set(chave, { ...grupo, quantidade: Number(anterior?.quantidade ?? 0) + 1 });
+    }
+    if (!loaded.dataset.complete) return base;
+    return { ...base, records: [...grupos.values()], includedRecords: grupos.size,
+      note: base.note + " Grupos comerciais agregados, sem identificação individual." };
+  };
+
+  // Auditoria determinística de leitura, sem transferir identificadores ao modelo.
+  const agora = Date.now();
+  const vencido = (value: unknown) => typeof value === "string" &&
+    Number.isFinite(Date.parse(value)) && Date.parse(value) < agora;
+  const auditar = (loaded: LoadedAuditDataset, regras: Record<string, (row: Record<string, unknown>) => boolean>): AuditDataset => {
+    const base = aggregateOnly(loaded.dataset);
+    if (loaded.dataset.status === "unavailable") return base;
+    const records = Object.entries(regras).map(([regra, verificar]) => ({
+      regra, ocorrencias_na_amostra: loaded.dataset.records.filter(verificar).length,
+      registros_na_amostra: loaded.dataset.records.length,
+      cobertura_integral: loaded.dataset.complete && loaded.dataset.records.length === loaded.dataset.totalRecords,
+      exige_validacao_ceo: true,
+    }));
+    return { ...base, records, includedRecords: records.length };
+  };
   const details: NuraExecutiveAuditDetails = {
     financeiroLancamentosTitulares: aggregateOnly(financeiroLancamentosTitulares.dataset),
     financeiroLancamentosAdmin: financeiroLancamentosAdmin.dataset,
     movimentacoesTitulares: aggregateOnly(movimentacoesTitulares.dataset),
     movimentacoesAdmin: movimentacoesAdmin.dataset,
-    assinaturas: aggregateOnly(assinaturas.dataset),
-    concessoesGratuitas: aggregateOnly(concessoesGratuitas.dataset),
-    trials: aggregateOnly(trials.dataset),
-    pagamentosGateway: aggregateOnly(pagamentosGateway.dataset),
+    assinaturas: resumoComercial(assinaturas, ["plano","status","data_fim"]),
+    concessoesGratuitas: resumoComercial(concessoesGratuitas, ["tipo","plano","desconto_percentual","ativo","data_fim"]),
+    cooperativas: resumoComercial(cooperativas, ["desconto_percentual","vagas","expira_em","pago_em","gratuidade_liberada_em","suspenso_em"]),
+    trials: auditar(trials, { trial_ativo_vencido: row => ["ativo","active"].includes(String(row.status).toLowerCase()) && vencido(row.expira_em) }),
+    pagamentosGateway: auditar(pagamentosGateway, { evento_invalidado: row => row.validado === false }),
     rebanho: aggregateOnly(rebanho.dataset),
     movimentacoesRebanho: partialAnimalScope
       ? markAuditDatasetPartial(aggregateOnly(movimentacoesRebanho.dataset), "A amostra depende da lista de animais consultada, que não está completa.")
@@ -951,10 +1006,18 @@ async function readExecutiveAuditDetails(db: any, adminUserId: string): Promise<
     piquetes: aggregateOnly(piquetes.dataset),
     itensNutricao: aggregateOnly(itensNutricao.dataset),
     aplicacoesNutricao: aggregateOnly(aplicacoesNutricao.dataset),
-    colaboradoresRTV: aggregateOnly(colaboradoresRTV.dataset),
+    colaboradoresRTV: resumoComercial(colaboradoresRTV, ["ativo"]),
     carteiraRTV: aggregateOnly(carteiraRTV.dataset),
     atribuicoesRTV: aggregateOnly(atribuicoesRTV.dataset),
-    comissoesRTV: aggregateOnly(comissoesRTV.dataset),
+    comissoesRTV: auditar(comissoesRTV, {
+      comissao_divergente: row => {
+        const base = toFiniteNumber(row.valor_base);
+        const taxa = toFiniteNumber(row.percentual);
+        const valor = toFiniteNumber(row.valor_comissao);
+        return base !== null && taxa !== null && valor !== null &&
+          Math.abs(Math.round(base * taxa) / 100 - valor) > 0.011;
+      },
+    }),
     indicacoesRTV: indicacoesRTV.dataset,
     atividadesRTV: atividadesRTV.dataset,
     leadsCheckout: aggregateOnly(leadsCheckout.dataset),
