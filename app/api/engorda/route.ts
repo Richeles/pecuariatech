@@ -468,16 +468,28 @@ export async function GET(request: NextRequest) {
         ? db.from("piquetes").select("id,area_ha,capacidade_ua,tipo_pasto").eq("user_id", user.id).in("id", originPaddockIds).limit(1000)
         : Promise.resolve({ data: [], error: null }),
       originPastureIds.length
-        ? db.from("pastagem").select("id").eq("user_id", user.id).in("id", originPastureIds).limit(1000)
+        ? db.from("pastagem").select("id,tipo_forragem,area,capacidade_suporte,tipo_manejo").eq("user_id", user.id).in("id", originPastureIds).limit(1000)
         : Promise.resolve({ data: [], error: null }),
     ]);
     const verifiedPaddocks = new Set((originPaddockResult.data ?? []).map(row => row.id));
     const verifiedPastures = new Set((originPastureResult.data ?? []).map(row => row.id));
     const paddockCapacityById = new Map((originPaddockResult.error ? [] : originPaddockResult.data ?? []).map(row => [row.id, row]));
+    const pastureById = new Map((originPastureResult.error ? [] : originPastureResult.data ?? []).map(row => [row.id, row]));
+    const forageNames = [...new Set([
+      ...(originPaddockResult.data ?? []).map(row => row.tipo_pasto),
+      ...(originPastureResult.data ?? []).map(row => row.tipo_forragem),
+    ].filter((name): name is string => typeof name === "string" && name.trim().length > 0))].slice(0, 100);
+    const forageResult = forageNames.length
+      ? await db.from("plantas_forrageiras").select("id,nome,tipo,efeitos,clima_preferencial").in("nome", forageNames).limit(100)
+      : { data: [], error: null };
     const feedingByLot = lotes.map(lot => {
       const rows = feedingOrigins.filter(row => row.engorda_id === lot.id);
       return {
         engorda_id: lot.id,
+        pastagens_origem_cadastradas: [...new Set(rows.map(row => row.pastagem_origem_id).filter(Boolean))].flatMap(id => {
+          const p = pastureById.get(id);
+          return p ? [{ pastagem_id: p.id, tipo_forragem: p.tipo_forragem, area_cadastrada: numericOrNull(p.area), capacidade_suporte_cadastrada: numericOrNull(p.capacidade_suporte), tipo_manejo: p.tipo_manejo }] : [];
+        }),
         piquetes_origem_cadastrados: [...new Set(rows.map(row => row.piquete_origem_id).filter(Boolean))].flatMap(id => {
           const p = paddockCapacityById.get(id);
           return p ? [{
@@ -604,6 +616,7 @@ export async function GET(request: NextRequest) {
               source: "engorda_animais",
               limit: 1000,
               by_lot: feedingByLot,
+              forage_catalog: { status: forageResult.error ? "unavailable" : forageNames.length ? "sampled" : "pending_origin", match_method: "exact_registered_name", records: forageResult.error ? [] : forageResult.data ?? [], composition_verified: false },
               pasture_intake_kg_dm: null,
               nutrient_balance_status: "pending_measured_intake_and_composition",
               notice: "Origem declarada não comprova vínculo territorial, disponibilidade de forragem ou consumo efetivo.",
