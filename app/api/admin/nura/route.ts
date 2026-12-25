@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { getNuraDominusUsage } from "@/app/services/admin/nura/getNuraDominusUsage";
 import { getNuraCommercialIdentity } from "@/app/services/admin/nura/getNuraCommercialIdentity";
 
 import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
@@ -159,6 +160,17 @@ export async function POST(req: NextRequest) {
         { ok: false, error: "executive_question_too_long" },
         { status: 413, headers }
       );
+    }
+
+    const normalized = pergunta.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (/dominus/.test(normalized) && /dados|registros|cadastrad|moviment|uso|utiliz/.test(normalized)) {
+      const resposta = await getNuraDominusUsage();
+      return NextResponse.json({
+        ok: true, director: "NURA_DIRETORIA_EXECUTIVA",
+        mode: "read_only_advisory", authority: "admin_master",
+        writes_enabled: false, resposta,
+        metadata: { mode: "dominus_usage_read_only", data_scope: "authorized_admin_only" },
+      }, { status: 200, headers });
     }
 
     // Identificação comercial solicitada: resposta determinística, sem LLM externo.
