@@ -380,6 +380,35 @@ def _contexto_executivo_seguro(snapshot, report):
                 if group:
                     groups.append(group)
             safe["auditoriaDetalhada"][key]["grupos_agregados"] = groups
+            if key == "concessoesGratuitas" and dataset.get("complete") is True:
+                from datetime import datetime, timezone, timedelta
+                totais = {}
+                for row in rows:
+                    row = obj(row)
+                    quantidade = row.get("quantidade")
+                    if type(quantidade) is not int or quantidade < 1:
+                        continue
+                    if row.get("ativo") is not True or row.get("desconto_percentual") != 100:
+                        continue
+                    if row.get("tipo") not in ("concessao_teste", "gratuidade"):
+                        continue
+                    plano = row.get("plano")
+                    if plano not in plans:
+                        continue
+                    try:
+                        fim = datetime.fromisoformat(row.get("data_fim", "").replace("Z", "+00:00"))
+                        if fim.tzinfo is None or fim <= datetime.now(timezone.utc):
+                            continue
+                        dia = fim.astimezone(timezone(timedelta(hours=-3))).date().isoformat()
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+                    chave = (plano, dia)
+                    totais[chave] = totais.get(chave, 0) + quantidade
+                safe["auditoriaDetalhada"][key]["gratuidades_vigentes_com_vencimento"] = [
+                    {"plano": plano, "vencimento_brasilia": dia, "quantidade": quantidade}
+                    for (plano, dia), quantidade in sorted(totais.items())
+                ]
+
     finance = None
     if f.get("authorized") is True:
         finance = metric(f, "complete")
@@ -436,6 +465,7 @@ Não execute ações nem revele credenciais ou identidades privadas.
 Separe fatos, hipóteses, recomendações e decisão do CEO.
 Cruze assinaturas, concessões, cooperativas, RTV, pagamentos e indicadores agropecuários agregados.
 Não confunda gratuidade, preço de tabela, valor registrado e receita liquidada.
+Em grupos agregados, some quantidade; nunca conte grupos como contas. Use gratuidades_vigentes_com_vencimento como evidência de concessões vigentes com data verificável, não como total se houver registros sem data. Datas nesse campo são de Brasília. Não deduza fraude de evento inválido. Ausência de lançamentos contábeis não prova ausência de receita comercial. Não declare integração Notion sem evidência.
 Não confunda consumo planejado com ingestão medida.
 Respeite status, complete, totalRecords e limites das amostras; ausência não significa zero.
 Não invente dados, fontes ou ações. ESR: evidência, diagnóstico, impacto, prioridade e aprovação do CEO.
