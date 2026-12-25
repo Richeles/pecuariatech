@@ -578,6 +578,26 @@ export async function GET(request: NextRequest) {
             method: "Diferença entre peso de saída e entrada da mesma associação individual, dividida pelos dias entre as datas registradas.",
             by_lot: measuredByLot,
           },
+          nutritional_decision_readiness: {
+            scope: "owner_scoped_lot_evidence",
+            by_lot: measuredByLot.map(lot => {
+              const origin = feedingByLot.find(row => row.engorda_id === lot.engorda_id);
+              const linkedFinance = (financialResult.data ?? []).filter(row => row.lote_id === lot.engorda_id);
+              return {
+                engorda_id: lot.engorda_id,
+                measured_gmd_kg_day: lot.gmd_kg_dia,
+                measured_gmd_samples: lot.sample_count,
+                feeding_origin_records: origin?.registros_na_amostra ?? null,
+                linked_financial_records: financialResult.error ? null : linkedFinance.length,
+                cost_per_kg_gain_rs: null,
+                motor_pi_optimization_status: "pending_verified_intake_cost_and_nutrient_requirements",
+                preventive_recommendation: lot.sample_count === 0
+                  ? "Registrar pesagens individuais de entrada e saída com datas."
+                  : "Validar consumo de matéria seca, composição e custo alimentar na mesma população e período.",
+              };
+            }),
+            notice: "Indicadores de prontidão; não constituem otimização de dieta ou cálculo de margem.",
+          },
           evidence: {
             feeding_origin: {
               status: feedingOriginResult.error ? "unavailable" : feedingOrigins.length ? "sampled" : "pending_associations",
