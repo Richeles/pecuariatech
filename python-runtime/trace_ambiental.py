@@ -32,7 +32,7 @@ def discover_public_layers():
         opener = urllib.request.build_opener(NoRedirect())
         with opener.open(ENDPOINT + "?" + query, timeout=5) as response:
             raw = response.read(MAX_BYTES + 1)
-        if len(raw) > MAX_BYTES or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        if len(raw) > MAX_BYTES or b"\x00" in raw or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
             return result
         root = ET.fromstring(raw)
         if root.tag != "{http://www.opengis.net/wfs/2.0}WFS_Capabilities":
@@ -62,6 +62,9 @@ def query_deter_bbox(bounds, *, authorized_external_query=False):
         "layer": DOCUMENTED_LAYER,
         "checked_at": datetime.now(timezone.utc).isoformat(),
         "scope": "bbox_screening_only",
+        "coverage_verified": False,
+        "property_intersection_verified": False,
+        "temporal_coverage_verified": False,
         "official_validation": False,
         "legal_compliance": None,
         "matches": None,
@@ -72,7 +75,7 @@ def query_deter_bbox(bounds, *, authorized_external_query=False):
     result["status"] = "invalid_bounds"
     if not isinstance(bounds, (tuple, list)) or len(bounds) != 4:
         return result
-    if any(type(v) not in (int, float) or not math.isfinite(v) for v in bounds):
+    if any(type(v) not in (int, float) or not -180 <= v <= 180 or not math.isfinite(v) for v in bounds):
         return result
     west, south, east, north = bounds
     if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
@@ -93,7 +96,7 @@ def query_deter_bbox(bounds, *, authorized_external_query=False):
         opener = urllib.request.build_opener(NoRedirect())
         with opener.open(ENDPOINT + "?" + query, timeout=5) as response:
             raw = response.read(MAX_BYTES + 1)
-        if len(raw) > MAX_BYTES or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        if len(raw) > MAX_BYTES or b"\x00" in raw or b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
             return result
         root = ET.fromstring(raw)
         if root.tag != "{http://www.opengis.net/wfs/2.0}FeatureCollection":
