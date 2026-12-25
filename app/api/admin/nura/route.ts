@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { getNuraCommercialIdentity } from "@/app/services/admin/nura/getNuraCommercialIdentity";
 
 import { getNuraDirectorOperationalSnapshot } from "@/app/services/admin/nura/getNuraDirectorOperationalSnapshot";
 import { getNuraDirectorLiveMonitor } from "@/app/services/admin/nura/getNuraDirectorLiveMonitor";
@@ -158,6 +159,17 @@ export async function POST(req: NextRequest) {
         { ok: false, error: "executive_question_too_long" },
         { status: 413, headers }
       );
+    }
+
+    // Identificação comercial solicitada: resposta determinística, sem LLM externo.
+    if (/e[ -]?mail|identifica(?:r|ção)|\bids?\b|quem (?:são|tem)|titular(?:es)? de cada/i.test(pergunta)) {
+      const resposta = await getNuraCommercialIdentity();
+      return NextResponse.json({
+        ok: true, director: "NURA_DIRETORIA_EXECUTIVA",
+        mode: "read_only_advisory", authority: "admin_master",
+        writes_enabled: false, resposta,
+        metadata: { mode: "commercial_identity_read_only", data_scope: "server_only" },
+      }, { status: 200, headers });
     }
 
     const configuredUrl = process.env.NURA_PYTHON_URL?.trim();
