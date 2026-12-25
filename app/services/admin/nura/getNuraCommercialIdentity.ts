@@ -58,7 +58,12 @@ export async function getNuraCommercialIdentity() {
   section("Carteira RTV", carteira, r => "RTV: " + safe(r.rtv_id) + " | Produtor: " + identity(r.produtor_user_id) + " | Planos: " + planos(r.produtor_user_id) + " | Status: " + safe(r.status));
   section("Indicações RTV", indicacoes, r => "RTV: " + safe(r.rtv_id) + " | Produtor: " + identity(r.produtor_user_id) + " | Vínculo: " + safe(r.vinculo_status) + " | Funil: " + safe(r.etapa_funil));
   section("Comissões RTV", comissoes, r => "RTV: " + safe(r.rtv_id) + " | Produtor: " + identity(r.produtor_user_id) + " | Percentual registrado: " + safe(r.percentual) + " | Comissão (R$): " + safe(r.valor_comissao) + " | Status: " + safe(r.status) + " | Pago em: " + date(r.pago_em));
-  section("Cooperativas", coop, r => safe(r.nome) + " | Pacote: " + safe(r.id) + " | Operador: " + identity(r.operador_id) + " | Vagas: " + safe(r.vagas) + " | Desconto (%): " + safe(r.desconto) + " | Total (centavos): " + safe(r.total_centavos) + " | Pago em: " + date(r.pago_em) + " | Gratuidade: " + date(r.gratuidade_liberada_em) + " | Vencimento: " + date(r.expira_em) + " | Suspensão: " + date(r.suspenso_em));
+  const used = await Promise.all((coop.data ?? []).map(async r => {
+    const result = await db.from("cooperativa_convites").select("id", { count: "exact", head: true }).eq("pacote_id", r.id).not("resgatado_em", "is", null).not("resgatado_por", "is", null).is("revogado_em", null);
+    return [String(r.id), result.error ? null : result.count] as const;
+  }));
+  const usedByPackage = new Map(used);
+  section("Cooperativas", coop, r => safe(r.nome) + " | Pacote: " + safe(r.id) + " | Operador: " + identity(r.operador_id) + " | Vagas contratadas: " + safe(r.vagas) + " | Convites resgatados não revogados: " + safe(usedByPackage.get(String(r.id))) + " | Desconto (%): " + safe(r.desconto) + " | Total (centavos): " + safe(r.total_centavos) + " | Pago em: " + date(r.pago_em) + " | Gratuidade: " + date(r.gratuidade_liberada_em) + " | Vencimento: " + date(r.expira_em) + " | Suspensão: " + date(r.suspenso_em));
   section("Convites cooperativos", convites, r => "Pacote: " + safe(r.pacote_id) + " | E-mail convidado: " + safe(r.email) + " | Resgatado por: " + identity(r.resgatado_por) + " | Planos: " + planos(r.resgatado_por) + " | Resgate: " + date(r.resgatado_em) + " | Revogação: " + date(r.revogado_em) + " | Acompanhamento autorizado em: " + date(r.acompanhamento_autorizado_em));
   return lines.join("\n");
 }
