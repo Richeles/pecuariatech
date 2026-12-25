@@ -465,7 +465,7 @@ export async function GET(request: NextRequest) {
     const originPastureIds = [...new Set(feedingOrigins.map(row => row.pastagem_origem_id).filter(Boolean))];
     const [originPaddockResult, originPastureResult] = await Promise.all([
       originPaddockIds.length
-        ? db.from("piquetes").select("id").eq("user_id", user.id).in("id", originPaddockIds).limit(1000)
+        ? db.from("piquetes").select("id,area_ha,capacidade_ua,tipo_pasto").eq("user_id", user.id).in("id", originPaddockIds).limit(1000)
         : Promise.resolve({ data: [], error: null }),
       originPastureIds.length
         ? db.from("pastagem").select("id").eq("user_id", user.id).in("id", originPastureIds).limit(1000)
@@ -473,10 +473,20 @@ export async function GET(request: NextRequest) {
     ]);
     const verifiedPaddocks = new Set((originPaddockResult.data ?? []).map(row => row.id));
     const verifiedPastures = new Set((originPastureResult.data ?? []).map(row => row.id));
+    const paddockCapacityById = new Map((originPaddockResult.error ? [] : originPaddockResult.data ?? []).map(row => [row.id, row]));
     const feedingByLot = lotes.map(lot => {
       const rows = feedingOrigins.filter(row => row.engorda_id === lot.id);
       return {
         engorda_id: lot.id,
+        piquetes_origem_cadastrados: [...new Set(rows.map(row => row.piquete_origem_id).filter(Boolean))].flatMap(id => {
+          const p = paddockCapacityById.get(id);
+          return p ? [{
+            piquete_id: p.id,
+            area_ha: numericOrNull(p.area_ha),
+            capacidade_ua_cadastrada: numericOrNull(p.capacidade_ua),
+            tipo_pasto_cadastrado: p.tipo_pasto ?? null,
+          }] : [];
+        }),
         registros_na_amostra: feedingOriginResult.error ? null : rows.length,
         sistemas_manejo: [...new Set(rows.map(row => row.sistema_manejo).filter(Boolean))],
         bases_alimentares: [...new Set(rows.map(row => row.base_alimentar).filter(Boolean))],
