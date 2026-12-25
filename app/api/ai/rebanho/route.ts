@@ -675,6 +675,14 @@ export async function GET(request: NextRequest) {
       if (tag) tags.set(tag, (tags.get(tag) ?? 0) + 1);
     }
     const rastreabilidade = {
+      por_animal: animals.map(a => ({
+        animal_id:a.id,
+        identificacao: !a.brinco?.trim() ? "pendente" : (tags.get(a.brinco.trim()) ?? 0) > 1 ? "inconsistente" : "registrado",
+        nascimento: !a.data_nascimento ? "pendente" : !(Date.parse(a.data_nascimento) <= Date.now()) ? "inconsistente" : "registrado",
+        movimentacao_na_amostra: movementEvidence.error ? null : (movementEvidence.data ?? []).some(m => m.animal_id === a.id),
+        engorda_na_amostra: finishingEvidence.error ? null : (finishingEvidence.data ?? []).some(m => m.animal_id === a.id),
+        validacao_oficial:"nao_verificada"
+      })),
       scope: "authenticated_owner_sample",
       coverage: "partial_or_sampled",
       animais_consultados: animals.length,

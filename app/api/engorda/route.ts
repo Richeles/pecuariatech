@@ -1,3 +1,4 @@
+import { recordedFeedCost } from "../_lib/engordaEvidence";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -365,7 +366,7 @@ export async function GET(request: NextRequest) {
     const [associationResult, marketReference] = await Promise.all([
       lotIds.length
         ? db.from("engorda_animais")
-            .select("id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg")
+            .select("id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg", { count: "exact" })
             .eq("user_id", user.id)
             .in("engorda_id", lotIds)
             .order("data_entrada", { ascending: true })
@@ -419,7 +420,7 @@ export async function GET(request: NextRequest) {
         : Promise.resolve({ data: [], error: null }),
       lotIds.length
         ? db.from("eventos_financeiros")
-            .select("id,lote_id,animal_id,tipo,valor,data_evento,origem")
+            .select("id,lote_id,animal_id,tipo,valor,data_evento,origem", { count: "exact" })
             .eq("user_id", user.id)
             .in("lote_id", lotIds)
             .order("data_evento", { ascending: false })
@@ -595,16 +596,26 @@ export async function GET(request: NextRequest) {
             by_lot: measuredByLot.map(lot => {
               const origin = feedingByLot.find(row => row.engorda_id === lot.engorda_id);
               const linkedFinance = (financialResult.data ?? []).filter(row => row.lote_id === lot.engorda_id);
+              const cohort = associations.filter(a => a.engorda_id === lot.engorda_id);
+              const cost = gate.status.beneficios.cfo === true ? recordedFeedCost(cohort, linkedFinance,
+                !financialResult.error && !associationResult.error &&
+                "count" in financialResult && financialResult.count === financialResult.data?.length &&
+                "count" in associationResult && associationResult.count === associations.length) : null;
+              const verifiedOrigin = (origin?.registros_com_piquete_validado_no_titular ?? 0) > 0 ||
+                (origin?.registros_com_pastagem_validada_no_titular ?? 0) > 0;
               return {
+                recorded_feed_cost: cost,
                 engorda_id: lot.engorda_id,
                 measured_gmd_kg_day: lot.gmd_kg_dia,
                 measured_gmd_samples: lot.sample_count,
-                feeding_origin_records: origin?.registros_na_amostra ?? null,
+                feeding_origin_records: feedingOriginResult.error ? null : feedingOrigins.filter(r => r.engorda_id === lot.engorda_id && (r.base_alimentar || r.piquete_origem_id || r.pastagem_origem_id)).length,
                 linked_financial_records: financialResult.error ? null : linkedFinance.length,
                 cost_per_kg_gain_rs: null,
                 motor_pi_optimization_status: "pending_verified_intake_cost_and_nutrient_requirements",
                 preventive_recommendation: lot.sample_count === 0
                   ? "Registrar pesagens individuais de entrada e saída com datas."
+                  : !verifiedOrigin && origin?.sistemas_manejo.includes("pastejo") ? "Conferir piquete e pastagem de origem do lote."
+                  : lot.gmd_kg_dia !== null && lot.gmd_kg_dia <= 0 ? "Verificar perda ou estagnação de peso antes de otimizar a dieta."
                   : "Validar consumo de matéria seca, composição e custo alimentar na mesma população e período.",
               };
             }),

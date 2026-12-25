@@ -1,3 +1,4 @@
+import { denyEngorda } from "../../_lib/engordaAccess";
 import { NextRequest, NextResponse } from "next/server";
 
 import { cookies } from "next/headers";
@@ -121,6 +122,8 @@ export async function GET(
        QUERY PARAMS
     ===================================================== */
 
+    const denied = await denyEngorda(req, user.id, "engorda_base");
+    if (denied) return denied;
     const { searchParams } =
       new URL(req.url);
 
@@ -191,6 +194,7 @@ export async function GET(
         .select(
           preferredFields.join(",")
         )
+        .eq("user_id", user.id)
         .order(
           "animal_id",
           {
@@ -238,6 +242,7 @@ export async function GET(
         .select(
           minimalFields.join(",")
         )
+        .eq("user_id", user.id)
         .order(
           "animal_id",
           {
@@ -247,23 +252,29 @@ export async function GET(
         .limit(limit);
 
     if (q2.error) {
-
-      return NextResponse.json(
-        {
-
-          ativo: false,
-
-          reason:
-            "schema_mismatch",
-
-          details:
-            q2.error.message,
-
-          hint:
-            "Validar schema da engorda_base_view",
-        },
-        { status: 500 }
-      );
+      const links = await supabase.from("engorda_animais")
+        .select("engorda_id,animal_id,sistema_manejo,piquete_origem_id")
+        .eq("user_id",user.id).is("data_saida", null)
+        .order("data_entrada",{ascending:false}).limit(limit);
+      if (links.error) return NextResponse.json({ok:false, ativo:false, reason:"source_unavailable"}, {status:503});
+      const byAnimal = new Map<string, {engorda_id:string; sistema_manejo:string|null}>();
+      for (const link of links.data ?? []) {
+        if (!byAnimal.has(link.animal_id)) byAnimal.set(link.animal_id, link);
+      }
+      const animals = byAnimal.size ? await supabase.from("animais")
+        .select("id,brinco,raca,sexo,peso_atual").eq("user_id",user.id)
+        .in("id",Array.from(byAnimal.keys())) : {data:[],error:null};
+      if (animals.error) return NextResponse.json({ok:false, ativo:false, reason:"animals_unavailable"}, {status:503});
+      return NextResponse.json({ok:true, ativo:true, source:"engorda_animais", degraded:true,
+        warning:"Somente vínculos ativos e pesos cadastrados. Projeções indisponíveis.",
+        filters:{limit}, user:{id:user.id,email:user.email},
+        data:(animals.data ?? []).map(a=>({
+          animal_id:a.id, brinco:a.brinco, raca:a.raca, sexo:a.sexo,
+          sistema_engorda:byAnimal.get(a.id)?.sistema_manejo ?? null,
+          peso_kg_atual:a.peso_atual, peso_alvo_kg:null, gmd_kg_dia:null,
+          custo_rs_dia:null, risco_operacional:null, dias_ate_alvo:null,
+          alerta_status:null, movimentacao_local:null, piquete_nome:null, tipo_pasto:null, capacidade_ua:null
+        }))});
     }
 
     /* =====================================================

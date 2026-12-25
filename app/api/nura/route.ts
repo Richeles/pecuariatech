@@ -1,3 +1,4 @@
+import { requireNonRtvOperationalAccess } from "../_lib/requireNonRtvOperationalAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { createSupabaseServer } from "../../lib/supabase-server";
 import { requireBenefitSSR } from "../../lib/getStatusPlanoSSR";
@@ -25,6 +26,10 @@ export async function POST(req: NextRequest) {
         { status: 401 }
       );
     }
+
+    const actor = await requireNonRtvOperationalAccess();
+    if ("reason" in actor) return NextResponse.json({error:actor.reason},{status:actor.status});
+    if (actor.userId !== user.id) return NextResponse.json({error:"identity_mismatch"},{status:403});
 
     // Única fonte de autorização comercial.
     // MASTER, Ultra, Empresarial e Dominus seguem os benefícios
@@ -55,7 +60,31 @@ export async function POST(req: NextRequest) {
     }
 
     const pergunta = body.pergunta.trim();
-    const calculoBrCorte = body.calculo_brcorte;
+    let calculoBrCorte = body.calculo_brcorte;
+    let forage: {ndt_percent:number; proteina_bruta_percent:number} | null = null;
+    if (body.brcorte_lote_id !== undefined) {
+      const id = body.brcorte_lote_id;
+      if (typeof id !== "string" || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id) ||
+          calculoBrCorte !== undefined || body.eficiencia_medida !== undefined || body.contexto_zootecnico !== undefined) {
+        return NextResponse.json({error:"Informe apenas o lote para o cálculo."},{status:400});
+      }
+      const today = new Date().toISOString().slice(0,10);
+      const {data:sheet,error} = await supabase.from("engorda_fichas_zootecnicas")
+        .select("raca_grupo_genetico,categoria_sexual,sistema_producao,peso_medio_kg,gmd_desejado_kg_dia,forragem_analise_id,data_referencia")
+        .eq("user_id",user.id).eq("engorda_id",id).lte("data_referencia",today)
+        .order("data_referencia",{ascending:false}).limit(1).maybeSingle();
+      if (error || !sheet) return NextResponse.json({error:"Ficha zootécnica indisponível."},{status:error ? 503 : 422});
+      calculoBrCorte = {grupo_genetico:sheet.raca_grupo_genetico,classe_sexual:sheet.categoria_sexual,
+        sistema_producao:sheet.sistema_producao,peso_corporal_kg:sheet.peso_medio_kg,gmd_kg_dia:sheet.gmd_desejado_kg_dia};
+      if (sheet.forragem_analise_id) {
+        const lab = await supabase.from("nutricao_analises").select("ndt_percent,proteina_bruta_percent")
+          .eq("owner_id",user.id).eq("engorda_id",id).eq("id",sheet.forragem_analise_id)
+          .eq("status_validacao","validado").eq("base_materia","materia_seca")
+          .eq("origem_dado","laboratorio").lte("data_analise",sheet.data_referencia).maybeSingle();
+        if (!lab.error && lab.data && Number.isFinite(lab.data.ndt_percent) &&
+            Number.isFinite(lab.data.proteina_bruta_percent)) forage = lab.data;
+      }
+    }
     const contexto = body.contexto_zootecnico;
     const eficiencia = body.eficiencia_medida;
     if (eficiencia !== undefined) {
@@ -206,7 +235,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Motor NURA ainda não compatível com eficiência medida." }, { status: 503 });
     }
 
+    if (body.brcorte_lote_id !== undefined &&
+        (!data.calculo_brcorte?.resultados || data.metadata?.llm_utilizado !== false)) {
+      return NextResponse.json({error:"Motor determinístico indisponível."},{status:503});
+    }
     return NextResponse.json({
+      ...(body.brcorte_lote_id !== undefined ? { ficha_lote: {
+        engorda_id:body.brcorte_lote_id, gmd_origem:"meta", forragem_ms:forage,
+        diferenca_ndt_pontos_percentuais: forage && Number.isFinite(data.calculo_brcorte.resultados.ndt_percent_ms)
+          ? forage.ndt_percent - data.calculo_brcorte.resultados.ndt_percent_ms : null,
+        aviso:"Comparação da forragem com a meta da dieta. Consumo e balanço da dieta completa não verificados."
+      }} : {}),
       ...(eficiencia !== undefined ? { eficiencia_medida: data.eficiencia_medida } : {}),
       resposta: data.resposta,
       metadata: data.metadata ?? null,

@@ -1,3 +1,4 @@
+import { denyEngorda } from "../../_lib/engordaAccess";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -53,10 +54,12 @@ export async function GET(req: Request) {
 
     const identity = await supabase.auth.getUser(token);
     if (identity.error || !identity.data.user) return json(false, 401, { error: "Unauthorized" });
+    const denied = await denyEngorda(req, identity.data.user.id, "engorda_ultra");
+    if (denied) return denied;
     // ✅ Equação Y: origem canônica = 2 views
     const [baseRes, projRes] = await Promise.all([
-      supabase.from("engorda_base_view").select("*").limit(200),
-      supabase.from("engorda_projecao_view").select("*").limit(500),
+      supabase.from("engorda_base_view").select("*").eq("user_id", identity.data.user.id).limit(200),
+      supabase.from("engorda_projecao_view").select("*").eq("user_id", identity.data.user.id).limit(500),
     ]);
 
     const degraded = Boolean(baseRes.error || projRes.error);
