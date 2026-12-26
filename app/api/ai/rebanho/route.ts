@@ -645,6 +645,63 @@ export async function GET(request: NextRequest) {
         : Promise.resolve({ data: [], error: null }),
     ]);
 
+    // Consultas limitadas à amostra autenticada; falhas não equivalem a zero.
+    const [movementEvidence, finishingEvidence] = await Promise.all([
+      hasAnimals
+        ? dataClient.from("animal_movimentacoes").select("animal_id")
+            .in("animal_id", animalIds).limit(RELATED_RECORD_LIMIT)
+        : Promise.resolve({ data: [], error: null }),
+      hasAnimals
+        ? dataClient.from("engorda_animais").select("animal_id")
+            .eq("user_id", user.id).in("animal_id", animalIds).limit(RELATED_RECORD_LIMIT)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    const summarizeEvidence = (result: {
+      data: { animal_id: string | null }[] | null;
+      error: unknown;
+    }) => ({
+      status: result.error ? "source_unavailable" : "sampled",
+      registros_na_amostra: result.error ? null : (result.data ?? []).length,
+      animais_com_evidencia: result.error ? null : new Set(
+        (result.data ?? []).map(row => row.animal_id).filter(Boolean)
+      ).size,
+      limite: RELATED_RECORD_LIMIT,
+    });
+
+    // Evidências internas: não equivalem a registro ou certificação oficial.
+    const tags = new Map<string, number>();
+    for (const animal of animals) {
+      const tag = animal.brinco?.trim();
+      if (tag) tags.set(tag, (tags.get(tag) ?? 0) + 1);
+    }
+    const rastreabilidade = {
+      por_animal: animals.map(a => ({
+        animal_id:a.id,
+        identificacao: !a.brinco?.trim() ? "pendente" : (tags.get(a.brinco.trim()) ?? 0) > 1 ? "inconsistente" : "registrado",
+        nascimento: !a.data_nascimento ? "pendente" : !(Date.parse(a.data_nascimento) <= Date.now()) ? "inconsistente" : "registrado",
+        movimentacao_na_amostra: movementEvidence.error ? null : (movementEvidence.data ?? []).some(m => m.animal_id === a.id),
+        engorda_na_amostra: finishingEvidence.error ? null : (finishingEvidence.data ?? []).some(m => m.animal_id === a.id),
+        validacao_oficial:"nao_verificada"
+      })),
+      scope: "authenticated_owner_sample",
+      coverage: "partial_or_sampled",
+      animais_consultados: animals.length,
+      identificacao_registrada: animals.filter(a => Boolean(a.brinco?.trim())).length,
+      identificacao_pendente: animals.filter(a => !a.brinco?.trim()).length,
+      identificacao_duplicada_na_amostra: animals.filter(a => (tags.get(a.brinco?.trim() ?? "") ?? 0) > 1).length,
+      nascimento_registrado: animals.filter(a => Boolean(a.data_nascimento)).length,
+      nascimento_pendente: animals.filter(a => !a.data_nascimento).length,
+      movimentacoes: summarizeEvidence(movementEvidence),
+      engorda: summarizeEvidence(finishingEvidence),
+      tratamentos: summarizeEvidence(treatmentsResult),
+      eventos_sanitarios: summarizeEvidence(eventsResult),
+      validacao_oficial: "nao_verificada",
+      embrapa_trace: { status: "not_connected", official_validation: false },
+      sisbov: { status: "not_verified" },
+      pnib: { status: "not_verified" },
+      notice: "Cadastro interno não comprova certificação oficial. A ausência de registros não comprova irregularidade.",
+    };
+
     const currentWeights = animals
       .map((animal) => finiteNumber(animal.peso_atual))
       .filter((value): value is number => value !== null && value > 0);
@@ -1423,6 +1480,7 @@ export async function GET(request: NextRequest) {
           peso_medio_atual_kg: payload.peso,
           gmd_records_without_validated_unit: gmdRecords,
         },
+        rastreabilidade,
         contexto_evidencias: diagnostic.contexto_evidencias ?? null,
       },
       {

@@ -1,3 +1,4 @@
+import { denyEngorda } from "../../_lib/engordaAccess";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -51,16 +52,19 @@ export async function GET(req: Request) {
       auth: { persistSession: false },
     });
 
+    const identity = await supabase.auth.getUser(token);
+    if (identity.error || !identity.data.user) return json(false, 401, { error: "Unauthorized" });
+    const denied = await denyEngorda(req, identity.data.user.id, "engorda_ultra");
+    if (denied) return denied;
     // ✅ Equação Y: origem canônica = 2 views
     const [baseRes, projRes] = await Promise.all([
-      supabase.from("engorda_base_view").select("*").limit(200),
-      supabase.from("engorda_projecao_view").select("*").limit(500),
+      supabase.from("engorda_base_view").select("*").eq("user_id", identity.data.user.id).limit(200),
+      supabase.from("engorda_projecao_view").select("*").eq("user_id", identity.data.user.id).limit(500),
     ]);
 
     const degraded = Boolean(baseRes.error || projRes.error);
 
-    const base = baseRes.data ?? [];
-    const proj = projRes.data ?? [];
+    const proj = projRes.error ? [] : projRes.data ?? [];
 
     // ---------- util de campos flexíveis (não quebrar por schema)
     const get = (row: any, keys: string[], fallback: any = null) => {
@@ -73,19 +77,26 @@ export async function GET(req: Request) {
     // ---------- Construção do Motor π (Fase 1: heurística robusta)
     // π = (B × E × R) / K
     // Aqui: B=biológico (ganho/GMD/peso), E=margem, R=risco invertido, K=normalização
-    const items = proj.map((r: any) => {
-      const margem = Number(get(r, ["margem", "margem_brl", "margem_estimada"], 0)) || 0;
-      const risco = Number(get(r, ["risco", "risco_score", "risco_total"], 0)) || 0;
-      const peso = Number(get(r, ["peso", "peso_kg_atual", "peso_atual"], 0)) || 0;
-      const gmd = Number(get(r, ["gmd", "gmd_estimado", "ganho_medio_dia"], 0)) || 0;
+    const items = proj.flatMap((r: any) => {
+      const read = (keys: string[]) => {
+        const v = get(r, keys);
+        if (typeof v !== "number" && (typeof v !== "string" || !v.trim())) return null;
+        return Number.isFinite(Number(v)) ? Number(v) : null;
+      };
+      const margem = read(["margem", "margem_brl", "margem_estimada"]);
+      const risco = read(["risco", "risco_score", "risco_total"]);
+      const peso = read(["peso", "peso_kg_atual", "peso_atual"]);
+      const gmd = read(["gmd", "gmd_estimado", "ganho_medio_dia"]);
 
+      if (margem === null || risco === null || risco < 0 || risco > 100 ||
+          peso === null || peso <= 0 || gmd === null) return [];
       const B = clamp((peso / 10) + (gmd * 20), 0, 120);
       const E = clamp(margem / 50, -100, 200); // normalização simples
       const R = clamp(100 - risco, 0, 100); // menor risco = maior R
       const K = 50;
 
       const PI = ((B * Math.max(E, 1) * Math.max(R, 1)) / K) / 100;
-      return {
+      return [{
         brinco: get(r, ["brinco", "brinco_id", "id"], "-"),
         raca: get(r, ["raca", "raca_nome"], "-"),
         sexo: get(r, ["sexo"], "-"),
@@ -94,7 +105,7 @@ export async function GET(req: Request) {
         margem,
         risco,
         PI,
-      };
+      }];
     });
 
     // ranking top geral
@@ -123,11 +134,9 @@ export async function GET(req: Request) {
     if (risco_medio_top >= 70) risk_label = "CRITICO";
     else if (risco_medio_top >= 40) risk_label = "ATENCAO";
 
-    // ---------- ESG (Fase 1: modo compliance simples)
-    // (você pode evoluir depois com view/colunas reais)
-    const risco_ambiental_score = clamp(risco_medio_top, 0, 100);
-    const selo_verde_status =
-      risco_ambiental_score >= 70 ? "VERMELHO" : risco_ambiental_score >= 40 ? "AMARELO" : "VERDE";
+    const hasRanking = items.length > 0;
+    const evidenceStatus = projRes.error ? "unavailable" : !proj.length ? "empty"
+      : !hasRanking ? "insufficient" : items.length < proj.length || degraded ? "partial" : "available";
 
     // ---------- Sinais Triângulo 360
     const sinais = [
@@ -148,7 +157,7 @@ export async function GET(req: Request) {
         prioridade: margem_media_top <= 0 ? 1 : 3,
         mensagem:
           margem_media_top <= 0
-            ? "Margem estimada negativa no topo do cenário ÓTIMO."
+            ? "Margem estimada não positiva no topo do cenário ÓTIMO."
             : "Margem positiva no cenário ÓTIMO.",
         acao_sugerida:
           margem_media_top <= 0
@@ -159,9 +168,9 @@ export async function GET(req: Request) {
         eixo: "estrategico",
         tipo: "info",
         codigo: "ENG_ESG",
-        severidade: selo_verde_status === "VERMELHO" ? "alta" : selo_verde_status === "AMARELO" ? "media" : "baixa",
-        prioridade: selo_verde_status === "VERMELHO" ? 1 : 2,
-        mensagem: `Selo Verde/ESG em ${selo_verde_status} (compliance).`,
+        severidade: "media",
+        prioridade: 2,
+        mensagem: "Evidência ambiental pendente. Risco produtivo não comprova conformidade.",
         acao_sugerida: "Validar origem, conformidade ambiental e controles sanitários.",
       },
     ] as const;
@@ -190,14 +199,16 @@ export async function GET(req: Request) {
     return json(true, 200, {
       domain: "engorda",
       ts: new Date().toISOString(),
-      degraded,
+      degraded: degraded || items.length < proj.length,
+      evidence_status: evidenceStatus,
       source: ["engorda_base_view", "engorda_projecao_view"],
       kpis: {
         total: proj.length,
-        margem_media_top,
-        risco_medio_top,
-        pi_medio_top,
-        risk_label,
+        ranked: items.length,
+        margem_media_top: hasRanking ? margem_media_top : null,
+        risco_medio_top: hasRanking ? risco_medio_top : null,
+        pi_medio_top: hasRanking ? pi_medio_top : null,
+        risk_label: hasRanking ? risk_label : "PENDENTE",
       },
       motor_pi: {
         formula: "π=(B×E×R)/K",
@@ -205,13 +216,13 @@ export async function GET(req: Request) {
       },
       cenarios: { OTIMO, SEGURO, RAPIDO },
       esg: {
-        enabled: true,
-        selo_verde_status,
-        risco_ambiental_score,
-        message: "Compliance ESG (gestão de risco) — não auditoria.",
+        enabled: false,
+        selo_verde_status: "PENDENTE",
+        risco_ambiental_score: null,
+        message: "Sem validação ambiental independente.",
       },
-      sinais: Array.from(sinais),
-      plano_acao: Array.from(plano_acao),
+      sinais: hasRanking ? Array.from(sinais) : [sinais[2]],
+      plano_acao: hasRanking ? Array.from(plano_acao) : [],
     });
   } catch (e: any) {
     return json(false, 500, {

@@ -335,6 +335,17 @@ export default function RebanhoClient() {
               Painel exclusivo para vacinação, sanidade, clima, manejo, GMD e
               pendências, baseado nos registros e nas fontes configuradas para a fazenda.
             </p>
+            <ul className="mt-3 space-y-1 text-sm font-medium text-[#173c29]">
+              {animals.length === 0 && <li>Nenhum animal disponível para análise.</li>}
+              {animals.length > 0 && <li>Conferir identificação ou peso cadastrado em {animals.filter(a =>
+                !a.brinco.trim() || a.brinco === "—" || !(Number(a.peso) > 0)).length} de {animals.length} animais.</li>}
+              {animals.some(a => a.engorda_association_status === "error") &&
+                <li>Consulta de vínculos da Engorda indisponível.</li>}
+              {animals.some(a => a.engorda_association_status === "available") && <li>
+                {animals.filter(a => a.engorda_association_status === "available" && a.engorda_atual).length} com etapa de Engorda ativa.
+                Confira os vínculos dos animais destinados à terminação.
+              </li>}
+            </ul>
           </div>
           <Link
             href={`/dashboard/rebanho/nura?lang=${lang}`}
@@ -581,6 +592,7 @@ export default function RebanhoClient() {
                             className="inline-flex rounded-full border border-[#83C783]/25 bg-[#83C783]/10 px-3 py-1 text-xs font-semibold text-[#B9E3B6] underline"
                             title="Abrir ficha do lote na NURA (conforme acesso do plano)">
                             {a.engorda_atual.lote || "Etapa ativa"}
+                            {!(Number(a.engorda_atual.peso_entrada_kg) > 0) && " · Conferir peso de entrada"}
                           </Link>
                         ) : (
                           <span className="text-xs text-[#A7F3D0]/45">Sem etapa ativa</span>

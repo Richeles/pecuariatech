@@ -48,6 +48,7 @@ function fmt(value: number, digits = 1) {
 export default function PastagemClient() {
   const { dashboardRefreshKey, triggerDashboardRefresh } = useDashboard();
 
+  const [origins,setOrigins] = useState<Record<string,number> | null | undefined>(undefined);
   const [piquetes, setPiquetes] = useState<Piquete[]>([]);
   const [pastagens, setPastagens] = useState<Pastagem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,7 +63,7 @@ export default function PastagemClient() {
       setError(null);
 
       try {
-        const res = await fetch("/api/pastagem/piquetes", {
+        const res = await fetch("/api/pastagem/piquetes?nura=1", {
           cache: "no-store",
           credentials: "include",
         });
@@ -75,6 +76,7 @@ export default function PastagemClient() {
 
         if (!active) return;
 
+        setOrigins(json.data?.origins);
         setPiquetes(
           Array.isArray(json.data?.piquetes) ? json.data.piquetes : []
         );
@@ -312,6 +314,29 @@ export default function PastagemClient() {
         {/* INTELIGÊNCIA CLIMÁTICA E ADAPTAÇÃO FORRAGEIRA */}
         <PastagemClima360 pastagens={pastagens} onRefresh={refresh} />
 
+        {!loading && !error && piquetes.length > 0 && (
+          <section className="rounded-2xl border border-emerald-400/20 bg-[#1A3F2A]/60 p-5 text-emerald-100">
+            <h2 className="text-lg font-bold text-white">NURA · Revisão dos piquetes</h2>
+            <p className="mt-1 text-sm">Confira os registros antes de calcular a oferta de forragem.</p>
+            {origins === null && <p>Consulta de origens da Engorda indisponível.</p>}
+            <div className="mt-3 max-h-64 overflow-y-auto">
+              {piquetes.map(q => {
+                const pasture = pastagens.find(t => t.id === q.pastagem_id);
+                const missing = [
+                  !pasture && "pastagem vinculada",
+                  !q.tipo_pasto?.trim() && !pasture?.tipo_forragem?.trim() && "forrageira",
+                  !(num(q.area_ha) > 0) && "área",
+                  !(num(q.capacidade_ua) > 0) && "capacidade de suporte"
+                ].filter(Boolean);
+                return <div className="border-t border-emerald-400/20 py-2 text-sm" key={q.id}>
+                  <strong>{q.nome}</strong> · {missing.length ? "Conferir " + missing.join(", ") : "Dados básicos preenchidos"}
+                  {origins && <p>Animais em engorda com esta origem registrada · {origins[q.id] ?? "—"}</p>}
+                </div>;
+              })}
+            </div>
+            {origins && <p className="mt-2 text-xs">A origem não indica ocupação atual nem consumo de pasto.</p>}
+          </section>
+        )}
         <OrcamentoForrageiro />
 
         {/* TABELA OPERACIONAL */}

@@ -31,6 +31,15 @@ type EvidenceCount = {
 };
 
 type EngordaCognitive = {
+  nutritional_decision_readiness?: {
+    brcorte_available: boolean;
+    by_lot: Array<{
+      engorda_id:string; linked_animals:number|null; measured_gmd_kg_day:number|null;
+      preventive_recommendation:string; health_in_sample:boolean|null;
+      nutrition_in_sample:boolean|null; origin_in_sample:boolean|null;
+      recorded_feed_cost?: { recorded_rs_per_kg:number|null } | null;
+    }>;
+  };
   gmd_informado?: { value: number | null; source: string; status: string; interpretation: string };
   gmd_medido?: { value_kg_day: number | null; sample_count: number; status: string; method: string };
   evidence?: {
@@ -61,6 +70,44 @@ type MarketReference = {
   beef_carcasses?: { status?: string; currency?: string; unit?: string; records?: MarketRecord[]; notice?: string };
   regional_connectors?: Array<{ region: string; source: string; status: string; reason: string }>;
 };
+
+function evidenceLabel(value: boolean | null) {
+  return value == null ? "indisponível" : value ? "encontrado" : "sem registro na amostra";
+}
+
+function LotRequirements({id}:{id:string}) {
+  const [message,setMessage] = useState("");
+  const [busy,setBusy] = useState(false);
+  async function calculate() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/nura", {
+        method:"POST", credentials:"same-origin", cache:"no-store",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({pergunta:"Calcular exigências pela ficha do lote",brcorte_lote_id:id})
+      });
+      const data = await response.json();
+      const result = data?.calculo_brcorte?.resultados;
+      if (!response.ok || data?.ficha_lote?.engorda_id !== id || !Number.isFinite(result?.ndt_percent_ms)
+          || !Number.isFinite(result?.consumo_ms_kg_dia)) {
+        setMessage(response.status === 422 ? "Confira a ficha zootécnica e a categoria aceita pelo BR-CORTE." : "Cálculo indisponível.");
+        return;
+      }
+      const forage = data.ficha_lote.forragem_ms?.ndt_percent;
+      setMessage("Meta da ficha · Consumo estimado de matéria seca " + result.consumo_ms_kg_dia.toFixed(2) +
+        " kg/animal/dia · NDT da dieta " + result.ndt_percent_ms.toFixed(1) + "% da MS. " +
+        (Number.isFinite(forage) ? "NDT da forragem analisada " + forage.toFixed(1) + "% da MS." : "Sem laudo validado disponível.") +
+        " A comparação não comprova consumo nem equilíbrio da dieta.");
+    } catch { setMessage("Falha ao consultar a ficha."); }
+    finally { setBusy(false); }
+  }
+  return <div className="mt-2">
+    <button type="button" className="rounded-lg border border-emerald-400/40 px-3 py-2 text-emerald-200"
+      disabled={busy} onClick={calculate}>{busy ? "Calculando…" : "Consultar BR-CORTE pela ficha"}</button>
+    <p role="status">{message}</p>
+  </div>;
+}
 
 function asNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
@@ -249,6 +296,26 @@ export default function EngordaClient() {
           marketReference={marketReference}
         />
 
+        {!!cognitive?.nutritional_decision_readiness?.by_lot?.length && (
+          <section className="rounded-2xl border border-emerald-400/20 bg-[#1A3F2A]/60 p-5 text-sm text-emerald-100">
+            <h2 className="text-lg font-bold text-white">NURA · Acompanhamento por lote</h2>
+            {cognitive.nutritional_decision_readiness.by_lot.map((row,index) => {
+              const cost = row.recorded_feed_cost?.recorded_rs_per_kg;
+              return <article key={row.engorda_id} className="mt-3 border-t border-emerald-400/20 pt-3">
+                <h3 className="font-semibold text-white">{lotes.find(l => l.id === row.engorda_id)?.lote || "Lote " + (index+1)}</h3>
+                <p>Animais vinculados {row.linked_animals ?? "—"} · GMD medido {row.measured_gmd_kg_day == null ? "—" : row.measured_gmd_kg_day.toFixed(3) + " kg/dia"}</p>
+                <p>Origem em pastagem ou piquete · {evidenceLabel(row.origin_in_sample)}</p>
+                <p>Registro nutricional · {evidenceLabel(row.nutrition_in_sample)}</p>
+                <p>Evento sanitário ou tratamento individual · {evidenceLabel(row.health_in_sample)}</p>
+                {row.recorded_feed_cost && <p>{cost == null ? "Custo alimentar por kg ganho pendente." :
+                  "Despesas alimentares registradas por kg ganho " + cost.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}) + " · cobertura contábil não confirmada."}</p>}
+                <p className="mt-1 font-semibold">{row.preventive_recommendation}</p>
+                {cognitive?.nutritional_decision_readiness?.brcorte_available && <LotRequirements id={row.engorda_id}/>}
+              </article>;
+            })}
+            <p className="mt-3 text-xs">A origem cadastrada não comprova regularidade ambiental ou certificação oficial.</p>
+          </section>
+        )}
         <EngordaAnimalAssociationPanel />
         <EngordaLotesTable lotes={lotes} />
       </div>

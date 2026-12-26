@@ -1,3 +1,4 @@
+import { recordedFeedCost } from "../../_lib/engordaEvidence";
 // app/api/cfo/indicadores/route.ts
 // PecuariaTech CFO — Indicadores Financeiros
 // Fonte Y: financeiro_mensal_view, sempre limitada ao escopo do usuário autorizado.
@@ -60,6 +61,23 @@ export async function GET(req: NextRequest) {
         detectSessionInUrl: false,
       },
     });
+
+    const lotId = searchParams.get("engorda_id");
+    if (lotId !== null) {
+      if (userId !== access.userId || !benefit.status.beneficios.engorda_ultra)
+        return json({erro:"forbidden"},403);
+      if (!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(lotId)) return json({erro:"invalid_lot"},400);
+      const [links,events] = await Promise.all([
+        supabase.from("engorda_animais").select("animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg",{count:"exact"})
+          .eq("user_id",userId).eq("engorda_id",lotId),
+        supabase.from("eventos_financeiros").select("id,animal_id,data_evento,tipo,origem,valor",{count:"exact"})
+          .eq("user_id",userId).eq("lote_id",lotId)
+      ]);
+      if (links.error || events.error) return json({erro:"source_unavailable"},503);
+      return json({engorda_id:lotId, recorded_feed_cost:recordedFeedCost(links.data,events.data,
+        links.count === links.data.length && events.count === events.data.length),
+        aviso:"Somente despesas alimentares identificadas no período. Cobertura contábil não comprovada."});
+    }
 
     const { data, error } = await supabase
       .from("financeiro_mensal_view")

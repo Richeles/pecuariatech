@@ -1,3 +1,4 @@
+import { recordedFeedCost } from "../_lib/engordaEvidence";
 import { requireNonRtvOperationalAccess } from "@/app/api/_lib/requireNonRtvOperationalAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -335,6 +336,7 @@ export async function GET(request: NextRequest) {
     const { user, db } = await getAuthenticatedContext();
     if (!user || !db) return errorResponse("Usuário não autenticado.", 401);
 
+    if (operationalAccess.userId !== user.id) return errorResponse("Sessão divergente.", 403);
     const gate = await requireBenefitSSR("engorda_base", request);
     if (!gate.allowed) {
       return NextResponse.json(
@@ -365,7 +367,7 @@ export async function GET(request: NextRequest) {
     const [associationResult, marketReference] = await Promise.all([
       lotIds.length
         ? db.from("engorda_animais")
-            .select("id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg")
+            .select("id,engorda_id,animal_id,data_entrada,data_saida,peso_entrada_kg,peso_saida_kg", { count: "exact" })
             .eq("user_id", user.id)
             .in("engorda_id", lotIds)
             .order("data_entrada", { ascending: true })
@@ -400,7 +402,12 @@ export async function GET(request: NextRequest) {
       measuredGmdByLot.set(row.engorda_id, current);
     }
 
-    const animalIds = [...new Set(associations.map((row) => row.animal_id))];
+    const candidates = [...new Set(associations.map(row => row.animal_id))];
+    const owned = candidates.length ? await db.from("animais").select("id")
+      .eq("user_id", user.id).in("id", candidates) : { data: [], error: null };
+    if (owned.error) return errorResponse("Falha na verificação do rebanho.", 503);
+    const animalIds = (owned.data ?? []).map(row => row.id);
+    if (animalIds.length !== candidates.length) return errorResponse("Vínculos do rebanho inconsistentes.", 409);
     const [
       nutritionResult,
       financialResult,
@@ -419,7 +426,7 @@ export async function GET(request: NextRequest) {
         : Promise.resolve({ data: [], error: null }),
       lotIds.length
         ? db.from("eventos_financeiros")
-            .select("id,lote_id,animal_id,tipo,valor,data_evento,origem")
+            .select("id,lote_id,animal_id,tipo,valor,data_evento,origem", { count: "exact" })
             .eq("user_id", user.id)
             .in("lote_id", lotIds)
             .order("data_evento", { ascending: false })
@@ -451,6 +458,63 @@ export async function GET(request: NextRequest) {
             .limit(2000)
         : Promise.resolve({ data: [], error: null }),
     ]);
+
+    // Origem alimentar registrada: não inferir consumo de pasto ou dieta.
+    const feedingOriginResult = lotIds.length
+      ? await db.from("engorda_animais")
+          .select("engorda_id,animal_id,sistema_manejo,base_alimentar,piquete_origem_id,pastagem_origem_id")
+          .eq("user_id", user.id)
+          .in("engorda_id", lotIds)
+          .limit(1000)
+      : { data: [], error: null };
+    const feedingOrigins = feedingOriginResult.error ? [] : (feedingOriginResult.data ?? []);
+    const originPaddockIds = [...new Set(feedingOrigins.map(row => row.piquete_origem_id).filter(Boolean))];
+    const originPastureIds = [...new Set(feedingOrigins.map(row => row.pastagem_origem_id).filter(Boolean))];
+    const [originPaddockResult, originPastureResult] = await Promise.all([
+      originPaddockIds.length
+        ? db.from("piquetes").select("id,area_ha,capacidade_ua,tipo_pasto").eq("user_id", user.id).in("id", originPaddockIds).limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+      originPastureIds.length
+        ? db.from("pastagem").select("id,tipo_forragem,area,capacidade_suporte,tipo_manejo").eq("user_id", user.id).in("id", originPastureIds).limit(1000)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+    const verifiedPaddocks = new Set((originPaddockResult.data ?? []).map(row => row.id));
+    const verifiedPastures = new Set((originPastureResult.data ?? []).map(row => row.id));
+    const paddockCapacityById = new Map((originPaddockResult.error ? [] : originPaddockResult.data ?? []).map(row => [row.id, row]));
+    const pastureById = new Map((originPastureResult.error ? [] : originPastureResult.data ?? []).map(row => [row.id, row]));
+    const forageNames = [...new Set([
+      ...(originPaddockResult.data ?? []).map(row => row.tipo_pasto),
+      ...(originPastureResult.data ?? []).map(row => row.tipo_forragem),
+    ].filter((name): name is string => typeof name === "string" && name.trim().length > 0))].slice(0, 100);
+    const forageResult = forageNames.length
+      ? await db.from("plantas_forrageiras").select("id,nome,tipo,efeitos,clima_preferencial").in("nome", forageNames).limit(100)
+      : { data: [], error: null };
+    const feedingByLot = lotes.map(lot => {
+      const rows = feedingOrigins.filter(row => row.engorda_id === lot.id);
+      return {
+        engorda_id: lot.id,
+        pastagens_origem_cadastradas: [...new Set(rows.map(row => row.pastagem_origem_id).filter(Boolean))].flatMap(id => {
+          const p = pastureById.get(id);
+          return p ? [{ pastagem_id: p.id, tipo_forragem: p.tipo_forragem, area_cadastrada: numericOrNull(p.area), capacidade_suporte_cadastrada: numericOrNull(p.capacidade_suporte), tipo_manejo: p.tipo_manejo }] : [];
+        }),
+        piquetes_origem_cadastrados: [...new Set(rows.map(row => row.piquete_origem_id).filter(Boolean))].flatMap(id => {
+          const p = paddockCapacityById.get(id);
+          return p ? [{
+            piquete_id: p.id,
+            area_ha: numericOrNull(p.area_ha),
+            capacidade_ua_cadastrada: numericOrNull(p.capacidade_ua),
+            tipo_pasto_cadastrado: p.tipo_pasto ?? null,
+          }] : [];
+        }),
+        registros_na_amostra: feedingOriginResult.error ? null : rows.length,
+        sistemas_manejo: [...new Set(rows.map(row => row.sistema_manejo).filter(Boolean))],
+        bases_alimentares: [...new Set(rows.map(row => row.base_alimentar).filter(Boolean))],
+        registros_com_piquete_origem: feedingOriginResult.error ? null : rows.filter(row => row.piquete_origem_id).length,
+        registros_com_pastagem_origem: feedingOriginResult.error ? null : rows.filter(row => row.pastagem_origem_id).length,
+        registros_com_piquete_validado_no_titular: feedingOriginResult.error || originPaddockResult.error ? null : rows.filter(row => verifiedPaddocks.has(row.piquete_origem_id)).length,
+        registros_com_pastagem_validada_no_titular: feedingOriginResult.error || originPastureResult.error ? null : rows.filter(row => verifiedPastures.has(row.pastagem_origem_id)).length,
+      };
+    });
 
     const nutritionRows = nutritionResult.data ?? [];
     const overlappingNutrition = nutritionRows.filter((application) =>
@@ -533,7 +597,65 @@ export async function GET(request: NextRequest) {
             method: "Diferença entre peso de saída e entrada da mesma associação individual, dividida pelos dias entre as datas registradas.",
             by_lot: measuredByLot,
           },
+          nutritional_decision_readiness: {
+            scope: "owner_scoped_lot_evidence",
+            brcorte_available: gate.status.beneficios.engorda_ultra === true,
+            by_lot: measuredByLot.map(lot => {
+              const origin = feedingByLot.find(row => row.engorda_id === lot.engorda_id);
+              const linkedFinance = (financialResult.data ?? []).filter(row => row.lote_id === lot.engorda_id);
+              const cohort = associations.filter(a => a.engorda_id === lot.engorda_id);
+              const cost = gate.status.beneficios.cfo === true ? recordedFeedCost(cohort, linkedFinance,
+                !financialResult.error && !associationResult.error &&
+                "count" in financialResult && financialResult.count === financialResult.data?.length &&
+                "count" in associationResult && associationResult.count === associations.length) : null;
+              const linksComplete = !associationResult.error && "count" in associationResult &&
+                associationResult.count === associations.length;
+              const overlaps = (id: string, date: string) => cohort.some(link =>
+                link.animal_id === id && date >= link.data_entrada && (!link.data_saida || date <= link.data_saida));
+              const hasHealth = (healthByAnimalResult.data ?? []).some(e =>
+                (!e.lote_id || e.lote_id === lot.engorda_id) && overlaps(e.animal_id, e.data_evento)) ||
+                (treatmentResult.data ?? []).some(e => overlaps(e.animal_id, e.data_aplicacao));
+              const hasNutrition = nutritionRows.some(n => cohort.some(link =>
+                n.animal_id === link.animal_id && n.data_inicio &&
+                (!link.data_saida || n.data_inicio <= link.data_saida) &&
+                (!n.data_fim || n.data_fim >= link.data_entrada)));
+              const verifiedOrigin = (origin?.registros_com_piquete_validado_no_titular ?? 0) > 0 ||
+                (origin?.registros_com_pastagem_validada_no_titular ?? 0) > 0;
+              return {
+                recorded_feed_cost: cost,
+                linked_animals: linksComplete ? new Set(cohort.map(row => row.animal_id)).size : null,
+                nutrition_in_sample: !linksComplete || nutritionResult.error ? null : hasNutrition,
+                health_in_sample: !linksComplete || healthByAnimalResult.error || treatmentResult.error ? null : hasHealth,
+                origin_in_sample: !linksComplete || feedingOriginResult.error || originPaddockResult.error || originPastureResult.error ? null : verifiedOrigin,
+                engorda_id: lot.engorda_id,
+                measured_gmd_kg_day: lot.gmd_kg_dia,
+                measured_gmd_samples: lot.sample_count,
+                feeding_origin_records: feedingOriginResult.error ? null : feedingOrigins.filter(r => r.engorda_id === lot.engorda_id && (r.base_alimentar || r.piquete_origem_id || r.pastagem_origem_id)).length,
+                linked_financial_records: !gate.status.beneficios.cfo || financialResult.error ? null : linkedFinance.length,
+                cost_per_kg_gain_rs: null,
+                motor_pi_optimization_status: "pending_verified_intake_cost_and_nutrient_requirements",
+                preventive_recommendation: !linksComplete ? "Conferir a disponibilidade e a cobertura dos vínculos."
+                  : !cohort.length ? "Vincular os animais deste lote no painel de associações."
+                  : lot.sample_count === 0
+                  ? "Registrar pesagens individuais de entrada e saída com datas."
+                  : !verifiedOrigin && origin?.sistemas_manejo.includes("pastejo") ? "Conferir piquete e pastagem de origem do lote."
+                  : lot.gmd_kg_dia !== null && lot.gmd_kg_dia <= 0 ? "Verificar perda ou estagnação de peso antes de otimizar a dieta."
+                  : "Validar consumo de matéria seca, composição e custo alimentar na mesma população e período.",
+              };
+            }),
+            notice: "Indicadores de prontidão; não constituem otimização de dieta ou cálculo de margem.",
+          },
           evidence: {
+            feeding_origin: {
+              status: feedingOriginResult.error ? "unavailable" : feedingOrigins.length ? "sampled" : "pending_associations",
+              source: "engorda_animais",
+              limit: 1000,
+              by_lot: feedingByLot,
+              forage_catalog: { status: forageResult.error ? "unavailable" : forageNames.length ? "sampled" : "pending_origin", match_method: "exact_registered_name", records: forageResult.error ? [] : forageResult.data ?? [], composition_verified: false },
+              pasture_intake_kg_dm: null,
+              nutrient_balance_status: "pending_measured_intake_and_composition",
+              notice: "Origem declarada não comprova vínculo territorial, disponibilidade de forragem ou consumo efetivo.",
+            },
             associations: {
               count: associations.length,
               status: associationResult.error ? "unavailable" : associations.length > 0 ? "available" : "pending",
@@ -551,7 +673,7 @@ export async function GET(request: NextRequest) {
                   ? "available"
                   : "pending_association_or_application",
             },
-            finance: {
+            finance: !gate.status.beneficios.cfo ? { margin_status: "restricted" } : {
               lot_linked_events: (financialResult.data ?? []).length,
               distinct_event_types: [...new Set((financialResult.data ?? []).map((row) => row.tipo).filter(Boolean))],
               margin_status: financialResult.error ? "unavailable" : "pending_classified_costs_and_revenues",

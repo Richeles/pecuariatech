@@ -1,3 +1,4 @@
+import { denyEngorda } from "../../_lib/engordaAccess";
 // app/api/engorda/projecao/route.ts
 // Engorda ULTRA — API read-only (Equação Y)
 // Fonte: view public.engorda_projecao_view (DERIVADA)
@@ -56,23 +57,19 @@ export async function GET(req: Request) {
     });
 
     // 4) validação canônica do token (SEM passar token como argumento)
-    const { data: userData, error: userErr } = await supabase.auth.getUser();
+    const { data: userData, error: userErr } = await supabase.auth.getUser(token);
 
     if (userErr || !userData?.user) {
       return NextResponse.json(
         {
           error: "Unauthorized: invalid token",
-          details: userErr?.message ?? null,
-          debug: {
-            tokenLength: token.length,
-            tokenPrefix: token.slice(0, 18),
-            supabaseUrlPrefix: url.slice(0, 35),
-          },
         },
         { status: 401 }
       );
     }
 
+    const denied = await denyEngorda(req, userData.user.id, "engorda_ultra");
+    if (denied) return denied;
     // 5) query params
     const { searchParams } = new URL(req.url);
     const limit = parseLimit(searchParams.get("limit"));
@@ -82,19 +79,16 @@ export async function GET(req: Request) {
     // (mais tarde refinamos os campos quando o schema estiver fechado)
     const { data, error } = await supabase
       .from("engorda_projecao_view")
-      .select("*")
+      .select("*").eq("user_id", userData.user.id)
       .limit(limit);
 
     if (error) {
-      return NextResponse.json(
-        {
-          error: "Supabase query error",
-          details: error.message,
-          hint:
-            "Mismatch API vs schema. Confira colunas da view engorda_projecao_view no Supabase.",
-        },
-        { status: 500 }
-      );
+      if (["42P01","PGRST205","42703","PGRST204"].includes(error.code)) {
+        return NextResponse.json({ok:true, degraded:true, source:"engorda_projecao_view",
+          warning:"Projeções indisponíveis.", filters:{limit}, user:{id:userData.user.id,email:userData.user.email},
+          total:0, data:[]});
+      }
+      return NextResponse.json({error:"projection_unavailable"}, {status:503});
     }
 
     return NextResponse.json({

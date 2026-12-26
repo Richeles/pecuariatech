@@ -104,7 +104,26 @@ export async function GET(req: NextRequest) {
       return failure("Não foi possível carregar as pastagens.", 500);
     }
 
+    let origins: Record<string,number> | null = null;
+    if (context.canReadFinishing && req.nextUrl.searchParams.get("nura") === "1") {
+      try {
+        const result = await readAll(() => context.db.from("engorda_animais")
+          .select("animal_id,piquete_origem_id").eq("user_id",context.userId)
+          .is("data_saida",null).not("piquete_origem_id","is",null).order("id"));
+        if (!result.error) {
+          const distinct = new Map<string,Set<string>>();
+          for (const row of result.data ?? []) {
+            if (!row.animal_id || !row.piquete_origem_id) continue;
+            const set = distinct.get(row.piquete_origem_id) ?? new Set<string>();
+            set.add(row.animal_id);
+            distinct.set(row.piquete_origem_id,set);
+          }
+          origins = Object.fromEntries((piquetesResult.data ?? []).map(q => [q.id, distinct.get(q.id)?.size ?? 0]));
+        }
+      } catch { origins = null; }
+    }
     return response({
+      ...(context.canReadFinishing && req.nextUrl.searchParams.get("nura") === "1" ? {origins} : {}),
       piquetes: piquetesResult.data ?? [],
       pastagens: pastagensResult.data ?? [],
       total: piquetesResult.data?.length ?? 0,

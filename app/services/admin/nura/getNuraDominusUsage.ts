@@ -18,15 +18,20 @@ export async function getNuraDominusUsage(): Promise<string> {
   const ids = [...new Set((grants.data ?? []).map(r => String(r.user_id)))];
   const sources = [
     ["Rebanho", "animais", "user_id"],
-    ["Pastagens", "pastagens", "user_id"],
+    ["Pastagem", "pastagem", "user_id"],
+    ["Pastagens (fonte separada)", "pastagens", "user_id"],
     ["Piquetes", "piquetes", "user_id"],
     ["Engorda", "engorda", "user_id"],
+    ["Engorda — vínculos", "engorda_animais", "user_id"],
+    ["Engorda — fichas", "engorda_fichas_zootecnicas", "user_id"],
+    ["Nutrição — análises", "nutricao_analises", "owner_id"],
     ["Nutrição — itens", "nutricao_itens", "owner_id"],
     ["Nutrição — aplicações", "nutricao_aplicacoes", "owner_id"],
     ["Financeiro — movimentos", "financeiro_movimentos_unificados_view", "user_id"],
   ] as const;
   const lines = ["## Dominus gratuito vigente — dados operacionais por titular",
     "Consulta direta ao Supabase, somente leitura. Contagens não representam receita nem liquidação.",
+    "As fontes de pastagem podem se sobrepor. As contagens são independentes.",
     "Concessões consultadas: " + (grants.data?.length ?? 0) + " de " + grants.count + "."];
   if (grants.count > (grants.data?.length ?? 0)) lines.push("Cobertura parcial: não representa todos os titulares.");
   for (let i = 0; i < ids.length; i += 4) {
