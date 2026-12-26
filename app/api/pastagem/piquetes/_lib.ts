@@ -9,6 +9,7 @@ export type PiqueteContext =
       ok: true;
       userId: string;
       db: any;
+      canReadFinishing: boolean;
     }
   | {
       ok: false;
@@ -79,6 +80,7 @@ export async function getPiqueteContext(request: Request): Promise<PiqueteContex
       };
     }
 
+    if (authorization.userId !== user.id) return { ok:false, status:403, error:"Sessão divergente." };
     const planGate = await requireBenefitSSR("pastagem", request);
     if (!planGate.allowed) {
       return {
@@ -100,6 +102,7 @@ export async function getPiqueteContext(request: Request): Promise<PiqueteContex
     return {
       ok: true,
       userId: user.id,
+      canReadFinishing: planGate.status.beneficios.engorda_base === true,
       db,
     };
   } catch (error) {
